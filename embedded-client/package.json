@@ -11,7 +11,12 @@
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",
+    "cannon-es": "^0.20.0",
+    "three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0"
   }
 }

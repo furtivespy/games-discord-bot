@@ -2,6 +2,7 @@
   "ACTION_COUNT_MIN": 1,
   "ACTION_COUNT_MAX": 1000,
   "DEFAULT_ACTION_COUNT": 1,
+  "STANDARD_DIE_SIDES": [4, 6, 8, 10, 12, 20],
   "ACTION_ERROR_MESSAGES": {
     "access_unverified": "Could not verify access to that channel.",
     "action_failed": "Could not run that action.",
@@ -10,7 +11,8 @@
     "card_not_in_hand": "You don't have that card.",
     "discard_pile_missing": "Error: Could not find the discard pile. Card returned to hand.",
     "destination_not_found": "Destination not found (Pile or other)!",
-    "invalid_action": "Deal, Draw, Play, Discard, Show, Pass, Return, and Edit Scores are the only visual actions.",
+    "invalid_action": "Deal, Draw, Play, Discard, Show, Pass, Return, Edit Scores, and Roll are the only visual actions.",
+    "invalid_die": "Pick a standard die (d4, d6, d8, d10, d12, or d20).",
     "invalid_target": "The selected player is not in this game or is yourself.",
     "missing_card": "Pick a card first.",
     "missing_target": "Pick a player to pass to.",

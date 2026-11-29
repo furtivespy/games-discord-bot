@@ -6,6 +6,7 @@ const GameHelper = require("./GlobalGameHelper");
 const GameStatusHelper = require("./GameStatusHelper");
 const Formatter = require("./GameFormatter");
 const CardMoves = require("./gameLogic/cardMoves");
+const DiceRolls = require("./gameLogic/diceRolls");
 const PlayerScores = require("./gameLogic/playerScores");
 const { parseActionCount } = require("./actionCount");
 const {
@@ -37,6 +38,7 @@ const VISUAL_ACTIONS = new Set([
   "show",
   "pass",
   "return",
+  "roll",
 ]);
 const PLAY_DESTINATIONS = new Set(["gameboard", "playarea"]);
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -117,6 +119,21 @@ function parseVisualActionBody(body = {}) {
     return {
       action,
       scores: parseVisualScoreMap(body.scores),
+      requestId,
+    };
+  }
+  if (action === "roll") {
+    const sides = DiceRolls.parseStandardDieSides(body.sides);
+    if (sides == null) {
+      return {
+        error: "invalid_die",
+        status: 400,
+        message: ACTION_ERROR_MESSAGES.invalid_die,
+      };
+    }
+    return {
+      action,
+      sides,
       requestId,
     };
   }
@@ -1174,6 +1191,133 @@ async function runVisualScoreAction({
   });
 }
 
+async function postRollToGameChannel({
+  discordClient,
+  channelId,
+  actor,
+  roll,
+  logger,
+}) {
+  if (!discordClient) return false;
+  const channel = await resolveDiscordChannel(discordClient, channelId);
+  if (!channel || typeof channel.send !== "function") {
+    logger?.log?.(
+      `Visual-mode roll could not resolve Discord channel ${channelId}`,
+      "warn"
+    );
+    return false;
+  }
+  const embed = DiceRolls.buildRollEmbed({
+    expression: roll.expression,
+    result: roll.result,
+    rolled: roll.rolled,
+    sides: roll.sides,
+    rollerName: actor.displayName,
+  });
+  try {
+    await channel.send({
+      content: `${actor.displayName} rolled ${roll.expression}`,
+      embeds: [embed],
+    });
+    return true;
+  } catch (err) {
+    logger?.log?.(
+      `Failed to post visual-mode roll to Discord channel ${channelId}: ${err.message || err}`,
+      "warn"
+    );
+    return false;
+  }
+}
+
+async function runVisualRollAction({
+  sides,
+  user,
+  member,
+  guildId,
+  channelId,
+  getGameData,
+  discordClient,
+  gameStore,
+  logger,
+  requestId,
+  idempotency,
+  channelPostQueue,
+  rng,
+} = {}) {
+  const validSides = DiceRolls.parseStandardDieSides(sides);
+  if (validSides == null) {
+    return errorBody("invalid_die", 400);
+  }
+  const uid = String(user?.id || "").trim();
+  const gid = String(guildId || "").trim();
+  const cid = String(channelId || "").trim();
+  if (!uid) return errorBody("unauthorized", 401);
+  if (!gid) return errorBody("missing_guild", 400);
+  if (!cid) return errorBody("missing_channel", 400);
+
+  const actor = actorFromDiscordUser(user, member);
+  const postQueue =
+    channelPostQueue && typeof channelPostQueue.enqueue === "function"
+      ? channelPostQueue
+      : defaultVisualChannelPostQueue;
+
+  const execute = async () => {
+    const loader = resolveGetGameData({ getGameData, discordClient, gameStore });
+    if (!loader) {
+      return errorBody("no_game", 404);
+    }
+    let gameData = null;
+    try {
+      gameData = await loader(gid, GAME_COLLECTION, cid);
+    } catch (err) {
+      logger?.log?.(
+        `Failed to load game for visual-mode roll: ${err.message || err}`,
+        "error"
+      );
+      return errorBody("action_failed", 500);
+    }
+    if (isMissingGame(gameData)) {
+      return errorBody("no_game", 404);
+    }
+    if (!userIsPlayer(gameData, uid)) {
+      return errorBody("not_a_player", 403);
+    }
+    const roll = DiceRolls.rollStandardDie(validSides, rng);
+    if (discordClient) {
+      trackLockedVisualAction(() =>
+        postQueue.enqueue(gid, cid, () =>
+          postRollToGameChannel({
+            discordClient,
+            channelId: cid,
+            actor,
+            roll,
+            logger,
+          })
+        )
+      );
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        roll: {
+          ...roll,
+          rollerName: actor.displayName,
+        },
+        ...(discordClient ? {} : { channelPosted: false }),
+      },
+    };
+  };
+
+  if (idempotency && typeof idempotency.run === "function") {
+    return idempotency.run(requestId, uid, gid, cid, execute, {
+      action: "roll",
+      detail: `d${validSides}`,
+    });
+  }
+  return execute();
+}
+
 module.exports = {
   ACTION_ERROR_MESSAGES,
   ACTION_IDEMPOTENCY_MAX,
@@ -1189,8 +1333,10 @@ module.exports = {
   parseVisualActionBody,
   parseVisualActionRequestId,
   postCommandToGameChannel,
+  postRollToGameChannel,
   scoresIdempotencyKey,
   runVisualCardAction,
+  runVisualRollAction,
   runVisualScoreAction,
   visualActionErrorMessage,
 };
