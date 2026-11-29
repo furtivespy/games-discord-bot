@@ -60,6 +60,6 @@
     "word-wrap": "^1.2.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8"
+    "@biomejs/biome": "2.6.9"
   }
 }
