@@ -6,6 +6,7 @@ const {
   scoresIdempotencyKey,
   visualActionErrorMessage,
 } = require("./embeddedActions");
+const { parseStandardDieSides, rollStandardDie } = require("./gameLogic/diceRolls");
 
 const ENV_NAME = "EMBEDDED_APP_MOCK";
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
@@ -520,6 +521,7 @@ function createMockGameSession() {
     destination,
     targetUserId,
     scores,
+    sides,
     requestId,
   } = {}) {
     const name = sanitizeFixtureName(fixture);
@@ -544,6 +546,30 @@ function createMockGameSession() {
     const cid = channelId || DEFAULT_MOCK_CHANNEL_ID;
     const gid = guildId || DEFAULT_MOCK_GUILD_ID;
     const run = () => {
+      if (action === "roll") {
+        const validSides = parseStandardDieSides(sides);
+        if (validSides == null) {
+          return {
+            status: 400,
+            body: {
+              error: "invalid_die",
+              message: visualActionErrorMessage("invalid_die"),
+            },
+          };
+        }
+        const roll = rollStandardDie(validSides);
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            roll: {
+              ...roll,
+              rollerName: mockActor().displayName,
+            },
+            channelPosted: true,
+          },
+        };
+      }
       const gameData = getGame(name, cid, gid);
       const applied =
         action === "scores"
@@ -591,11 +617,13 @@ function createMockGameSession() {
     return idempotency.run(requestId, MOCK_USER.id, gid, cid, run, {
       action,
       detail:
-        action === "scores"
-          ? scoresIdempotencyKey(scores)
-          : cardId
-            ? String(cardId)
-            : `${deckName}:${count}`,
+        action === "roll"
+          ? `d${sides}`
+          : action === "scores"
+            ? scoresIdempotencyKey(scores)
+            : cardId
+              ? String(cardId)
+              : `${deckName}:${count}`,
     });
   }
 

@@ -31,7 +31,7 @@ Shared, publishable decks that games can start from.
 
 Pure game-document mutations used by both slash/chat commands and visual mode.
 
-- Code: `modules/gameLogic/playerScores.js`, `modules/gameLogic/cardMoves.js`
+- Code: `modules/gameLogic/playerScores.js`, `modules/gameLogic/cardMoves.js`, `modules/gameLogic/diceRolls.js`
 - ADRs: [0002](adr/0002-pr-scope-and-approved-design.md)
 - Notes: slash handlers and `modules/embeddedActions.js` are adapters (load/save, Discord UX, Activity HTTP). Put new shared mutations here rather than duplicating them in a command and the Activity.
 

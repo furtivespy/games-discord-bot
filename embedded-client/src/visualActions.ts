@@ -229,6 +229,98 @@ function asPayloadObject(value: unknown): Record<string, unknown> {
   return {};
 }
 
+export const STANDARD_DIE_SIDES = [4, 6, 8, 10, 12, 20] as const;
+export type StandardDieSides = (typeof STANDARD_DIE_SIDES)[number];
+
+export type VisualRollPayload = {
+  sides: StandardDieSides;
+  expression: string;
+  result: number;
+  rolled: number[];
+  faces: string[];
+  landedFaceIndex: number;
+  rollerName?: string;
+};
+
+export function dieSidesFromDataset(
+  value: string | null | undefined
+): StandardDieSides | null {
+  const num = Number(String(value ?? "").trim());
+  if (!Number.isInteger(num)) return null;
+  return (STANDARD_DIE_SIDES as readonly number[]).includes(num)
+    ? (num as StandardDieSides)
+    : null;
+}
+
+export function visualRollActionBody(opts: {
+  sides: StandardDieSides;
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string | number> {
+  const body: Record<string, string | number> = {
+    action: "roll",
+    sides: opts.sides,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
+export type VisualRollResponseResult =
+  | { kind: "http_error"; payload: Record<string, unknown> }
+  | { kind: "invalid_body"; payload: Record<string, unknown> }
+  | { kind: "roll"; roll: VisualRollPayload; channelPosted: boolean };
+
+function isVisualRollPayload(value: unknown): value is VisualRollPayload {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  if (dieSidesFromDataset(String(obj.sides ?? "")) == null) return false;
+  if (typeof obj.result !== "number" || !Number.isFinite(obj.result)) return false;
+  if (!Array.isArray(obj.faces) || obj.faces.length !== obj.sides) return false;
+  if (
+    typeof obj.landedFaceIndex !== "number" ||
+    !Number.isInteger(obj.landedFaceIndex) ||
+    obj.landedFaceIndex < 0 ||
+    obj.landedFaceIndex >= obj.faces.length
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export async function readVisualRollResponse(response: {
+  ok: boolean;
+  text?: () => Promise<string>;
+  json?: () => Promise<unknown>;
+}): Promise<VisualRollResponseResult> {
+  let parsed: unknown = null;
+  try {
+    if (typeof response.text === "function") {
+      const raw = await response.text();
+      const trimmed = String(raw ?? "").trim();
+      if (trimmed) parsed = JSON.parse(trimmed);
+    } else if (typeof response.json === "function") {
+      parsed = await response.json();
+    }
+  } catch {
+    parsed = null;
+  }
+  const payload = asPayloadObject(parsed);
+  if (!response.ok) return { kind: "http_error", payload };
+  if (!isVisualRollPayload(payload.roll)) return { kind: "invalid_body", payload };
+  return {
+    kind: "roll",
+    roll: payload.roll,
+    channelPosted: payload.channelPosted !== false,
+  };
+}
+
 export async function readVisualActionResponse(response: {
   ok: boolean;
   text?: () => Promise<string>;

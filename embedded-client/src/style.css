@@ -1429,3 +1429,110 @@ body {
   color: var(--muted);
   white-space: pre-wrap;
 }
+
+.dice-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  z-index: 30;
+}
+
+.dice-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.22rem 0.32rem;
+  border-radius: 10px;
+  background: rgba(18, 12, 8, 0.72);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+
+.die-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0.16rem;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 195, 92, 0.32);
+  background: rgba(34, 24, 15, 0.88);
+  color: #f4e2a6;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.die-btn svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.die-btn:hover,
+.die-btn:focus-visible {
+  background: rgba(68, 42, 18, 0.96);
+  border-color: #f3d98c;
+  color: #fff6d2;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.die-btn:active {
+  transform: translateY(0);
+}
+
+.die-btn:disabled {
+  cursor: wait;
+  opacity: 0.55;
+  transform: none;
+}
+
+.dice-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(18, 12, 8, 0.82);
+  border: 1px solid rgba(230, 195, 92, 0.65);
+  color: #f8e7a1;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3);
+}
+
+.dice-result[hidden] {
+  display: none;
+}
+
+.dice-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  overflow: hidden;
+}
+
+.dice-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .die-btn {
+    transition: none;
+  }
+}
