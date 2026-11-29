@@ -17,6 +17,7 @@ const {
   buildMappedFaceLabels,
   getPolyhedronSpec,
   preSimulateDieRoll,
+  shouldUnderlineFaceLabel,
 } = require("../embedded-client/src/dicePhysics.ts");
 const {
   dieSidesFromDataset,
@@ -297,6 +298,19 @@ describe("3D dice physics & face mapping", () => {
     const customMapped = buildMappedFaceLabels(customFaces, 2, 5);
     expect(customMapped[5]).toBe("💀");
     expect([...customMapped].sort()).toEqual([...customFaces].sort());
+  });
+
+  test("shouldUnderlineFaceLabel underlines 6 and 9 on d6 through d20", () => {
+    for (const sides of [6, 8, 10, 12, 20]) {
+      expect(shouldUnderlineFaceLabel(sides, "6")).toBe(true);
+      expect(shouldUnderlineFaceLabel(sides, " 6 ")).toBe(true);
+      expect(shouldUnderlineFaceLabel(sides, "9")).toBe(true);
+      for (const other of ["1", "2", "5", "16", "19", "⚔️", ""]) {
+        expect(shouldUnderlineFaceLabel(sides, other)).toBe(false);
+      }
+    }
+    expect(shouldUnderlineFaceLabel(4, "6")).toBe(false);
+    expect(shouldUnderlineFaceLabel(4, "4")).toBe(false);
   });
 });
 

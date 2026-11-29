@@ -3,6 +3,7 @@ import {
   buildMappedFaceLabels,
   getPolyhedronSpec,
   preSimulateDieRoll,
+  shouldUnderlineFaceLabel,
   type DieRollSimulation,
   type PolyhedronSpec,
   type StandardDieSides,
@@ -83,7 +84,7 @@ function createPolygonFaceTexture(
   label: string,
   uvPolygon: ReadonlyArray<[number, number]>,
   theme: DieStyleTheme,
-  underlineSixNine: boolean
+  underline: boolean
 ): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = TEXTURE_SIZE;
@@ -132,7 +133,7 @@ function createPolygonFaceTexture(
   ctx.textBaseline = "middle";
   ctx.fillText(text, TEXTURE_SIZE / 2, TEXTURE_SIZE / 2 + 2);
 
-  if (underlineSixNine && (text === "6" || text === "9")) {
+  if (underline) {
     ctx.fillRect(
       TEXTURE_SIZE / 2 - 20,
       TEXTURE_SIZE / 2 + baseFontSize * 0.44,
@@ -236,7 +237,6 @@ function buildDieMesh(
   const geometry = new THREE.BufferGeometry();
 
   let vertexOffset = 0;
-  const underlineSixNine = spec.sides >= 8;
 
   for (let fIdx = 0; fIdx < spec.faces.length; fIdx += 1) {
     const face = spec.faces[fIdx];
@@ -258,6 +258,7 @@ function buildDieMesh(
     geometry.addGroup(vertexOffset, vertCount, fIdx);
     vertexOffset += vertCount;
 
+    const faceLabel = mappedLabels[fIdx] ?? "";
     const texture = spec.readsTopVertex
       ? createD4FaceTexture(
           [
@@ -269,10 +270,10 @@ function buildDieMesh(
           theme
         )
       : createPolygonFaceTexture(
-          mappedLabels[fIdx] ?? "",
+          faceLabel,
           uvPolygon,
           theme,
-          underlineSixNine
+          shouldUnderlineFaceLabel(spec.sides, faceLabel)
         );
 
     textures.push(texture);
@@ -535,9 +536,6 @@ export class DiceSceneController {
           }
           if (fadeProgress >= 1) {
             this.clearActiveDie();
-            if (this.shadowPlane && this.shadowPlane.material instanceof THREE.ShadowMaterial) {
-              this.shadowPlane.material.opacity = 0.34;
-            }
             this.renderer.render(this.scene, this.camera);
             return;
           }

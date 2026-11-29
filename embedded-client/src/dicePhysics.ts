@@ -398,6 +398,20 @@ export function buildMappedFaceLabels(
   return mapped;
 }
 
+/**
+ * Whether a polygon die face label needs an orientation underline so that a
+ * rotated `6` or `9` stays unambiguous on the table (applies to d6–d20; d4
+ * reads its top apex).
+ */
+export function shouldUnderlineFaceLabel(
+  sides: StandardDieSides,
+  label: string
+): boolean {
+  if (sides < 6) return false;
+  const text = String(label ?? "").trim();
+  return text === "6" || text === "9";
+}
+
 function createCannonShape(spec: PolyhedronSpec): CANNON.Shape {
   if (spec.sides === 6) {
     const half = Math.abs(spec.vertices[0][0]);
