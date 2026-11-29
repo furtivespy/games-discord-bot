@@ -229,8 +229,9 @@ function asPayloadObject(value: unknown): Record<string, unknown> {
   return {};
 }
 
-export const STANDARD_DIE_SIDES = [4, 6, 8, 10, 12, 20] as const;
-export type StandardDieSides = (typeof STANDARD_DIE_SIDES)[number];
+export type StandardDieSides = 4 | 6 | 8 | 10 | 12 | 20;
+export const STANDARD_DIE_SIDES: readonly StandardDieSides[] =
+  shared.STANDARD_DIE_SIDES as StandardDieSides[];
 
 export type VisualRollPayload = {
   sides: StandardDieSides;

@@ -157,7 +157,7 @@ describe("visual roll action", () => {
 
     expect(first.status).toBe(200);
     expect(first.body.ok).toBe(true);
-    expect(first.body.channelPosted).toBe(true);
+    expect(first.body.channelPosted).toBeUndefined();
     expect(first.body.roll.sides).toBe(6);
     expect(first.body.roll.expression).toBe("1d6");
     expect(first.body.roll.result).toBe(4);
@@ -268,19 +268,22 @@ describe("3D dice physics & face mapping", () => {
       expect(spec.faces).toHaveLength(sides);
       expect(spec.faceNormals).toHaveLength(sides);
 
-      const sim = preSimulateDieRoll(sides, {
-        rng: makeSeededRng(1000 + sides * 37),
-        trayHalfWidth: 5.4,
-        trayHalfDepth: 3.1,
-      });
-      expect(sim.frames.length).toBeGreaterThan(20);
-      expect(sim.landedFaceIndex).toBeGreaterThanOrEqual(0);
-      expect(sim.landedFaceIndex).toBeLessThan(sides);
+      for (const seedOffset of [0, 101, 202]) {
+        const sim = preSimulateDieRoll(sides, {
+          rng: makeSeededRng(1000 + sides * 37 + seedOffset),
+          trayHalfWidth: 5.4,
+          trayHalfDepth: 3.1,
+        });
+        expect(sim.settled).toBe(true);
+        expect(sim.frames.length).toBeGreaterThan(20);
+        expect(sim.landedFaceIndex).toBeGreaterThanOrEqual(0);
+        expect(sim.landedFaceIndex).toBeLessThan(sides);
 
-      const last = sim.frames[sim.frames.length - 1];
-      expect(Math.abs(last.position[0])).toBeLessThanOrEqual(5.6);
-      expect(Math.abs(last.position[2])).toBeLessThanOrEqual(3.3);
-      expect(last.position[1]).toBeGreaterThanOrEqual(-0.2);
+        const last = sim.frames[sim.frames.length - 1];
+        expect(Math.abs(last.position[0])).toBeLessThanOrEqual(5.6);
+        expect(Math.abs(last.position[2])).toBeLessThanOrEqual(3.3);
+        expect(last.position[1]).toBeGreaterThanOrEqual(-0.2);
+      }
     }
   });
 

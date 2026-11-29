@@ -1,4 +1,4 @@
-const { snapshotFromGameData, snapshotVersion } = require("./embeddedGames");
+const { snapshotFromGameData, snapshotVersion, userIsPlayer } = require("./embeddedGames");
 const {
   applyVisualCardAction,
   applyVisualScoreAction,
@@ -546,7 +546,26 @@ function createMockGameSession() {
     const cid = channelId || DEFAULT_MOCK_CHANNEL_ID;
     const gid = guildId || DEFAULT_MOCK_GUILD_ID;
     const run = () => {
+      const gameData = getGame(name, cid, gid);
       if (action === "roll") {
+        if (!gameData) {
+          return {
+            status: 404,
+            body: {
+              error: "no_game",
+              message: visualActionErrorMessage("no_game"),
+            },
+          };
+        }
+        if (!userIsPlayer(gameData, MOCK_USER.id)) {
+          return {
+            status: 403,
+            body: {
+              error: "not_a_player",
+              message: visualActionErrorMessage("not_a_player"),
+            },
+          };
+        }
         const validSides = parseStandardDieSides(sides);
         if (validSides == null) {
           return {
@@ -570,7 +589,6 @@ function createMockGameSession() {
           },
         };
       }
-      const gameData = getGame(name, cid, gid);
       const applied =
         action === "scores"
           ? applyVisualScoreAction(gameData, {

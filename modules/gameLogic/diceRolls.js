@@ -1,8 +1,9 @@
 "use strict";
 
 const Roller = require("roll");
+const { STANDARD_DIE_SIDES: SHARED_STANDARD_DIE_SIDES } = require("../visualActionShared.json");
 
-const STANDARD_DIE_SIDES = Object.freeze([4, 6, 8, 10, 12, 20]);
+const STANDARD_DIE_SIDES = Object.freeze([...SHARED_STANDARD_DIE_SIDES]);
 const STANDARD_DIE_SIDES_SET = new Set(STANDARD_DIE_SIDES);
 
 const D6_SIDE_EMOJIS = Object.freeze([

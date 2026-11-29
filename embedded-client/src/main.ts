@@ -1673,6 +1673,7 @@ async function submitDiceRoll(sides: StandardDieSides) {
       }
     );
     const parsed = await readVisualRollResponse(response);
+    if (rollToken !== diceRollSeq) return;
     if (parsed.kind === "http_error") {
       setActionNotice(
         visualActionErrorMessage(
@@ -1691,6 +1692,7 @@ async function submitDiceRoll(sides: StandardDieSides) {
     const { roll } = parsed;
     const summary = `d${roll.sides} → ${roll.result}`;
     const scene = await ensureDiceScene();
+    if (rollToken !== diceRollSeq) return;
     if (scene) {
       scene.roll(
         {
@@ -1710,7 +1712,9 @@ async function submitDiceRoll(sides: StandardDieSides) {
       setDiceResult(summary);
     }
   } catch {
-    setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+    if (rollToken === diceRollSeq) {
+      setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+    }
   } finally {
     diceRollInFlight = false;
     setDiceButtonsDisabled(false);

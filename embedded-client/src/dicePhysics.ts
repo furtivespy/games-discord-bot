@@ -32,7 +32,8 @@ export type DieRollSimulation = {
 };
 
 const PHYSICS_STEP_SECONDS = 1 / 60;
-const DEFAULT_MAX_STEPS = 210;
+const DEFAULT_MAX_STEPS = 300;
+const DAMPING_RAMP_START_STEP = 120;
 const DEFAULT_TRAY_HALF_WIDTH = 5.4;
 const DEFAULT_TRAY_HALF_DEPTH = 3.1;
 
@@ -517,6 +518,10 @@ export function preSimulateDieRoll(
   let settled = false;
 
   for (let step = 0; step < maxSteps; step += 1) {
+    if (step >= DAMPING_RAMP_START_STEP) {
+      body.linearDamping = Math.min(0.65, body.linearDamping + 0.015);
+      body.angularDamping = Math.min(0.65, body.angularDamping + 0.015);
+    }
     world.step(PHYSICS_STEP_SECONDS);
     frames.push({
       position: [body.position.x, body.position.y, body.position.z],

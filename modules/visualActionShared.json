@@ -2,6 +2,7 @@
   "ACTION_COUNT_MIN": 1,
   "ACTION_COUNT_MAX": 1000,
   "DEFAULT_ACTION_COUNT": 1,
+  "STANDARD_DIE_SIDES": [4, 6, 8, 10, 12, 20],
   "ACTION_ERROR_MESSAGES": {
     "access_unverified": "Could not verify access to that channel.",
     "action_failed": "Could not run that action.",

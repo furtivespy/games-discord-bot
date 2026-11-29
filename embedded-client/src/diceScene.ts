@@ -461,7 +461,12 @@ export class DiceSceneController {
     for (const mat of this.activeDie.materials) mat.dispose();
     for (const tex of this.activeDie.textures) tex.dispose();
     this.activeDie = null;
-    if (this.shadowPlane) this.shadowPlane.visible = false;
+    if (this.shadowPlane) {
+      this.shadowPlane.visible = false;
+      if (this.shadowPlane.material instanceof THREE.ShadowMaterial) {
+        this.shadowPlane.material.opacity = 0.34;
+      }
+    }
   }
 
   private startLoop(): void {

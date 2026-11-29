@@ -1304,7 +1304,7 @@ async function runVisualRollAction({
           ...roll,
           rollerName: actor.displayName,
         },
-        channelPosted: Boolean(discordClient),
+        ...(discordClient ? {} : { channelPosted: false }),
       },
     };
   };
