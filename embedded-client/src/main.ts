@@ -46,16 +46,21 @@ import {
   GAME_CHANNEL_LINK_LABEL,
   actionDialogCopy,
   deckActionFromDataset,
+  dieSidesFromDataset,
   gameChannelUrl,
   newActionRequestId,
   parseActionCount,
+  readVisualRollResponse,
   shouldUseOpenExternalLink,
   tryOpenExternalLink,
   visualActionBody,
   visualActionErrorMessage,
+  visualRollActionBody,
   type DeckActionKind,
   type HandActionKind,
+  type StandardDieSides,
 } from "./visualActions";
+import type { DiceSceneController } from "./diceScene";
 import { submitHandCardAction as postHandCardAction } from "./submitHandCardAction";
 import {
   SNAP_BACK_DURATION_MS,
@@ -137,6 +142,11 @@ let activeSession: {
 } | null = null;
 let actionDialogBound = false;
 let deckNavBound = false;
+let diceToolbarBound = false;
+let diceRollInFlight = false;
+let diceScene: DiceSceneController | null = null;
+let diceResultTimer: number | null = null;
+let diceRollSeq = 0;
 let deckWindowStartIndex = 0;
 let lastDeckRender: { config: EmbeddedConfig; decks: SnapshotDeck[] } | null = null;
 let actionInFlight = false;
@@ -1541,6 +1551,9 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   if (channelId !== appliedChannelId) {
     cardPositions = new Map();
     deckWindowStartIndex = 0;
+    diceRollSeq += 1;
+    setDiceResult(null);
+    diceScene?.clear();
   }
   appliedChannelId = channelId;
   appliedHistoryKeys = nextKeys;
@@ -1570,6 +1583,157 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   setTableVisible(true);
   startSnapshotPolling(appliedVersion);
   return true;
+}
+
+function setDiceButtonsDisabled(disabled: boolean) {
+  const buttons = document.querySelectorAll<HTMLButtonElement>("#dice-buttons .die-btn");
+  for (const btn of buttons) {
+    btn.disabled = disabled;
+  }
+}
+
+function setDiceResult(text: string | null) {
+  const el = document.getElementById("dice-result");
+  if (!el) return;
+  if (diceResultTimer != null) {
+    window.clearTimeout(diceResultTimer);
+    diceResultTimer = null;
+  }
+  const value = typeof text === "string" ? text.trim() : "";
+  if (!value) {
+    el.textContent = "";
+    el.hidden = true;
+    return;
+  }
+  el.textContent = value;
+  el.hidden = false;
+  diceResultTimer = window.setTimeout(() => {
+    diceResultTimer = null;
+    el.hidden = true;
+    el.textContent = "";
+  }, 6000);
+}
+
+let diceScenePromise: Promise<DiceSceneController | null> | null = null;
+
+async function ensureDiceScene(): Promise<DiceSceneController | null> {
+  if (diceScene) return diceScene;
+  const stage = document.getElementById("dice-stage");
+  if (!stage) return null;
+  if (!diceScenePromise) {
+    diceScenePromise = import("./diceScene")
+      .then(({ DiceSceneController: Controller }) => {
+        const controller = new Controller(stage);
+        diceScene = controller;
+        window.addEventListener("resize", () => {
+          diceScene?.resize();
+        });
+        return controller;
+      })
+      .catch(() => {
+        diceScenePromise = null;
+        return null;
+      });
+  }
+  return diceScenePromise;
+}
+
+async function submitDiceRoll(sides: StandardDieSides) {
+  if (diceRollInFlight || !activeSession) return;
+  const session = activeSession;
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  const guildId = session.guildId || session.config.guildId;
+  if (!channelId || !guildId) {
+    setActionNotice(ACTION_ERROR_MESSAGES.missing_channel);
+    return;
+  }
+
+  diceRollInFlight = true;
+  setDiceButtonsDisabled(true);
+  const rollToken = ++diceRollSeq;
+
+  try {
+    const response = await fetch(
+      actionRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.accessToken}`,
+        },
+        body: JSON.stringify(
+          visualRollActionBody({
+            sides,
+            channelId,
+            guildId,
+            requestId: newActionRequestId(),
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        ),
+      }
+    );
+    const parsed = await readVisualRollResponse(response);
+    if (rollToken !== diceRollSeq) return;
+    if (parsed.kind === "http_error") {
+      setActionNotice(
+        visualActionErrorMessage(
+          parsed.payload.error,
+          typeof parsed.payload.message === "string" ? parsed.payload.message : null
+        )
+      );
+      return;
+    }
+    if (parsed.kind === "invalid_body") {
+      setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+      return;
+    }
+
+    setActionNotice(parsed.channelPosted ? null : CHANNEL_POST_FAILED_NOTICE);
+    const { roll } = parsed;
+    const summary = `d${roll.sides} → ${roll.result}`;
+    const scene = await ensureDiceScene();
+    if (rollToken !== diceRollSeq) return;
+    if (scene) {
+      scene.roll(
+        {
+          sides: roll.sides,
+          faces: roll.faces,
+          targetFaceIndex: roll.landedFaceIndex,
+        },
+        {
+          onLanded: () => {
+            if (rollToken === diceRollSeq) {
+              setDiceResult(summary);
+            }
+          },
+        }
+      );
+    } else {
+      setDiceResult(summary);
+    }
+  } catch {
+    if (rollToken === diceRollSeq) {
+      setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+    }
+  } finally {
+    diceRollInFlight = false;
+    setDiceButtonsDisabled(false);
+  }
+}
+
+function bindDiceToolbar() {
+  if (diceToolbarBound) return;
+  const root = document.getElementById("dice-buttons");
+  if (!root) return;
+  diceToolbarBound = true;
+  root.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement | null;
+    const btn = target?.closest<HTMLButtonElement>("button.die-btn");
+    if (!btn) return;
+    const sides = dieSidesFromDataset(btn.dataset.dieSides);
+    if (sides == null) return;
+    void submitDiceRoll(sides);
+  });
 }
 
 function createSdk(config: EmbeddedConfig) {
@@ -1666,6 +1830,7 @@ async function bootstrap() {
   setConnected(true);
   bindActionDialog();
   bindDeckNav();
+  bindDiceToolbar();
   enableCardInspectDialog();
   setInspectCardActionHandler((action, card) => {
     void submitHandCardAction(action, card);

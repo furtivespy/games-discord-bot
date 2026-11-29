@@ -1,4 +1,4 @@
-const { snapshotFromGameData, snapshotVersion } = require("./embeddedGames");
+const { snapshotFromGameData, snapshotVersion, userIsPlayer } = require("./embeddedGames");
 const {
   applyVisualCardAction,
   applyVisualScoreAction,
@@ -6,6 +6,7 @@ const {
   scoresIdempotencyKey,
   visualActionErrorMessage,
 } = require("./embeddedActions");
+const { parseStandardDieSides, rollStandardDie } = require("./gameLogic/diceRolls");
 
 const ENV_NAME = "EMBEDDED_APP_MOCK";
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
@@ -520,6 +521,7 @@ function createMockGameSession() {
     destination,
     targetUserId,
     scores,
+    sides,
     requestId,
   } = {}) {
     const name = sanitizeFixtureName(fixture);
@@ -545,6 +547,48 @@ function createMockGameSession() {
     const gid = guildId || DEFAULT_MOCK_GUILD_ID;
     const run = () => {
       const gameData = getGame(name, cid, gid);
+      if (action === "roll") {
+        if (!gameData) {
+          return {
+            status: 404,
+            body: {
+              error: "no_game",
+              message: visualActionErrorMessage("no_game"),
+            },
+          };
+        }
+        if (!userIsPlayer(gameData, MOCK_USER.id)) {
+          return {
+            status: 403,
+            body: {
+              error: "not_a_player",
+              message: visualActionErrorMessage("not_a_player"),
+            },
+          };
+        }
+        const validSides = parseStandardDieSides(sides);
+        if (validSides == null) {
+          return {
+            status: 400,
+            body: {
+              error: "invalid_die",
+              message: visualActionErrorMessage("invalid_die"),
+            },
+          };
+        }
+        const roll = rollStandardDie(validSides);
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            roll: {
+              ...roll,
+              rollerName: mockActor().displayName,
+            },
+            channelPosted: true,
+          },
+        };
+      }
       const applied =
         action === "scores"
           ? applyVisualScoreAction(gameData, {
@@ -591,11 +635,13 @@ function createMockGameSession() {
     return idempotency.run(requestId, MOCK_USER.id, gid, cid, run, {
       action,
       detail:
-        action === "scores"
-          ? scoresIdempotencyKey(scores)
-          : cardId
-            ? String(cardId)
-            : `${deckName}:${count}`,
+        action === "roll"
+          ? `d${sides}`
+          : action === "scores"
+            ? scoresIdempotencyKey(scores)
+            : cardId
+              ? String(cardId)
+              : `${deckName}:${count}`,
     });
   }
 

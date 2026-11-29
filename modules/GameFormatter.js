@@ -293,20 +293,6 @@ class GameFormatter {
     };
   }
 
-  static draftHelpNotes() {
-    const newEmbed = new EmbedBuilder()
-      .setColor(13502711)
-      .setTitle(`Drafting Help`)
-      .setDescription(
-        `You now have draft cards in your hand. \n` +
-          `\`/cards hand view\`- Shows the cards in your hand. (as well as what you can draft) \n` +
-          `\`/cards draft take\` - Take a card from the draft. \n` +
-          `\`/cards draft pass\` - Passes all draft cards around the table (for all players)`
-      );
-
-    return newEmbed;
-  }
-
   static async SecretStatusAnon(secretData, guild, gameData = null) {
     const newEmbed = new EmbedBuilder().setColor(0x360280).setTitle(`Anonymous Secrets`);
     const isSuperSecret = secretData.mode === 'super-secret';
@@ -1583,27 +1569,6 @@ class GameFormatter {
     }
 
     return { embeds: playAreaEmbeds, attachments: playAreaAttachments };
-  }
-
-  static formatPlayAreaText(player) {
-    if (!player || !player.playArea || player.playArea.length === 0) {
-      return ""; // Return empty string if no play area or empty, so it can be conditionally added
-    }
-
-    let playAreaString = "**Play Area:**\n";
-    player.playArea.forEach((card, index) => {
-      // Using cardLongName for more detail, fallback to shortName or just name
-      let cardNameFormatted;
-      if (typeof this.cardLongName === 'function') {
-        cardNameFormatted = this.cardLongName(card);
-      } else if (typeof this.cardShortName === 'function') {
-        cardNameFormatted = this.cardShortName(card);
-      } else {
-        cardNameFormatted = card.name || `Unnamed Card (ID: ${card.id})`;
-      }
-      playAreaString += `${index + 1}. ${cardNameFormatted}\n`;
-    });
-    return playAreaString;
   }
 
   /**

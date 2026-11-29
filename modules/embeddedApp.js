@@ -19,6 +19,7 @@ const {
   createActionIdempotencyCache,
   parseVisualActionBody,
   runVisualCardAction,
+  runVisualRollAction,
   runVisualScoreAction,
   visualActionErrorMessage,
 } = require("./embeddedActions");
@@ -652,8 +653,13 @@ function createEmbeddedApp({
         destination: parsed.destination,
         targetUserId: parsed.targetUserId,
         scores: parsed.scores,
+        sides: parsed.sides,
         requestId: parsed.requestId,
       });
+      if (parsed.action === "roll") {
+        res.status(result.status).json(result.body);
+        return;
+      }
       sendSnapshotResult(res, result, req);
       return;
     }
@@ -705,6 +711,23 @@ function createEmbeddedApp({
         ...guard.body,
         message: visualActionErrorMessage(guard.body?.error),
       });
+      return;
+    }
+    if (parsed.action === "roll") {
+      const result = await runVisualRollAction({
+        sides: parsed.sides,
+        user,
+        member: guard.member,
+        guildId: requestedGuildId,
+        channelId: requestedChannelId,
+        getGameData,
+        discordClient,
+        gameStore,
+        logger,
+        requestId: parsed.requestId,
+        idempotency: actionIdempotency,
+      });
+      res.status(result.status).json(result.body);
       return;
     }
     const result =

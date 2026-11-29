@@ -84,7 +84,7 @@ describe("parseVisualActionBody", () => {
     expect(parseVisualActionBody({ action: "shuffle", deck: "Main", count: 1 })).toEqual({
       error: "invalid_action",
       status: 400,
-      message: "Deal, Draw, Play, Discard, Show, Pass, Return, and Edit Scores are the only visual actions.",
+      message: "Deal, Draw, Play, Discard, Show, Pass, Return, Edit Scores, and Roll are the only visual actions.",
     });
     expect(
       parseVisualActionBody({ action: "play", cardId: "hand-1", requestId: "req-play-1" })
