@@ -471,9 +471,12 @@ body {
   min-width: 0;
 }
 
-.players-row {
+.table-top-row > .players-row {
   flex: 1 1 12rem;
   min-width: 0;
+}
+
+.players-row {
   min-height: 0;
 }
 

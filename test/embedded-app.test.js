@@ -707,8 +707,10 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody(".table-top-row")).not.toMatch(/z-index\s*:/);
     expect(ruleBody(".table-top-row")).not.toMatch(/transform\s*:/);
 
-    expect(ruleBody(".players-row")).toMatch(/min-width:\s*0/);
+    expect(ruleBody(".table-top-row > .players-row")).toMatch(/flex:\s*1 1 12rem/);
+    expect(ruleBody(".table-top-row > .players-row")).toMatch(/min-width:\s*0/);
     expect(ruleBody(".players-row")).not.toMatch(/display\s*:/);
+    expect(ruleBody(".players-row")).not.toMatch(/flex\s*:/);
 
     expect(ruleBody(".dice-toolbar")).toMatch(/margin-left:\s*auto/);
   });

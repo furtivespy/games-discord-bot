@@ -539,13 +539,26 @@ function populatedTableHarness(css, { boardCount = 3, handCount = 5 } = {}) {
       <aside id="side-panel"><p>status</p></aside>
       <div id="table">
         <div id="table-main">
-          <section id="other-players" class="row players-row">
-            <h2>Players</h2>
-            <div id="other-players-list" class="players-rail">
-              ${player("R", "Riley", "1 card")}
-              ${player("S", "Sam", "4 cards")}
+          <div class="table-top-row">
+            <section id="other-players" class="row players-row">
+              <h2>Players</h2>
+              <div id="other-players-list" class="players-rail">
+                ${player("R", "Riley", "1 card")}
+                ${player("S", "Sam", "4 cards")}
+              </div>
+            </section>
+            <div id="dice-toolbar" class="dice-toolbar" role="toolbar" aria-label="Roll dice">
+              <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
+              <div id="dice-buttons" class="dice-buttons">
+                <button type="button" class="die-btn" data-die-sides="4">4</button>
+                <button type="button" class="die-btn" data-die-sides="6">6</button>
+                <button type="button" class="die-btn" data-die-sides="8">8</button>
+                <button type="button" class="die-btn" data-die-sides="10">10</button>
+                <button type="button" class="die-btn" data-die-sides="12">12</button>
+                <button type="button" class="die-btn" data-die-sides="20">20</button>
+              </div>
             </div>
-          </section>
+          </div>
           <section id="board-row" class="row board-row">
             <section class="zone" data-zone="board">
               <h2>Game Board</h2>
@@ -645,6 +658,8 @@ try {
   const viewportHeight = window.innerHeight;
   const table = document.getElementById("table");
   const main = document.getElementById("table-main");
+  const players = document.getElementById("other-players");
+  const diceToolbar = document.getElementById("dice-toolbar");
   const hand = document.querySelector(".hand-zone");
   const play = document.querySelector('[data-zone="play-area"]');
   const board = document.querySelector('[data-zone="board"]');
@@ -656,6 +671,8 @@ try {
   const face = tile && tile.querySelector(".card-face");
   const tableBox = table.getBoundingClientRect();
   const mainBox = main.getBoundingClientRect();
+  const playersBox = players ? players.getBoundingClientRect() : null;
+  const diceBox = diceToolbar ? diceToolbar.getBoundingClientRect() : null;
   const handBox = hand.getBoundingClientRect();
   const playBox = play.getBoundingClientRect();
   const boardBox = board ? board.getBoundingClientRect() : null;
@@ -698,6 +715,8 @@ try {
     tableTop: tableBox.top,
     mainTop: mainBox.top,
     mainBottom: mainBox.bottom,
+    playersTop: playersBox && playersBox.top,
+    diceTop: diceBox && diceBox.top,
     mainScrollHeight: main.scrollHeight,
     mainClientHeight: main.clientHeight,
     mainOverflow,
@@ -1096,6 +1115,8 @@ describe("hand zone stays at the bottom of the table", () => {
       expectRestSize(result, label);
       expectNoTileOverlap(result, label);
       expectHandPinned(result, label);
+      expect(Math.abs(result.playersTop - result.diceTop)).toBeLessThanOrEqual(2);
+      expect(Math.abs(result.playersTop - result.mainTop)).toBeLessThanOrEqual(2);
       expect(result.handOverlaps).toBe(true);
       expect(result.handFitsTable).toBe(true);
       if (result.mainOverflow) {
