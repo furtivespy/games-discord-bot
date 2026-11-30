@@ -675,6 +675,43 @@ describe("embedded HTTP origin", () => {
     expect(css).not.toMatch(/\.card-tile,\s*\.deck-tile\s*\{[^}]*height:\s*7\.55rem/);
     expect(css).not.toContain("scale(1.28)");
   });
+
+  test("dice toolbar aligns at the top row alongside players without pushing the board down", () => {
+    const css = fs
+      .readFileSync(
+        path.join(__dirname, "..", "embedded-client", "src", "style.css"),
+        "utf8"
+      )
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    const html = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "index.html"),
+      "utf8"
+    );
+
+    const ruleBody = (selector) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`));
+      expect(match).toBeTruthy();
+      return match[1];
+    };
+
+    expect(html).toMatch(
+      /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players"[\s\S]*id="dice-toolbar"[\s\S]*id="board-row"/
+    );
+    expect(html).not.toMatch(/id="dice-toolbar"[\s\S]*id="table-stage"/);
+
+    expect(ruleBody(".table-top-row")).toMatch(/display:\s*flex/);
+    expect(ruleBody(".table-top-row")).toMatch(/align-items:\s*flex-start/);
+    expect(ruleBody(".table-top-row")).toMatch(/justify-content:\s*space-between/);
+    expect(ruleBody(".table-top-row")).toMatch(/flex-wrap:\s*wrap/);
+    expect(ruleBody(".table-top-row")).not.toMatch(/z-index\s*:/);
+    expect(ruleBody(".table-top-row")).not.toMatch(/transform\s*:/);
+
+    expect(ruleBody(".players-row")).toMatch(/min-width:\s*0/);
+    expect(ruleBody(".players-row")).not.toMatch(/display\s*:/);
+
+    expect(ruleBody(".dice-toolbar")).toMatch(/margin-left:\s*auto/);
+  });
 });
 
 describe("GET /api/games", () => {
