@@ -1,4 +1,5 @@
 const { spawnSync } = require("child_process");
+const fs = require("fs");
 
 /**
  * Shared Chrome discovery for the headless-Chrome QA tests
@@ -100,4 +101,20 @@ function workingChromeBin() {
   return cached;
 }
 
-module.exports = { workingChromeBin };
+const TRANSIENT_RM_CODES = new Set(["EBUSY", "EPERM", "ENOTEMPTY"]);
+
+/**
+ * Best-effort removal of a headless Chrome `--user-data-dir` temp folder.
+ * On Windows, Chrome child processes can hold file locks briefly after
+ * `SIGKILL`, so retry a few times and ignore lingering transient lock errors.
+ */
+function removeUserDataDir(dir, rmSync = fs.rmSync) {
+  if (!dir) return;
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch (error) {
+    if (!TRANSIENT_RM_CODES.has(error?.code)) throw error;
+  }
+}
+
+module.exports = { removeUserDataDir, workingChromeBin };
