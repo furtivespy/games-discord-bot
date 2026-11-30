@@ -654,6 +654,7 @@ function createEmbeddedApp({
         targetUserId: parsed.targetUserId,
         scores: parsed.scores,
         sides: parsed.sides,
+        expression: parsed.expression,
         requestId: parsed.requestId,
       });
       if (parsed.action === "roll") {
@@ -716,6 +717,7 @@ function createEmbeddedApp({
     if (parsed.action === "roll") {
       const result = await runVisualRollAction({
         sides: parsed.sides,
+        expression: parsed.expression,
         user,
         member: guard.member,
         guildId: requestedGuildId,

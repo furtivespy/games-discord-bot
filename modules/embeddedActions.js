@@ -123,6 +123,21 @@ function parseVisualActionBody(body = {}) {
     };
   }
   if (action === "roll") {
+    if (body.expression !== undefined && body.expression !== null) {
+      const expression = DiceRolls.parseRollExpression(body.expression);
+      if (expression == null) {
+        return {
+          error: "invalid_roll_expression",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.invalid_roll_expression,
+        };
+      }
+      return {
+        action,
+        expression,
+        requestId,
+      };
+    }
     const sides = DiceRolls.parseStandardDieSides(body.sides);
     if (sides == null) {
       return {
@@ -1231,6 +1246,7 @@ async function postRollToGameChannel({
 
 async function runVisualRollAction({
   sides,
+  expression,
   user,
   member,
   guildId,
@@ -1244,8 +1260,17 @@ async function runVisualRollAction({
   channelPostQueue,
   rng,
 } = {}) {
-  const validSides = DiceRolls.parseStandardDieSides(sides);
-  if (validSides == null) {
+  const hasExpression = expression !== undefined && expression !== null;
+  const validExpression = hasExpression
+    ? DiceRolls.parseRollExpression(expression)
+    : null;
+  const validSides = hasExpression
+    ? null
+    : DiceRolls.parseStandardDieSides(sides);
+  if (hasExpression && validExpression == null) {
+    return errorBody("invalid_roll_expression", 400);
+  }
+  if (!hasExpression && validSides == null) {
     return errorBody("invalid_die", 400);
   }
   const uid = String(user?.id || "").trim();
@@ -1282,7 +1307,9 @@ async function runVisualRollAction({
     if (!userIsPlayer(gameData, uid)) {
       return errorBody("not_a_player", 403);
     }
-    const roll = DiceRolls.rollStandardDie(validSides, rng);
+    const roll = hasExpression
+      ? DiceRolls.rollExpression(validExpression, rng)
+      : DiceRolls.rollStandardDie(validSides, rng);
     if (discordClient) {
       trackLockedVisualAction(() =>
         postQueue.enqueue(gid, cid, () =>
@@ -1312,7 +1339,7 @@ async function runVisualRollAction({
   if (idempotency && typeof idempotency.run === "function") {
     return idempotency.run(requestId, uid, gid, cid, execute, {
       action: "roll",
-      detail: `d${validSides}`,
+      detail: hasExpression ? `expr:${validExpression}` : `d${validSides}`,
     });
   }
   return execute();

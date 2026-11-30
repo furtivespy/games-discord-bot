@@ -21,6 +21,7 @@ const {
 } = require("../embedded-client/src/dicePhysics.ts");
 const {
   dieSidesFromDataset,
+  formatVisualRollSummary,
   readVisualRollResponse,
   visualRollActionBody,
 } = require("../embedded-client/src/visualActions.ts");
@@ -105,6 +106,62 @@ describe("modules/gameLogic/diceRolls", () => {
     expect(d20.description).toBe("Total rolled: **17**");
     expect(d20.footer).toEqual({ text: "Individual rolled dice: 17" });
   });
+
+  test("parseRollExpression normalizes valid expressions and rejects unsafe or invalid ones", () => {
+    expect(DiceRolls.parseRollExpression("4d6")).toBe("4d6");
+    expect(DiceRolls.parseRollExpression("  4D6 + 2  ")).toBe("4d6+2");
+    expect(DiceRolls.parseRollExpression("d20+5")).toBe("d20+5");
+    expect(DiceRolls.parseRollExpression("2d6+1d4")).toBe("2d6+1d4");
+    expect(DiceRolls.parseRollExpression("4d6b3")).toBe("4d6b3");
+    expect(DiceRolls.parseRollExpression("d%")).toBe("d%");
+
+    for (const bad of [
+      "",
+      "   ",
+      "not-dice",
+      "0d6",
+      "1d0",
+      "101d6",
+      "60d6+50d6",
+      "1d10001",
+      "1d6/0",
+      "4d6+" + "1".repeat(64),
+      null,
+      undefined,
+      42,
+    ]) {
+      expect(DiceRolls.parseRollExpression(bad)).toBeNull();
+    }
+  });
+
+  test("rollExpression rolls multi-die, modified, compound, and single standard dice", () => {
+    const rng = makeSeededRng(99);
+    const fourD6 = DiceRolls.rollExpression("4d6", rng);
+    expect(fourD6.expression).toBe("4d6");
+    expect(fourD6.sides).toBeNull();
+    expect(fourD6.rolled).toHaveLength(4);
+    expect(fourD6.result).toBe(fourD6.rolled.reduce((a, b) => a + b, 0));
+    expect(fourD6.faces).toBeUndefined();
+
+    const mod = DiceRolls.rollExpression("d20+5", () => 0.5);
+    expect(mod.expression).toBe("d20+5");
+    expect(mod.sides).toBeNull();
+    expect(mod.rolled).toEqual([11]);
+    expect(mod.result).toBe(16);
+
+    const compound = DiceRolls.rollExpression("2d6+1d4", rng);
+    expect(compound.expression).toBe("2d6+1d4");
+    expect(compound.sides).toBeNull();
+    expect(compound.rolled).toHaveLength(3);
+    expect(compound.result).toBe(compound.rolled.reduce((a, b) => a + b, 0));
+
+    const singleStd = DiceRolls.rollExpression("d20", () => 0.5);
+    expect(singleStd.expression).toBe("d20");
+    expect(singleStd.sides).toBe(20);
+    expect(singleStd.result).toBe(11);
+    expect(singleStd.faces).toHaveLength(20);
+    expect(singleStd.landedFaceIndex).toBe(10);
+  });
 });
 
 describe("visual roll action", () => {
@@ -123,6 +180,75 @@ describe("visual roll action", () => {
     const bad = parseVisualActionBody({ action: "roll", sides: 100 });
     expect(bad.error).toBe("invalid_die");
     expect(bad.status).toBe(400);
+
+    const exprOk = parseVisualActionBody({
+      action: "roll",
+      expression: " 4D6 ",
+      requestId: "req_roll_expr_1",
+    });
+    expect(exprOk).toEqual({
+      action: "roll",
+      expression: "4d6",
+      requestId: "req_roll_expr_1",
+    });
+
+    const exprBad = parseVisualActionBody({
+      action: "roll",
+      expression: "bad",
+    });
+    expect(exprBad.error).toBe("invalid_roll_expression");
+    expect(exprBad.status).toBe(400);
+  });
+
+  test("runVisualRollAction rolls custom expressions and posts /roll-style embed", async () => {
+    const sentMessages = [];
+    const discordClient = {
+      channels: {
+        cache: new Map([
+          [
+            "chan-1",
+            {
+              send: async (payload) => {
+                sentMessages.push(payload);
+              },
+            },
+          ],
+        ]),
+      },
+    };
+    const gameData = makeGameData("player-1");
+    const idempotency = createActionIdempotencyCache();
+
+    const res = await runVisualRollAction({
+      expression: "4d6",
+      user: { id: "player-1", username: "alice", global_name: "Alice" },
+      guildId: "guild-1",
+      channelId: "chan-1",
+      getGameData: async () => gameData,
+      discordClient,
+      requestId: "req_roll_4d6_1",
+      idempotency,
+      rng: () => 0.5, // each d6 -> 4
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.roll.expression).toBe("4d6");
+    expect(res.body.roll.sides).toBeNull();
+    expect(res.body.roll.rolled).toEqual([4, 4, 4, 4]);
+    expect(res.body.roll.result).toBe(16);
+
+    await drainLockedVisualActions();
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0].content).toBe("Alice rolled 4d6");
+    expect(sentMessages[0].embeds[0].title).toBe("4d6");
+    expect(sentMessages[0].embeds[0].description).toContain("Total rolled: **16**");
+    expect(sentMessages[0].embeds[0].description).toContain(
+      DiceRolls.D6_SIDE_EMOJIS[3].repeat(4)
+    );
+    expect(sentMessages[0].embeds[0].footer).toEqual({
+      text: "Individual rolled dice: 4,4,4,4",
+    });
   });
 
   test("runVisualRollAction rolls server-side, posts to Discord channel, and honors idempotency", async () => {
@@ -255,6 +381,47 @@ describe("visual roll action", () => {
       expect(badRes.status).toBe(400);
       const badBody = await badRes.json();
       expect(badBody.error).toBe("invalid_die");
+
+      const exprRes = await fetch(`http://127.0.0.1:${port}/api/game/action`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${MOCK_ACCESS_TOKEN}`,
+        },
+        body: JSON.stringify({
+          action: "roll",
+          expression: "4d6",
+          channelId: DEFAULT_MOCK_CHANNEL_ID,
+          guildId: DEFAULT_MOCK_GUILD_ID,
+          requestId: "req_mock_roll_4d6",
+        }),
+      });
+      expect(exprRes.status).toBe(200);
+      const exprBody = await exprRes.json();
+      expect(exprBody.ok).toBe(true);
+      expect(exprBody.roll.expression).toBe("4d6");
+      expect(exprBody.roll.sides).toBeNull();
+      expect(exprBody.roll.rolled).toHaveLength(4);
+      expect(exprBody.roll.result).toBe(
+        exprBody.roll.rolled.reduce((a, b) => a + b, 0)
+      );
+
+      const badExprRes = await fetch(`http://127.0.0.1:${port}/api/game/action`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${MOCK_ACCESS_TOKEN}`,
+        },
+        body: JSON.stringify({
+          action: "roll",
+          expression: "invalid",
+          channelId: DEFAULT_MOCK_CHANNEL_ID,
+          guildId: DEFAULT_MOCK_GUILD_ID,
+        }),
+      });
+      expect(badExprRes.status).toBe(400);
+      const badExprBody = await badExprRes.json();
+      expect(badExprBody.error).toBe("invalid_roll_expression");
     } finally {
       server.closeAllConnections?.();
       server.close();
@@ -337,9 +504,71 @@ describe("embedded-client visual roll helpers", () => {
       requestId: "req_12345678",
       fixture: "populated",
     });
+
+    expect(
+      visualRollActionBody({
+        expression: " 4d6 ",
+        channelId: "c1",
+        guildId: "g1",
+        requestId: "req_expr_1234",
+      })
+    ).toEqual({
+      action: "roll",
+      expression: "4d6",
+      channelId: "c1",
+      guildId: "g1",
+      requestId: "req_expr_1234",
+    });
   });
 
-  test("readVisualRollResponse parses valid roll, http_error, and invalid_body", async () => {
+  test("formatVisualRollSummary formats single, multi-die, modified, and long rolls", () => {
+    expect(
+      formatVisualRollSummary({
+        sides: 6,
+        expression: "1d6",
+        result: 4,
+        rolled: [4],
+      })
+    ).toBe("d6 → 4");
+
+    expect(
+      formatVisualRollSummary({
+        sides: null,
+        expression: "4d6",
+        result: 16,
+        rolled: [5, 4, 5, 2],
+      })
+    ).toBe("4d6 → 16 (5, 4, 5, 2)");
+
+    expect(
+      formatVisualRollSummary({
+        sides: null,
+        expression: "d20+5",
+        result: 17,
+        rolled: [12],
+      })
+    ).toBe("d20+5 → 17 (12)");
+
+    expect(
+      formatVisualRollSummary({
+        sides: null,
+        expression: "1d100",
+        result: 42,
+        rolled: [42],
+      })
+    ).toBe("1d100 → 42");
+
+    expect(
+      formatVisualRollSummary({
+        sides: null,
+        expression: "10d6",
+        result: 35,
+        rolled: [1, 2, 3, 4, 5, 6, 1, 2, 5, 6],
+      })
+    ).toBe("10d6 → 35 (1, 2, 3, 4, 5, 6, 1, 2, …)");
+  });
+
+  test("readVisualRollResponse parses valid roll, custom expression roll, http_error, and invalid_body", async () => {
     const ok = await readVisualRollResponse({
       ok: true,
       text: async () =>
@@ -373,5 +602,26 @@ describe("embedded-client visual roll helpers", () => {
       text: async () => JSON.stringify({ ok: true }),
     });
     expect(badBody.kind).toBe("invalid_body");
+
+    const customOk = await readVisualRollResponse({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          channelPosted: true,
+          roll: {
+            sides: null,
+            expression: "4d6",
+            result: 16,
+            rolled: [5, 4, 5, 2],
+          },
+        }),
+    });
+    expect(customOk.kind).toBe("roll");
+    if (customOk.kind === "roll") {
+      expect(customOk.roll.expression).toBe("4d6");
+      expect(customOk.roll.result).toBe(16);
+      expect(customOk.roll.rolled).toEqual([5, 4, 5, 2]);
+    }
   });
 });

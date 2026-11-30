@@ -698,6 +698,9 @@ describe("embedded HTTP origin", () => {
     expect(html).toMatch(
       /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players"[\s\S]*id="dice-toolbar"[\s\S]*id="board-row"/
     );
+    expect(html).toMatch(
+      /id="dice-toolbar"[\s\S]*<h2[^>]*>Dice<\/h2>[\s\S]*id="dice-custom-form"[\s\S]*id="dice-expression-input"[\s\S]*id="dice-expression-submit"[^>]*>\s*Roll\s*<\/button>/
+    );
     expect(html).not.toMatch(/id="dice-toolbar"[\s\S]*id="table-stage"/);
 
     expect(ruleBody(".table-top-row")).toMatch(/display:\s*flex/);

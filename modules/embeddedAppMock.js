@@ -6,7 +6,12 @@ const {
   scoresIdempotencyKey,
   visualActionErrorMessage,
 } = require("./embeddedActions");
-const { parseStandardDieSides, rollStandardDie } = require("./gameLogic/diceRolls");
+const {
+  parseRollExpression,
+  parseStandardDieSides,
+  rollExpression,
+  rollStandardDie,
+} = require("./gameLogic/diceRolls");
 
 const ENV_NAME = "EMBEDDED_APP_MOCK";
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
@@ -522,6 +527,7 @@ function createMockGameSession() {
     targetUserId,
     scores,
     sides,
+    expression,
     requestId,
   } = {}) {
     const name = sanitizeFixtureName(fixture);
@@ -566,17 +572,33 @@ function createMockGameSession() {
             },
           };
         }
-        const validSides = parseStandardDieSides(sides);
-        if (validSides == null) {
-          return {
-            status: 400,
-            body: {
-              error: "invalid_die",
-              message: visualActionErrorMessage("invalid_die"),
-            },
-          };
+        const hasExpression = expression !== undefined && expression !== null;
+        let roll;
+        if (hasExpression) {
+          const validExpression = parseRollExpression(expression);
+          if (validExpression == null) {
+            return {
+              status: 400,
+              body: {
+                error: "invalid_roll_expression",
+                message: visualActionErrorMessage("invalid_roll_expression"),
+              },
+            };
+          }
+          roll = rollExpression(validExpression);
+        } else {
+          const validSides = parseStandardDieSides(sides);
+          if (validSides == null) {
+            return {
+              status: 400,
+              body: {
+                error: "invalid_die",
+                message: visualActionErrorMessage("invalid_die"),
+              },
+            };
+          }
+          roll = rollStandardDie(validSides);
         }
-        const roll = rollStandardDie(validSides);
         return {
           status: 200,
           body: {
@@ -636,7 +658,9 @@ function createMockGameSession() {
       action,
       detail:
         action === "roll"
-          ? `d${sides}`
+          ? expression !== undefined && expression !== null
+            ? `expr:${String(expression).trim().replace(/\s+/g, "").toLowerCase()}`
+            : `d${sides}`
           : action === "scores"
             ? scoresIdempotencyKey(scores)
             : cardId

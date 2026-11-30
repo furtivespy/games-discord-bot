@@ -47,6 +47,7 @@ import {
   actionDialogCopy,
   deckActionFromDataset,
   dieSidesFromDataset,
+  formatVisualRollSummary,
   gameChannelUrl,
   newActionRequestId,
   parseActionCount,
@@ -1586,7 +1587,9 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
 }
 
 function setDiceButtonsDisabled(disabled: boolean) {
-  const buttons = document.querySelectorAll<HTMLButtonElement>("#dice-buttons .die-btn");
+  const buttons = document.querySelectorAll<HTMLButtonElement>(
+    "#dice-buttons .die-btn, #dice-expression-submit"
+  );
   for (const btn of buttons) {
     btn.disabled = disabled;
   }
@@ -1638,7 +1641,9 @@ async function ensureDiceScene(): Promise<DiceSceneController | null> {
   return diceScenePromise;
 }
 
-async function submitDiceRoll(sides: StandardDieSides) {
+async function submitDiceRoll(
+  request: { sides: StandardDieSides } | { expression: string }
+) {
   if (diceRollInFlight || !activeSession) return;
   const session = activeSession;
   const channelId = liveSelectedChannelId(session.config.channelId);
@@ -1663,7 +1668,7 @@ async function submitDiceRoll(sides: StandardDieSides) {
         },
         body: JSON.stringify(
           visualRollActionBody({
-            sides,
+            ...request,
             channelId,
             guildId,
             requestId: newActionRequestId(),
@@ -1690,27 +1695,35 @@ async function submitDiceRoll(sides: StandardDieSides) {
 
     setActionNotice(parsed.channelPosted ? null : CHANNEL_POST_FAILED_NOTICE);
     const { roll } = parsed;
-    const summary = `d${roll.sides} → ${roll.result}`;
-    const scene = await ensureDiceScene();
-    if (rollToken !== diceRollSeq) return;
-    if (scene) {
-      scene.roll(
-        {
-          sides: roll.sides,
-          faces: roll.faces,
-          targetFaceIndex: roll.landedFaceIndex,
-        },
-        {
-          onLanded: () => {
-            if (rollToken === diceRollSeq) {
-              setDiceResult(summary);
-            }
+    const summary = formatVisualRollSummary(roll);
+    if (
+      roll.sides != null &&
+      Array.isArray(roll.faces) &&
+      typeof roll.landedFaceIndex === "number"
+    ) {
+      const scene = await ensureDiceScene();
+      if (rollToken !== diceRollSeq) return;
+      if (scene) {
+        scene.roll(
+          {
+            sides: roll.sides,
+            faces: roll.faces,
+            targetFaceIndex: roll.landedFaceIndex,
           },
-        }
-      );
+          {
+            onLanded: () => {
+              if (rollToken === diceRollSeq) {
+                setDiceResult(summary);
+              }
+            },
+          }
+        );
+        return;
+      }
     } else {
-      setDiceResult(summary);
+      diceScene?.clear();
     }
+    setDiceResult(summary);
   } catch {
     if (rollToken === diceRollSeq) {
       setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
@@ -1732,7 +1745,22 @@ function bindDiceToolbar() {
     if (!btn) return;
     const sides = dieSidesFromDataset(btn.dataset.dieSides);
     if (sides == null) return;
-    void submitDiceRoll(sides);
+    void submitDiceRoll({ sides });
+  });
+
+  const form = document.getElementById("dice-custom-form");
+  const input = document.getElementById(
+    "dice-expression-input"
+  ) as HTMLInputElement | null;
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const expression = input?.value.trim() ?? "";
+    if (!expression) {
+      setActionNotice(ACTION_ERROR_MESSAGES.invalid_roll_expression);
+      input?.focus();
+      return;
+    }
+    void submitDiceRoll({ expression });
   });
 }
 

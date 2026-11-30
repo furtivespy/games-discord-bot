@@ -234,12 +234,12 @@ export const STANDARD_DIE_SIDES: readonly StandardDieSides[] =
   shared.STANDARD_DIE_SIDES as StandardDieSides[];
 
 export type VisualRollPayload = {
-  sides: StandardDieSides;
+  sides?: StandardDieSides | null;
   expression: string;
   result: number;
   rolled: number[];
-  faces: string[];
-  landedFaceIndex: number;
+  faces?: string[];
+  landedFaceIndex?: number;
   rollerName?: string;
 };
 
@@ -254,7 +254,8 @@ export function dieSidesFromDataset(
 }
 
 export function visualRollActionBody(opts: {
-  sides: StandardDieSides;
+  sides?: StandardDieSides;
+  expression?: string;
   channelId: string;
   guildId: string;
   requestId?: string | null;
@@ -262,15 +263,39 @@ export function visualRollActionBody(opts: {
 }): Record<string, string | number> {
   const body: Record<string, string | number> = {
     action: "roll",
-    sides: opts.sides,
     channelId: opts.channelId,
     guildId: opts.guildId,
   };
+  const expression =
+    typeof opts.expression === "string" ? opts.expression.trim() : "";
+  if (expression) {
+    body.expression = expression;
+  } else if (opts.sides != null) {
+    body.sides = opts.sides;
+  }
   const requestId = String(opts.requestId || "").trim();
   if (requestId) body.requestId = requestId;
   const fixture = String(opts.fixture || "").trim();
   if (fixture) body.fixture = fixture;
   return body;
+}
+
+export function formatVisualRollSummary(roll: VisualRollPayload): string {
+  const rolled = Array.isArray(roll.rolled) ? roll.rolled : [];
+  if (
+    roll.sides != null &&
+    rolled.length === 1 &&
+    roll.result === rolled[0]
+  ) {
+    return `d${roll.sides} → ${roll.result}`;
+  }
+  const expr = roll.expression.trim();
+  if (rolled.length === 0 || (rolled.length === 1 && roll.result === rolled[0])) {
+    return `${expr} → ${roll.result}`;
+  }
+  const shown = rolled.slice(0, 8).join(", ");
+  const suffix = rolled.length > 8 ? ", …" : "";
+  return `${expr} → ${roll.result} (${shown}${suffix})`;
 }
 
 export type VisualRollResponseResult =
@@ -281,16 +306,26 @@ export type VisualRollResponseResult =
 function isVisualRollPayload(value: unknown): value is VisualRollPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const obj = value as Record<string, unknown>;
-  if (dieSidesFromDataset(String(obj.sides ?? "")) == null) return false;
+  if (typeof obj.expression !== "string" || !obj.expression.trim()) return false;
   if (typeof obj.result !== "number" || !Number.isFinite(obj.result)) return false;
-  if (!Array.isArray(obj.faces) || obj.faces.length !== obj.sides) return false;
   if (
-    typeof obj.landedFaceIndex !== "number" ||
-    !Number.isInteger(obj.landedFaceIndex) ||
-    obj.landedFaceIndex < 0 ||
-    obj.landedFaceIndex >= obj.faces.length
+    !Array.isArray(obj.rolled) ||
+    obj.rolled.length === 0 ||
+    !obj.rolled.every((n) => typeof n === "number" && Number.isFinite(n))
   ) {
     return false;
+  }
+  if (obj.sides != null) {
+    if (dieSidesFromDataset(String(obj.sides)) == null) return false;
+    if (!Array.isArray(obj.faces) || obj.faces.length !== obj.sides) return false;
+    if (
+      typeof obj.landedFaceIndex !== "number" ||
+      !Number.isInteger(obj.landedFaceIndex) ||
+      obj.landedFaceIndex < 0 ||
+      obj.landedFaceIndex >= obj.faces.length
+    ) {
+      return false;
+    }
   }
   return true;
 }
