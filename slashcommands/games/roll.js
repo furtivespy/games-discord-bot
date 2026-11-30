@@ -2,6 +2,8 @@ const { MessageFlags } = require("discord.js");
 const SlashCommand = require("../../base/SlashCommand.js");
 const { SlashCommandBuilder } = require("@discordjs/builders");
 const Roller = require("roll");
+const GameHelper = require("../../modules/GlobalGameHelper");
+const DiceRolls = require("../../modules/gameLogic/diceRolls");
 const diceSides = [
     "<:die1:790027072998342666>",
     "<:die2:790028311756668960>",
@@ -66,6 +68,38 @@ class Roll extends SlashCommand {
             };
         } catch (e) {
             this.client.logger.log(e, "error");
+        }
+        if (
+          interaction.guildId &&
+          interaction.channelId &&
+          typeof this.client.getGameDataV2 === "function" &&
+          typeof this.client.setGameDataV2 === "function"
+        ) {
+          try {
+            const gameData = await GameHelper.getGameData(this.client, interaction);
+            if (!gameData.isdeleted) {
+              const actorDisplayName =
+                interaction.member?.displayName || interaction.user.username;
+              DiceRolls.recordStandardRoll(gameData, {
+                actor: interaction.user,
+                displayName: actorDisplayName,
+                expression: rolling.input.toString(),
+                rolled: rolling.rolled,
+                result: rolling.result,
+              });
+              await this.client.setGameDataV2(
+                interaction.guildId,
+                "game",
+                interaction.channelId,
+                gameData
+              );
+            }
+          } catch (historyError) {
+            this.client.logger.log(
+              `Failed to record roll history: ${historyError.message || historyError}`,
+              "error"
+            );
+          }
         }
         await interaction.reply({ embeds: [embedItem] });
       } else {

@@ -73,7 +73,7 @@ Game Stuff
 - Source: `slashcommands/genericgame/game.js`
 - Permission: User
 - Handlers: `subcommands/genericgame/`
-- Tests: `test/bgg-autocomplete.test.js`, `test/game-commands.test.js`, `test/help-catalog.test.js`, `test/pinned-status-refresh.test.js`, `test/slash-command-contracts.test.js`, `test/winner-portrait.test.js`
+- Tests: `test/bgg-autocomplete.test.js`, `test/game-commands.test.js`, `test/help-catalog.test.js`, `test/pinned-status-refresh.test.js`, `test/roll-command.test.js`, `test/slash-command-contracts.test.js`, `test/winner-portrait.test.js`
 - Subcommands: `help`, `newgame`, `next`, `reverse`, `status`, `delete`, `winner`, `addlink`, `addimage`, `removelink`, `removeimage`, `history`, `historyadd`, `test`, `playarea`, `pinnedstatus`
 
 ## /help
@@ -150,7 +150,7 @@ Roll a custom die
 
 - Source: `slashcommands/games/rollcust.js`
 - Permission: User
-- Tests: none
+- Tests: `test/roll-command.test.js`
 
 ## /rules
 

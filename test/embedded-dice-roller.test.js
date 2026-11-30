@@ -163,6 +163,12 @@ describe("visual roll action", () => {
     expect(first.body.roll.expression).toBe("1d6");
     expect(first.body.roll.result).toBe(4);
     expect(first.body.roll.rollerName).toBe("Alice");
+    expect(gameData.history).toHaveLength(1);
+    expect(gameData.history[0].summary).toBe("Alice rolled 1d6: 4");
+    expect(gameData.history[0].action).toEqual({
+      category: "game",
+      type: DiceRolls.ROLL_ACTION_TYPE,
+    });
 
     await drainLockedVisualActions();
     expect(sentMessages).toHaveLength(1);
@@ -173,7 +179,7 @@ describe("visual roll action", () => {
       DiceRolls.D6_SIDE_EMOJIS[3]
     );
 
-    // Retry with same requestId should reuse the exact result without reposting.
+    // Retry with same requestId should reuse the exact result without reposting or duplicating history.
     const replay = await runVisualRollAction({
       sides: 6,
       user: { id: "player-1", username: "alice", global_name: "Alice" },
@@ -186,6 +192,7 @@ describe("visual roll action", () => {
       rng: () => 0.0,
     });
     expect(replay.body.roll.result).toBe(4);
+    expect(gameData.history).toHaveLength(1);
     await drainLockedVisualActions();
     expect(sentMessages).toHaveLength(1);
   });

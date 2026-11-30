@@ -1,8 +1,11 @@
 "use strict";
 
 const Roller = require("roll");
+const GameDB = require("../../db/anygame");
+const GameHelper = require("../GlobalGameHelper");
 const { STANDARD_DIE_SIDES: SHARED_STANDARD_DIE_SIDES } = require("../visualActionShared.json");
 
+const ROLL_ACTION_TYPE = "roll";
 const STANDARD_DIE_SIDES = Object.freeze([...SHARED_STANDARD_DIE_SIDES]);
 const STANDARD_DIE_SIDES_SET = new Set(STANDARD_DIE_SIDES);
 
@@ -81,11 +84,157 @@ function buildRollEmbed({
   return embed;
 }
 
+function isActiveGame(gameData) {
+  return Boolean(
+    gameData &&
+      typeof gameData === "object" &&
+      Object.keys(gameData).length > 0 &&
+      !gameData.isdeleted
+  );
+}
+
+function flattenRolledValues(rolled) {
+  if (!Array.isArray(rolled)) {
+    return rolled == null ? [] : [rolled];
+  }
+  return rolled.flat(Infinity).filter((value) => value != null);
+}
+
+function normalizeRollActor(actor, displayName) {
+  const id = String(actor?.id || "").trim();
+  const username = String(actor?.username || displayName || "Player").trim();
+  const resolvedDisplayName =
+    (typeof displayName === "string" && displayName.trim()) ||
+    (typeof actor?.displayName === "string" && actor.displayName.trim()) ||
+    username;
+  return {
+    actor: { id, username },
+    displayName: resolvedDisplayName,
+  };
+}
+
+function formatStandardRollSummary({ displayName, expression, rolled, result } = {}) {
+  const name = String(displayName || "Player").trim() || "Player";
+  const expr = String(expression || "").trim();
+  const flatRolled = flattenRolledValues(rolled);
+  if (flatRolled.length === 0) {
+    return `${name} rolled ${expr}: ${result}`;
+  }
+  const rolledText = flatRolled.join(", ");
+  const showTotal =
+    result != null &&
+    (flatRolled.length > 1 || Number(flatRolled[0]) !== Number(result));
+  return showTotal
+    ? `${name} rolled ${expr}: ${rolledText} (${result})`
+    : `${name} rolled ${expr}: ${rolledText}`;
+}
+
+function formatCustomRollSummary({
+  displayName,
+  count,
+  dieName,
+  results,
+  total = null,
+} = {}) {
+  const name = String(displayName || "Player").trim() || "Player";
+  const values = Array.isArray(results) ? results : [];
+  const qty = Number.isInteger(count) && count > 0 ? count : values.length || 1;
+  const label = String(dieName || "").trim();
+  const resultsText = values.join(", ");
+  const hasNumericTotal =
+    total != null &&
+    total !== "" &&
+    Number.isFinite(Number(total)) &&
+    values.length > 1;
+  return hasNumericTotal
+    ? `${name} rolled ${qty} ${label}: ${resultsText} (${Number(total)})`
+    : `${name} rolled ${qty} ${label}: ${resultsText}`;
+}
+
+function recordStandardRoll(
+  gameData,
+  { actor, displayName, expression, rolled, result } = {}
+) {
+  if (!isActiveGame(gameData)) return null;
+  const normalized = normalizeRollActor(actor, displayName);
+  if (!normalized.actor.id) return null;
+  const expr = String(expression || "").trim();
+  const flatRolled = flattenRolledValues(rolled);
+  const summary = formatStandardRollSummary({
+    displayName: normalized.displayName,
+    expression: expr,
+    rolled: flatRolled,
+    result,
+  });
+  GameHelper.recordMove(
+    gameData,
+    normalized.actor,
+    GameDB.ACTION_CATEGORIES.GAME,
+    ROLL_ACTION_TYPE,
+    summary,
+    {
+      rollType: "standard",
+      expression: expr,
+      rolled: flatRolled,
+      result,
+    },
+    normalized.displayName
+  );
+  return summary;
+}
+
+function recordCustomRoll(
+  gameData,
+  { actor, displayName, count, dieName, source, results, total = null } = {}
+) {
+  if (!isActiveGame(gameData)) return null;
+  const normalized = normalizeRollActor(actor, displayName);
+  if (!normalized.actor.id) return null;
+  const values = Array.isArray(results) ? [...results] : [];
+  const qty = Number.isInteger(count) && count > 0 ? count : values.length || 1;
+  const label = String(dieName || "").trim();
+  const summary = formatCustomRollSummary({
+    displayName: normalized.displayName,
+    count: qty,
+    dieName: label,
+    results: values,
+    total,
+  });
+  const details = {
+    rollType: "custom",
+    dieName: label,
+    count: qty,
+    results: values,
+  };
+  if (source) {
+    details.source = source;
+  }
+  if (total != null && total !== "" && Number.isFinite(Number(total))) {
+    details.total = Number(total);
+  }
+  GameHelper.recordMove(
+    gameData,
+    normalized.actor,
+    GameDB.ACTION_CATEGORIES.GAME,
+    ROLL_ACTION_TYPE,
+    summary,
+    details,
+    normalized.displayName
+  );
+  return summary;
+}
+
 module.exports = {
   D6_SIDE_EMOJIS,
+  ROLL_ACTION_TYPE,
   ROLL_EMBED_COLOR,
   STANDARD_DIE_SIDES,
   buildRollEmbed,
+  formatCustomRollSummary,
+  formatStandardRollSummary,
+  isActiveGame,
   parseStandardDieSides,
+  recordCustomRoll,
+  recordStandardRoll,
   rollStandardDie,
 };
