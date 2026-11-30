@@ -1,5 +1,6 @@
 const { AttachmentBuilder, PermissionsBitField } = require('discord.js');
 const Formatter = require('./GameFormatter');
+const VisualLaunch = require('./visualLaunch');
 
 const UNKNOWN_MESSAGE_CODE = 10008;
 const MISSING_PERMISSIONS_CODE = 50013;
@@ -164,15 +165,38 @@ class GameStatusHelper {
     });
   }
 
+  static async buildStatusComponents(channel, client) {
+    try {
+      return await VisualLaunch.buildStatusComponents(channel, client);
+    } catch (error) {
+      console.error("Could not build Open Table button for game status.", error);
+      return [];
+    }
+  }
+
+  static attachStatusComponents(reply, components) {
+    if (!reply || !components?.length) {
+      return reply;
+    }
+    return {
+      ...reply,
+      components: [...(reply.components || []), ...components],
+    };
+  }
+
   static buildPinSnapshot(snapshotReply) {
     if (!snapshotReply) {
       return null;
     }
 
-    return {
+    const snapshot = {
       embeds: snapshotReply.embeds || [],
       files: this.cloneReplyFiles(snapshotReply.files || []),
     };
+    if (snapshotReply.components?.length) {
+      snapshot.components = snapshotReply.components;
+    }
+    return snapshot;
   }
 
   static isUnknownMessageError(error) {
@@ -206,7 +230,8 @@ class GameStatusHelper {
           await previousMessage.edit({
             content: previousMessage.content, // Preserve the original content
             attachments: [],
-            embeds: []
+            embeds: [],
+            components: [],
           });
         }
       } catch (error) {
@@ -222,7 +247,11 @@ class GameStatusHelper {
       await this.cleanUpPreviousMessage(interaction.channel, gameData);
     }
 
-    const fullReply = await this.buildStatusReplyOptions(gameData, interaction.guild, client.user.id, options);
+    const [statusReply, statusComponents] = await Promise.all([
+      this.buildStatusReplyOptions(gameData, interaction.guild, client.user.id, options),
+      this.buildStatusComponents(interaction.channel, client),
+    ]);
+    const fullReply = this.attachStatusComponents(statusReply, statusComponents);
 
     if (postChat) {
       const replyOptions = {
@@ -263,7 +292,11 @@ class GameStatusHelper {
   static async sendPublicStatusUpdate(interaction, client, gameData, options = {}) {
     const channel = interaction.channel;
     const postChat = this.shouldPostChatFullStatus(gameData, options);
-    const fullReply = await this.buildStatusReplyOptions(gameData, channel.guild, client.user.id, options);
+    const [statusReply, statusComponents] = await Promise.all([
+      this.buildStatusReplyOptions(gameData, channel.guild, client.user.id, options),
+      this.buildStatusComponents(channel, client),
+    ]);
+    const fullReply = this.attachStatusComponents(statusReply, statusComponents);
 
     if (postChat) {
       await this.cleanUpPreviousMessage(channel, gameData);
@@ -501,13 +534,18 @@ class GameStatusHelper {
     const pinSource = rebuildFromLatest ? latest : gameData;
     let snapshot = snapshotReply;
     if (rebuildFromLatest || !snapshot) {
-      snapshot = await this.buildStatusReplyOptions(pinSource, channel.guild, client.user.id, {});
+      const [statusReply, statusComponents] = await Promise.all([
+        this.buildStatusReplyOptions(pinSource, channel.guild, client.user.id, {}),
+        this.buildStatusComponents(channel, client),
+      ]);
+      snapshot = this.attachStatusComponents(statusReply, statusComponents);
     }
 
     const pinPayload = {
       content: this.buildPinnedStatusContent(),
       embeds: snapshot.embeds || [],
       files: snapshot.files || [],
+      components: snapshot.components || [],
     };
 
     const channelMismatch = gameData.pinnedStatusChannelId && gameData.pinnedStatusChannelId !== channel.id;
@@ -638,6 +676,7 @@ class GameStatusHelper {
             embeds: [],
             files: [],
             attachments: [],
+            components: [],
           });
         } catch (error) {
           console.error("Could not edit pinned status message while clearing it.", error);

@@ -1,5 +1,7 @@
 const { describe, expect, test, beforeEach, afterEach, afterAll } = require("bun:test");
+const { ChannelType } = require("discord.js");
 const GameStatusHelper = require("../modules/GameStatusHelper");
+const VisualLaunch = require("../modules/visualLaunch");
 const Formatter = require("../modules/GameFormatter");
 const GameDB = require("../db/anygame");
 const { createHarness: createSharedHarness } = require("./helpers/harness");
@@ -1200,5 +1202,174 @@ describe("GameStatusHelper.refreshPinnedStatusAfterGameSave", () => {
     expect(harness.editCalls.length).toBeGreaterThanOrEqual(1);
     expect(harness.editCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
     expect(harness.chatReplyCalls).toHaveLength(0);
+  });
+});
+
+describe("GameStatusHelper Open Table button", () => {
+  beforeEach(() => {
+    Formatter.createGameStatusReply = async (_gameData, _guild, _clientUserId, options = {}) =>
+      snapshotReply(options.content);
+  });
+
+  afterEach(() => {
+    while (openHarnesses.length) {
+      openHarnesses.pop().cleanup();
+    }
+  });
+
+  afterAll(() => {
+    Formatter.createGameStatusReply = originalCreateGameStatusReply;
+  });
+
+  function openTableButtonJson(payload) {
+    return payload?.components?.[0]?.toJSON?.()?.components?.[0] || null;
+  }
+
+  test("attaches Open Table button to chat status and pinned status in a normal text channel", async () => {
+    const harness = createHarness({
+      gameData: createGameData({ pinnedStatusEnabled: true }),
+    });
+    harness.channel.type = ChannelType.GuildText;
+
+    await GameStatusHelper.sendGameStatus(harness.interaction, harness.client, harness.gameData, {
+      content: "📊",
+    });
+
+    expect(openTableButtonJson(harness.chatReplyCalls[0])).toEqual(
+      expect.objectContaining({
+        label: VisualLaunch.OPEN_TABLE_LABEL,
+        custom_id: VisualLaunch.openVisualCustomId("channel-1"),
+      })
+    );
+    expect(openTableButtonJson(harness.sendCalls[0])).toEqual(
+      expect.objectContaining({
+        label: VisualLaunch.OPEN_TABLE_LABEL,
+        custom_id: VisualLaunch.openVisualCustomId("channel-1"),
+      })
+    );
+  });
+
+  test("attaches Open Table button on sendPublicStatusUpdate in a normal text channel", async () => {
+    const harness = createHarness({
+      gameData: createGameData({ pinnedStatusEnabled: false }),
+    });
+    harness.channel.type = ChannelType.GuildText;
+
+    await GameStatusHelper.sendPublicStatusUpdate(harness.interaction, harness.client, harness.gameData, {
+      content: "Alice drew a card",
+    });
+
+    expect(openTableButtonJson(harness.sendCalls[0])).toEqual(
+      expect.objectContaining({
+        label: VisualLaunch.OPEN_TABLE_LABEL,
+        custom_id: VisualLaunch.openVisualCustomId("channel-1"),
+      })
+    );
+  });
+
+  test("omits Open Table button in forum post threads on chat status and pinned status", async () => {
+    const harness = createHarness({
+      gameData: createGameData({ pinnedStatusEnabled: true }),
+    });
+    harness.channel.type = ChannelType.PublicThread;
+    harness.channel.isThread = () => true;
+    harness.channel.parent = { id: "forum-1", type: ChannelType.GuildForum, name: "games" };
+
+    await GameStatusHelper.sendGameStatus(harness.interaction, harness.client, harness.gameData, {
+      content: "📊",
+    });
+
+    expect(harness.chatReplyCalls[0].components).toBeUndefined();
+    expect(harness.sendCalls[0].components).toEqual([]);
+  });
+
+  test("full mode keeps Open Table on the pin and does not add it to non-status chat replies", async () => {
+    const harness = createHarness({
+      gameData: createGameData({ pinnedStatusMode: "full" }),
+    });
+    harness.channel.type = ChannelType.GuildText;
+
+    await GameStatusHelper.sendGameStatus(harness.interaction, harness.client, harness.gameData, {
+      content: "Alice drew a card",
+    });
+
+    expect(harness.chatReplyCalls[0].components).toBeUndefined();
+    expect(openTableButtonJson(harness.sendCalls[0])).toEqual(
+      expect.objectContaining({
+        label: VisualLaunch.OPEN_TABLE_LABEL,
+        custom_id: VisualLaunch.openVisualCustomId("channel-1"),
+      })
+    );
+  });
+
+  test("refreshPinnedStatusAfterGameSave includes Open Table in text channels and omits it in forum posts", async () => {
+    const textHarness = createHarness({
+      gameData: createGameData({
+        pinnedStatusEnabled: true,
+        pinnedStatusMessageId: "pin-1",
+        pinnedStatusChannelId: "channel-1",
+        pinnedStatusPinned: true,
+      }),
+    });
+    textHarness.channel.type = ChannelType.GuildText;
+
+    await GameStatusHelper.refreshPinnedStatusAfterGameSave(
+      textHarness.client,
+      { channel: textHarness.channel, guildId: textHarness.interaction.guildId, channelId: textHarness.interaction.channelId },
+      textHarness.gameData
+    );
+
+    expect(openTableButtonJson(textHarness.editCalls[0])).toEqual(
+      expect.objectContaining({
+        label: VisualLaunch.OPEN_TABLE_LABEL,
+        custom_id: VisualLaunch.openVisualCustomId("channel-1"),
+      })
+    );
+
+    const forumHarness = createHarness({
+      gameData: createGameData({
+        pinnedStatusEnabled: true,
+        pinnedStatusMessageId: "pin-1",
+        pinnedStatusChannelId: "channel-1",
+        pinnedStatusPinned: true,
+      }),
+    });
+    forumHarness.channel.type = ChannelType.PublicThread;
+    forumHarness.channel.isThread = () => true;
+    forumHarness.channel.parent = { id: "forum-1", type: ChannelType.GuildForum, name: "games" };
+
+    await GameStatusHelper.refreshPinnedStatusAfterGameSave(
+      forumHarness.client,
+      { channel: forumHarness.channel, guildId: forumHarness.interaction.guildId, channelId: forumHarness.interaction.channelId },
+      forumHarness.gameData
+    );
+
+    expect(forumHarness.editCalls[0].components).toEqual([]);
+  });
+
+  test("cleanUpPreviousMessage and clearPinnedStatus strip components", async () => {
+    const harness = createHarness({
+      gameData: createGameData({
+        lastStatusMessageId: "chat-old",
+        lastStatusMessageTimestamp: Date.now(),
+        pinnedStatusEnabled: true,
+        pinnedStatusMessageId: "pin-1",
+        pinnedStatusChannelId: "channel-1",
+        pinnedStatusPinned: true,
+      }),
+    });
+    harness.pinMessage.pinned = true;
+
+    await GameStatusHelper.cleanUpPreviousMessage(harness.channel, harness.gameData);
+    const cleanupEdit = harness.editCalls.find((payload) => payload.id === "chat-old");
+    expect(cleanupEdit.components).toEqual([]);
+
+    await GameStatusHelper.clearPinnedStatus(harness.channel, harness.client, harness.gameData, {
+      ended: true,
+    });
+    const clearEdit = harness.editCalls.find(
+      (payload) => payload.content === `${GameStatusHelper.PINNED_STATUS_HEADER} — this game has ended.`
+    );
+    expect(clearEdit.components).toEqual([]);
   });
 });

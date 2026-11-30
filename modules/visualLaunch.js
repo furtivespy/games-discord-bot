@@ -1,7 +1,14 @@
-const { ChannelType, MessageFlags } = require("discord.js");
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  MessageFlags,
+} = require("discord.js");
 
 const CUSTOM_ID_PREFIX = "visual";
 const OPEN_ACTION = "open";
+const OPEN_TABLE_LABEL = "Open Table";
 const ORIGIN_TTL_MS = 5 * 60 * 1000;
 
 const FORUM_PARENT_TYPES = new Set(
@@ -95,6 +102,25 @@ function parseVisualButton(customId) {
   return { action: OPEN_ACTION, originChannelId };
 }
 
+function buildOpenTableRow(originChannelId) {
+  if (originChannelId == null || originChannelId === "") return null;
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(openVisualCustomId(String(originChannelId)))
+      .setLabel(OPEN_TABLE_LABEL)
+      .setStyle(ButtonStyle.Primary)
+  );
+}
+
+async function buildStatusComponents(channel, client) {
+  if (!channel || channel.id == null || channel.id === "") return [];
+  if (await channelBlocksActivities(channel, client)) {
+    return [];
+  }
+  const row = buildOpenTableRow(channel.id);
+  return row ? [row] : [];
+}
+
 function rememberOrigin(userId, record, now = Date.now()) {
   const id = String(userId || "");
   const channelName =
@@ -172,14 +198,22 @@ async function handleButton(interaction, client = interaction.client) {
     return true;
   }
 
-  const originChannel = await fetchChannel(client, parsed.originChannelId);
-  const originName = channelDisplayName(originChannel);
-  if (originName) {
-    rememberOrigin(interaction.user?.id, {
-      originChannelId: parsed.originChannelId,
-      channelName: originName,
-      hostChannelId: interaction.channelId,
-    });
+  const isInPlace =
+    interaction.channelId != null &&
+    String(parsed.originChannelId) === String(interaction.channelId);
+
+  if (isInPlace) {
+    forgetOrigin(interaction.user?.id);
+  } else {
+    const originChannel = await fetchChannel(client, parsed.originChannelId);
+    const originName = channelDisplayName(originChannel);
+    if (originName) {
+      rememberOrigin(interaction.user?.id, {
+        originChannelId: parsed.originChannelId,
+        channelName: originName,
+        hostChannelId: interaction.channelId,
+      });
+    }
   }
 
   if (typeof interaction.launchActivity === "function") {
@@ -204,7 +238,10 @@ module.exports = {
   FORUM_BLOCKED_MESSAGE,
   LAUNCH_FALLBACK_MESSAGE,
   OPEN_ACTION,
+  OPEN_TABLE_LABEL,
   ORIGIN_TTL_MS,
+  buildOpenTableRow,
+  buildStatusComponents,
   channelBlocksActivities,
   channelDisplayName,
   clearOrigins,
