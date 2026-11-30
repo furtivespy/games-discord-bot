@@ -1,5 +1,55 @@
 const { describe, expect, test } = require("bun:test");
-const { removeUserDataDir } = require("./helpers/chrome.js");
+const { chromeCandidates, removeUserDataDir } = require("./helpers/chrome.js");
+
+describe("chromeCandidates", () => {
+  test("detects standard Windows Chrome paths without CHROME_PATH", () => {
+    const winChrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+    const localChrome = "C:\\Users\\Test\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe";
+    const whichCalls = [];
+    const found = chromeCandidates({
+      env: { LOCALAPPDATA: "C:\\Users\\Test\\AppData\\Local" },
+      platform: "win32",
+      exists: (p) => p === winChrome || p === localChrome,
+      which: (bin) => {
+        whichCalls.push(bin);
+        return "";
+      },
+    });
+    expect(found).toEqual([winChrome, localChrome]);
+    expect(whichCalls).toEqual([]);
+  });
+
+  test("prefers CHROME_PATH first and deduplicates matches", () => {
+    const winChrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+    const found = chromeCandidates({
+      env: { CHROME_PATH: winChrome },
+      platform: "win32",
+      exists: (p) => p === winChrome,
+    });
+    expect(found).toEqual([winChrome]);
+  });
+
+  test("checks Unix binaries via which on Linux", () => {
+    const found = chromeCandidates({
+      env: {},
+      platform: "linux",
+      exists: () => false,
+      which: (bin) => (bin === "google-chrome" ? "/usr/bin/google-chrome" : ""),
+    });
+    expect(found).toEqual(["/usr/bin/google-chrome"]);
+  });
+
+  test("checks macOS Chrome app bundle before PATH binaries", () => {
+    const macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    const found = chromeCandidates({
+      env: {},
+      platform: "darwin",
+      exists: (p) => p === macChrome,
+      which: (bin) => (bin === "chromium" ? "/opt/homebrew/bin/chromium" : ""),
+    });
+    expect(found).toEqual([macChrome, "/opt/homebrew/bin/chromium"]);
+  });
+});
 
 describe("removeUserDataDir", () => {
   test("does nothing when dir is falsy", () => {
