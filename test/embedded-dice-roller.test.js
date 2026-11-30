@@ -105,6 +105,15 @@ describe("modules/gameLogic/diceRolls", () => {
     expect(d20.title).toBe("1d20");
     expect(d20.description).toBe("Total rolled: **17**");
     expect(d20.footer).toEqual({ text: "Individual rolled dice: 17" });
+
+    const mixed = DiceRolls.buildRollEmbed({
+      expression: "1d20+1d6",
+      result: 18,
+      rolled: [15, 3],
+      sides: null,
+      rollerName: "Alice",
+    });
+    expect(mixed.description).toBe("Total rolled: **18**");
   });
 
   test("parseRollExpression normalizes valid expressions and rejects unsafe or invalid ones", () => {
@@ -125,6 +134,8 @@ describe("modules/gameLogic/diceRolls", () => {
       "60d6+50d6",
       "1d10001",
       "1d6/0",
+      "1d6/00",
+      "1d6/d6b0",
       "4d6+" + "1".repeat(64),
       null,
       undefined,
@@ -249,6 +260,18 @@ describe("visual roll action", () => {
     expect(sentMessages[0].embeds[0].footer).toEqual({
       text: "Individual rolled dice: 4,4,4,4",
     });
+
+    for (const badExpr of ["1d6/00", "1d6/d6b0"]) {
+      const badRes = await runVisualRollAction({
+        expression: badExpr,
+        user: { id: "player-1", username: "alice", global_name: "Alice" },
+        guildId: "guild-1",
+        channelId: "chan-1",
+        getGameData: async () => gameData,
+      });
+      expect(badRes.status).toBe(400);
+      expect(badRes.body.error).toBe("invalid_roll_expression");
+    }
   });
 
   test("runVisualRollAction rolls server-side, posts to Discord channel, and honors idempotency", async () => {
@@ -406,22 +429,24 @@ describe("visual roll action", () => {
         exprBody.roll.rolled.reduce((a, b) => a + b, 0)
       );
 
-      const badExprRes = await fetch(`http://127.0.0.1:${port}/api/game/action`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${MOCK_ACCESS_TOKEN}`,
-        },
-        body: JSON.stringify({
-          action: "roll",
-          expression: "invalid",
-          channelId: DEFAULT_MOCK_CHANNEL_ID,
-          guildId: DEFAULT_MOCK_GUILD_ID,
-        }),
-      });
-      expect(badExprRes.status).toBe(400);
-      const badExprBody = await badExprRes.json();
-      expect(badExprBody.error).toBe("invalid_roll_expression");
+      for (const badExpr of ["invalid", "1d6/00", "1d6/d6b0"]) {
+        const badExprRes = await fetch(`http://127.0.0.1:${port}/api/game/action`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${MOCK_ACCESS_TOKEN}`,
+          },
+          body: JSON.stringify({
+            action: "roll",
+            expression: badExpr,
+            channelId: DEFAULT_MOCK_CHANNEL_ID,
+            guildId: DEFAULT_MOCK_GUILD_ID,
+          }),
+        });
+        expect(badExprRes.status).toBe(400);
+        const badExprBody = await badExprRes.json();
+        expect(badExprBody.error).toBe("invalid_roll_expression");
+      }
     } finally {
       server.closeAllConnections?.();
       server.close();

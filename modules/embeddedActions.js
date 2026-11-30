@@ -1307,9 +1307,15 @@ async function runVisualRollAction({
     if (!userIsPlayer(gameData, uid)) {
       return errorBody("not_a_player", 403);
     }
-    const roll = hasExpression
-      ? DiceRolls.rollExpression(validExpression, rng)
-      : DiceRolls.rollStandardDie(validSides, rng);
+    const rolled = DiceRolls.executeVisualRoll({
+      sides: hasExpression ? undefined : validSides,
+      expression: hasExpression ? validExpression : undefined,
+      rng,
+    });
+    if (!rolled.ok) {
+      return errorBody(rolled.error, 400);
+    }
+    const { roll } = rolled;
     if (discordClient) {
       trackLockedVisualAction(() =>
         postQueue.enqueue(gid, cid, () =>

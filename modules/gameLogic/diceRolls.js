@@ -33,7 +33,7 @@ function parseRollExpression(value) {
   if (!normalized || normalized.length > MAX_ROLL_EXPRESSION_LENGTH) {
     return null;
   }
-  if (/\/0(?![0-9])/.test(normalized)) return null;
+  if (/\/0+(?![0-9])/.test(normalized)) return null;
   const roller = new Roller();
   if (!roller.validate(normalized)) return null;
 
@@ -55,6 +55,12 @@ function parseRollExpression(value) {
     }
     totalDice += qty;
     if (totalDice > MAX_ROLL_DICE_COUNT) return null;
+  }
+  try {
+    const probe = new Roller(() => 0.5).roll(normalized);
+    if (!Number.isFinite(Number(probe.result))) return null;
+  } catch {
+    return null;
   }
   return normalized;
 }
@@ -126,6 +132,34 @@ function rollExpression(expression, rng) {
   };
 }
 
+function executeVisualRoll({ sides, expression, rng } = {}) {
+  const hasExpression = expression !== undefined && expression !== null;
+  if (hasExpression) {
+    const validExpression = parseRollExpression(expression);
+    if (validExpression == null) {
+      return { ok: false, error: "invalid_roll_expression" };
+    }
+    try {
+      return {
+        ok: true,
+        roll: rollExpression(validExpression, rng),
+        detail: `expr:${validExpression}`,
+      };
+    } catch {
+      return { ok: false, error: "invalid_roll_expression" };
+    }
+  }
+  const validSides = parseStandardDieSides(sides);
+  if (validSides == null) {
+    return { ok: false, error: "invalid_die" };
+  }
+  return {
+    ok: true,
+    roll: rollStandardDie(validSides, rng),
+    detail: `d${validSides}`,
+  };
+}
+
 function buildRollEmbed({
   expression,
   result,
@@ -136,7 +170,7 @@ function buildRollEmbed({
   const expr = String(expression || (sides ? `1d${sides}` : "1d6"));
   const rolledList = Array.isArray(rolled) ? rolled : [result];
   let description = `Total rolled: **${result}**`;
-  if (sides === 6 || expr.slice(-2) === "d6") {
+  if (sides === 6 || /^\d*d6$/i.test(expr)) {
     const emojis = rolledList
       .map((val) => D6_SIDE_EMOJIS[Number(val) - 1] || "")
       .join("");
@@ -167,6 +201,7 @@ module.exports = {
   ROLL_EMBED_COLOR,
   STANDARD_DIE_SIDES,
   buildRollEmbed,
+  executeVisualRoll,
   parseRollExpression,
   parseStandardDieSides,
   rollExpression,

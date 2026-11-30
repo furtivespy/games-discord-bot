@@ -7,10 +7,8 @@ const {
   visualActionErrorMessage,
 } = require("./embeddedActions");
 const {
+  executeVisualRoll,
   parseRollExpression,
-  parseStandardDieSides,
-  rollExpression,
-  rollStandardDie,
 } = require("./gameLogic/diceRolls");
 
 const ENV_NAME = "EMBEDDED_APP_MOCK";
@@ -572,39 +570,22 @@ function createMockGameSession() {
             },
           };
         }
-        const hasExpression = expression !== undefined && expression !== null;
-        let roll;
-        if (hasExpression) {
-          const validExpression = parseRollExpression(expression);
-          if (validExpression == null) {
-            return {
-              status: 400,
-              body: {
-                error: "invalid_roll_expression",
-                message: visualActionErrorMessage("invalid_roll_expression"),
-              },
-            };
-          }
-          roll = rollExpression(validExpression);
-        } else {
-          const validSides = parseStandardDieSides(sides);
-          if (validSides == null) {
-            return {
-              status: 400,
-              body: {
-                error: "invalid_die",
-                message: visualActionErrorMessage("invalid_die"),
-              },
-            };
-          }
-          roll = rollStandardDie(validSides);
+        const rolled = executeVisualRoll({ sides, expression });
+        if (!rolled.ok) {
+          return {
+            status: 400,
+            body: {
+              error: rolled.error,
+              message: visualActionErrorMessage(rolled.error),
+            },
+          };
         }
         return {
           status: 200,
           body: {
             ok: true,
             roll: {
-              ...roll,
+              ...rolled.roll,
               rollerName: mockActor().displayName,
             },
             channelPosted: true,
@@ -659,7 +640,7 @@ function createMockGameSession() {
       detail:
         action === "roll"
           ? expression !== undefined && expression !== null
-            ? `expr:${String(expression).trim().replace(/\s+/g, "").toLowerCase()}`
+            ? `expr:${parseRollExpression(expression) ?? String(expression).trim()}`
             : `d${sides}`
           : action === "scores"
             ? scoresIdempotencyKey(scores)
