@@ -6,7 +6,10 @@ const {
   scoresIdempotencyKey,
   visualActionErrorMessage,
 } = require("./embeddedActions");
-const { parseStandardDieSides, rollStandardDie } = require("./gameLogic/diceRolls");
+const {
+  executeVisualRoll,
+  parseRollExpression,
+} = require("./gameLogic/diceRolls");
 
 const ENV_NAME = "EMBEDDED_APP_MOCK";
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
@@ -522,6 +525,7 @@ function createMockGameSession() {
     targetUserId,
     scores,
     sides,
+    expression,
     requestId,
   } = {}) {
     const name = sanitizeFixtureName(fixture);
@@ -566,23 +570,22 @@ function createMockGameSession() {
             },
           };
         }
-        const validSides = parseStandardDieSides(sides);
-        if (validSides == null) {
+        const rolled = executeVisualRoll({ sides, expression });
+        if (!rolled.ok) {
           return {
             status: 400,
             body: {
-              error: "invalid_die",
-              message: visualActionErrorMessage("invalid_die"),
+              error: rolled.error,
+              message: visualActionErrorMessage(rolled.error),
             },
           };
         }
-        const roll = rollStandardDie(validSides);
         return {
           status: 200,
           body: {
             ok: true,
             roll: {
-              ...roll,
+              ...rolled.roll,
               rollerName: mockActor().displayName,
             },
             channelPosted: true,
@@ -636,7 +639,9 @@ function createMockGameSession() {
       action,
       detail:
         action === "roll"
-          ? `d${sides}`
+          ? expression !== undefined && expression !== null
+            ? `expr:${parseRollExpression(expression) ?? String(expression).trim()}`
+            : `d${sides}`
           : action === "scores"
             ? scoresIdempotencyKey(scores)
             : cardId

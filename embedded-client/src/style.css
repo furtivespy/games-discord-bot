@@ -1449,15 +1449,34 @@ body {
   margin-left: auto;
   max-width: 100%;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  min-height: 2.25rem;
+  flex-direction: column;
+  align-items: flex-start;
   z-index: 30;
 }
 
-.dice-buttons {
+.dice-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.3rem;
+  min-height: 1.15rem;
+}
+
+.dice-header h2 {
+  margin: 0;
+}
+
+.dice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+}
+
+.dice-buttons,
+.dice-custom-form {
   display: inline-flex;
   align-items: center;
   gap: 0.32rem;
@@ -1466,6 +1485,72 @@ body {
   background: rgba(18, 12, 8, 0.72);
   border: 1px solid rgba(201, 162, 39, 0.5);
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+
+.dice-expression-input {
+  width: 7.5rem;
+  min-width: 0;
+  height: 2.15rem;
+  padding: 0 0.52rem;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 195, 92, 0.32);
+  background: rgba(20, 14, 9, 0.92);
+  color: #fff6d2;
+  font: inherit;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dice-expression-input::placeholder {
+  color: rgba(244, 226, 166, 0.48);
+}
+
+.dice-expression-input:focus-visible {
+  border-color: #f3d98c;
+  box-shadow: 0 0 0 2px rgba(243, 217, 140, 0.22);
+  outline: none;
+}
+
+.dice-roll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.15rem;
+  padding: 0 0.72rem;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 195, 92, 0.45);
+  background: rgba(54, 34, 16, 0.92);
+  color: #f8e7a1;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.dice-roll-btn:hover,
+.dice-roll-btn:focus-visible {
+  background: rgba(82, 50, 20, 0.98);
+  border-color: #f3d98c;
+  color: #fff6d2;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.dice-roll-btn:active {
+  transform: translateY(0);
+}
+
+.dice-roll-btn:disabled {
+  cursor: wait;
+  opacity: 0.55;
+  transform: none;
 }
 
 .die-btn {
@@ -1549,7 +1634,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .die-btn {
+  .die-btn,
+  .dice-roll-btn {
     transition: none;
   }
 }
