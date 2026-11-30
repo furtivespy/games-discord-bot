@@ -1,4 +1,6 @@
 const { spawnSync } = require("child_process");
+const fs = require("fs");
+const path = require("path");
 
 /**
  * Shared Chrome discovery for the headless-Chrome QA tests
@@ -16,18 +18,44 @@ const { spawnSync } = require("child_process");
  */
 
 const CANDIDATES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
+const MACOS_CHROME_PATH = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+function windowsChromePaths(env = process.env) {
+  const paths = [
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  ];
+  if (env.LOCALAPPDATA) {
+    paths.push(path.win32.join(env.LOCALAPPDATA, "Google\\Chrome\\Application\\chrome.exe"));
+  }
+  return paths;
+}
 
 function whichBin(bin) {
   const result = spawnSync("which", [bin], { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : "";
 }
 
-function chromeCandidates() {
+function chromeCandidates({
+  env = process.env,
+  platform = process.platform,
+  exists = fs.existsSync,
+  which = whichBin,
+} = {}) {
   const found = [];
-  if (process.env.CHROME_PATH) found.push(process.env.CHROME_PATH);
-  for (const name of CANDIDATES) {
-    const resolved = whichBin(name);
-    if (resolved) found.push(resolved);
+  if (env.CHROME_PATH) found.push(env.CHROME_PATH);
+  if (platform === "win32") {
+    for (const candidate of windowsChromePaths(env)) {
+      if (exists(candidate)) found.push(candidate);
+    }
+  } else {
+    if (platform === "darwin" && exists(MACOS_CHROME_PATH)) {
+      found.push(MACOS_CHROME_PATH);
+    }
+    for (const name of CANDIDATES) {
+      const resolved = which(name);
+      if (resolved) found.push(resolved);
+    }
   }
   return [...new Set(found)];
 }
@@ -91,7 +119,9 @@ function workingChromeBin() {
   if (process.env.REQUIRE_CHROME === "1") {
     throw new Error(
       `REQUIRE_CHROME=1 but no working Chrome was found. ${
-        rejected.length ? `Tried ${rejected.join("; ")}` : "Nothing on PATH or CHROME_PATH."
+        rejected.length
+          ? `Tried ${rejected.join("; ")}`
+          : "Nothing found on PATH, standard install paths, or CHROME_PATH."
       }`
     );
   }
@@ -100,4 +130,20 @@ function workingChromeBin() {
   return cached;
 }
 
-module.exports = { workingChromeBin };
+const TRANSIENT_RM_CODES = new Set(["EBUSY", "EPERM", "ENOTEMPTY"]);
+
+/**
+ * Best-effort removal of a headless Chrome `--user-data-dir` temp folder.
+ * On Windows, Chrome child processes can hold file locks briefly after
+ * `SIGKILL`, so retry a few times and ignore lingering transient lock errors.
+ */
+function removeUserDataDir(dir, rmSync = fs.rmSync) {
+  if (!dir) return;
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch (error) {
+    if (!TRANSIENT_RM_CODES.has(error?.code)) throw error;
+  }
+}
+
+module.exports = { chromeCandidates, removeUserDataDir, workingChromeBin };

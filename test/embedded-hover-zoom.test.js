@@ -3,7 +3,7 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { workingChromeBin } = require("./helpers/chrome.js");
+const { removeUserDataDir, workingChromeBin } = require("./helpers/chrome.js");
 const {
   CARD_HOVER_LIFT_PX,
   CARD_HOVER_SCALE,
@@ -848,7 +848,7 @@ describe("hover zoom stays inside the board window", () => {
     } catch {}
     server = null;
     if (userDataDir) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      removeUserDataDir(userDataDir);
       userDataDir = null;
     }
   }
