@@ -3,7 +3,7 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { workingChromeBin } = require("./helpers/chrome.js");
+const { removeUserDataDir, workingChromeBin } = require("./helpers/chrome.js");
 const {
   INSPECT_BOARD_DOCKED_CLASS,
   closeCardInspect,
@@ -1254,11 +1254,7 @@ describe("inspect nav arrows stay inside the sheet", () => {
     } catch {}
     server = null;
     if (userDataDir) {
-      try {
-        fs.rmSync(userDataDir, { recursive: true, force: true });
-      } catch {
-        // Windows Chrome may hold userDataDir briefly after SIGKILL
-      }
+      removeUserDataDir(userDataDir);
       userDataDir = null;
     }
   });
@@ -1401,11 +1397,7 @@ describe("inspect art fits a wide card image", () => {
     } catch {}
     server = null;
     if (userDataDir) {
-      try {
-        fs.rmSync(userDataDir, { recursive: true, force: true });
-      } catch {
-        // Windows Chrome may hold userDataDir briefly after SIGKILL
-      }
+      removeUserDataDir(userDataDir);
       userDataDir = null;
     }
   });
@@ -1594,11 +1586,7 @@ describe("inspect photo pan release in Chrome", () => {
     } catch {}
     server = null;
     if (userDataDir) {
-      try {
-        fs.rmSync(userDataDir, { recursive: true, force: true });
-      } catch {
-        // Windows Chrome may hold userDataDir briefly after SIGKILL
-      }
+      removeUserDataDir(userDataDir);
       userDataDir = null;
     }
   });
@@ -1951,11 +1939,7 @@ describe("board-docked inspect alongside hand in Chrome (FUR-297)", () => {
     } catch {}
     server = null;
     if (userDataDir) {
-      try {
-        fs.rmSync(userDataDir, { recursive: true, force: true });
-      } catch {
-        // Windows Chrome may hold userDataDir briefly after SIGKILL
-      }
+      removeUserDataDir(userDataDir);
       userDataDir = null;
     }
   });

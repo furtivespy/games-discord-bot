@@ -2,7 +2,7 @@ const { afterEach, describe, expect, test } = require("bun:test");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { workingChromeBin } = require("./helpers/chrome.js");
+const { removeUserDataDir, workingChromeBin } = require("./helpers/chrome.js");
 
 const STYLE_PATH = path.join(__dirname, "..", "embedded-client", "src", "style.css");
 const DRAG_PATH = path.join(__dirname, "..", "embedded-client", "src", "drag.ts");
@@ -335,7 +335,7 @@ describe("dropped cards snap back to their rest slot", () => {
     } catch {}
     server = null;
     if (userDataDir) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      removeUserDataDir(userDataDir);
       userDataDir = null;
     }
   });
@@ -860,7 +860,7 @@ describe("hand zone stays at the bottom of the table", () => {
     } catch {}
     server = null;
     if (userDataDir) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      removeUserDataDir(userDataDir);
       userDataDir = null;
     }
   }
