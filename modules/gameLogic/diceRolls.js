@@ -3,9 +3,11 @@
 const Roller = require("roll");
 const GameDB = require("../../db/anygame");
 const GameHelper = require("../GlobalGameHelper");
+const { withGameDocumentLock } = require("../gameDocumentLock");
 const { STANDARD_DIE_SIDES: SHARED_STANDARD_DIE_SIDES } = require("../visualActionShared.json");
 
 const ROLL_ACTION_TYPE = "roll";
+const MAX_ROLL_SUMMARY_LENGTH = 140;
 const STANDARD_DIE_SIDES = Object.freeze([...SHARED_STANDARD_DIE_SIDES]);
 const STANDARD_DIE_SIDES_SET = new Set(STANDARD_DIE_SIDES);
 
@@ -113,20 +115,75 @@ function normalizeRollActor(actor, displayName) {
   };
 }
 
+function truncateWithEllipsis(text, maxLength) {
+  const str = String(text ?? "");
+  if (maxLength <= 0) return "";
+  if (str.length <= maxLength) return str;
+  if (maxLength <= 3) return ".".repeat(maxLength);
+  return `${str.slice(0, maxLength - 3)}...`;
+}
+
+function formatBoundedRollSummary({ prefix, items, suffix = "", maxLength = MAX_ROLL_SUMMARY_LENGTH }) {
+  const full = `${prefix}${items.join(", ")}${suffix}`;
+  if (full.length <= maxLength) {
+    return full;
+  }
+
+  const budgetForItems = maxLength - prefix.length - suffix.length;
+  if (budgetForItems <= 3) {
+    const truncatedPrefix = truncateWithEllipsis(
+      prefix.trimEnd(),
+      Math.max(1, maxLength - suffix.length)
+    );
+    return `${truncatedPrefix}${suffix}`;
+  }
+
+  const kept = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const item = String(items[i]);
+    const remainingAfter = items.length - (i + 1);
+    const tail = remainingAfter > 0 ? `, ... (+${remainingAfter} more)` : "";
+    const candidate = kept.length > 0 ? `${kept.join(", ")}, ${item}${tail}` : `${item}${tail}`;
+    if (candidate.length <= budgetForItems) {
+      kept.push(item);
+    } else {
+      break;
+    }
+  }
+
+  if (kept.length > 0) {
+    const remaining = items.length - kept.length;
+    const tail = remaining > 0 ? `, ... (+${remaining} more)` : "";
+    return `${prefix}${kept.join(", ")}${tail}${suffix}`;
+  }
+
+  if (items.length > 1) {
+    const moreText = `... (+${items.length} rolls)`;
+    if (moreText.length <= budgetForItems) {
+      return `${prefix}${moreText}${suffix}`;
+    }
+  }
+
+  return `${prefix}${truncateWithEllipsis(items.join(", "), budgetForItems)}${suffix}`;
+}
+
 function formatStandardRollSummary({ displayName, expression, rolled, result } = {}) {
   const name = String(displayName || "Player").trim() || "Player";
   const expr = String(expression || "").trim();
   const flatRolled = flattenRolledValues(rolled);
+  const prefix = `${name} rolled ${expr}: `;
   if (flatRolled.length === 0) {
-    return `${name} rolled ${expr}: ${result}`;
+    return truncateWithEllipsis(`${prefix}${result}`, MAX_ROLL_SUMMARY_LENGTH);
   }
-  const rolledText = flatRolled.join(", ");
   const showTotal =
     result != null &&
     (flatRolled.length > 1 || Number(flatRolled[0]) !== Number(result));
-  return showTotal
-    ? `${name} rolled ${expr}: ${rolledText} (${result})`
-    : `${name} rolled ${expr}: ${rolledText}`;
+  const suffix = showTotal ? ` (${result})` : "";
+  return formatBoundedRollSummary({
+    prefix,
+    items: flatRolled.map((value) => String(value)),
+    suffix,
+  });
 }
 
 function formatCustomRollSummary({
@@ -137,18 +194,21 @@ function formatCustomRollSummary({
   total = null,
 } = {}) {
   const name = String(displayName || "Player").trim() || "Player";
-  const values = Array.isArray(results) ? results : [];
+  const values = Array.isArray(results) ? results.map((value) => String(value)) : [];
   const qty = Number.isInteger(count) && count > 0 ? count : values.length || 1;
   const label = String(dieName || "").trim();
-  const resultsText = values.join(", ");
+  const prefix = `${name} rolled ${qty} ${label}: `;
   const hasNumericTotal =
     total != null &&
     total !== "" &&
     Number.isFinite(Number(total)) &&
     values.length > 1;
-  return hasNumericTotal
-    ? `${name} rolled ${qty} ${label}: ${resultsText} (${Number(total)})`
-    : `${name} rolled ${qty} ${label}: ${resultsText}`;
+  const suffix = hasNumericTotal ? ` (${Number(total)})` : "";
+  return formatBoundedRollSummary({
+    prefix,
+    items: values,
+    suffix,
+  });
 }
 
 function recordStandardRoll(
@@ -224,8 +284,39 @@ function recordCustomRoll(
   return summary;
 }
 
+async function persistRollToActiveGameHistory(client, interaction, recordFn) {
+  if (
+    !interaction?.guildId ||
+    !interaction?.channelId ||
+    typeof client?.getGameDataV2 !== "function" ||
+    typeof client?.setGameDataV2 !== "function"
+  ) {
+    return null;
+  }
+  return withGameDocumentLock(
+    interaction.guildId,
+    interaction.channelId,
+    async () => {
+      const gameData = await GameHelper.getGameData(client, interaction);
+      if (!isActiveGame(gameData)) return null;
+      const actorDisplayName =
+        interaction.member?.displayName || interaction.user.username;
+      const summary = recordFn(gameData, actorDisplayName);
+      if (!summary) return null;
+      await client.setGameDataV2(
+        interaction.guildId,
+        "game",
+        interaction.channelId,
+        gameData
+      );
+      return summary;
+    }
+  );
+}
+
 module.exports = {
   D6_SIDE_EMOJIS,
+  MAX_ROLL_SUMMARY_LENGTH,
   ROLL_ACTION_TYPE,
   ROLL_EMBED_COLOR,
   STANDARD_DIE_SIDES,
@@ -234,6 +325,7 @@ module.exports = {
   formatStandardRollSummary,
   isActiveGame,
   parseStandardDieSides,
+  persistRollToActiveGameHistory,
   recordCustomRoll,
   recordStandardRoll,
   rollStandardDie,

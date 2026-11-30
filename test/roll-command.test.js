@@ -3,6 +3,7 @@ const Roll = require("../slashcommands/games/roll");
 const RollCust = require("../slashcommands/games/rollcust");
 const Game = require("../slashcommands/genericgame/game");
 const GameDB = require("../db/anygame");
+const Formatter = require("../modules/GameFormatter");
 const DiceRolls = require("../modules/gameLogic/diceRolls");
 const { createActiveGame, createMember, withHarness } = require("./helpers/harness");
 
@@ -83,6 +84,58 @@ describe("dice roll history formatting", () => {
         total: 1,
       })
     ).toBe("Will rolled 1 Fate: 1");
+  });
+
+  test("truncates oversized standard and custom rolls so 25 entries fit in Discord history embeds", () => {
+    const hugeStandard = Array.from({ length: 2000 }, () => 6);
+    const stdSummary = DiceRolls.formatStandardRollSummary({
+      displayName: "Will",
+      expression: "2000d6",
+      rolled: hugeStandard,
+      result: 12000,
+    });
+    expect(stdSummary.length).toBeLessThanOrEqual(DiceRolls.MAX_ROLL_SUMMARY_LENGTH);
+    expect(stdSummary).toStartWith("Will rolled 2000d6: ");
+    expect(stdSummary).toEndWith("(12000)");
+    expect(stdSummary).toContain("more)");
+
+    const longSides = Array.from(
+      { length: 100 },
+      (_, idx) => `ElementalFaceNameNumber${idx + 1}`
+    );
+    const custSummary = DiceRolls.formatCustomRollSummary({
+      displayName: "Will",
+      count: 100,
+      dieName: "Elemental",
+      results: longSides,
+    });
+    expect(custSummary.length).toBeLessThanOrEqual(DiceRolls.MAX_ROLL_SUMMARY_LENGTH);
+    expect(custSummary).toStartWith("Will rolled 100 Elemental: ");
+    expect(custSummary).toContain("more)");
+
+    const gameData = createActiveGame();
+    for (let i = 0; i < 25; i += 1) {
+      if (i % 2 === 0) {
+        DiceRolls.recordStandardRoll(gameData, {
+          actor: { id: "user-1", username: "will" },
+          displayName: "Will",
+          expression: "2000d6",
+          rolled: hugeStandard,
+          result: 12000,
+        });
+      } else {
+        DiceRolls.recordCustomRoll(gameData, {
+          actor: { id: "user-1", username: "will" },
+          displayName: "Will",
+          count: 100,
+          dieName: "Elemental",
+          results: longSides,
+        });
+      }
+    }
+    const embed = Formatter.createHistoryEmbed(gameData, { limit: 25 });
+    expect(embed).not.toBeNull();
+    expect(embed.data.description.length).toBeLessThanOrEqual(4096);
   });
 });
 

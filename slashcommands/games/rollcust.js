@@ -111,39 +111,28 @@ class RollCust extends SlashCommand {
       */
      // I'll skip the image fetch to keep it snappy and avoid API quotas for now, unless requested.
 
-      if (
-        interaction.guildId &&
-        interaction.channelId &&
-        DiceRolls.isActiveGame(gameData) &&
-        typeof this.client.setGameDataV2 === "function"
-      ) {
-        try {
-          const actorDisplayName =
-            interaction.member?.displayName || interaction.user.username;
-          DiceRolls.recordCustomRoll(gameData, {
-            actor: interaction.user,
-            displayName: actorDisplayName,
-            count,
-            dieName: die.name,
-            source,
-            results,
-            total: areAllNumeric ? total : null,
-          });
-          await this.client.setGameDataV2(
-            interaction.guildId,
-            "game",
-            interaction.channelId,
-            gameData
-          );
-        } catch (historyError) {
-          this.client.logger.log(
-            `Failed to record custom roll history: ${historyError.message || historyError}`,
-            "error"
-          );
-        }
-      }
-
       await interaction.reply({ embeds: [embed] });
+      try {
+        await DiceRolls.persistRollToActiveGameHistory(
+          this.client,
+          interaction,
+          (freshGameData, actorDisplayName) =>
+            DiceRolls.recordCustomRoll(freshGameData, {
+              actor: interaction.user,
+              displayName: actorDisplayName,
+              count,
+              dieName: die.name,
+              source,
+              results,
+              total: areAllNumeric ? total : null,
+            })
+        );
+      } catch (historyError) {
+        this.client.logger.log(
+          `Failed to record custom roll history: ${historyError.message || historyError}`,
+          "error"
+        );
+      }
 
     } catch (e) {
       this.client.logger.log(e, "error");
