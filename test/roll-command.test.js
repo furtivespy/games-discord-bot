@@ -5,6 +5,7 @@ const Game = require("../slashcommands/genericgame/game");
 const GameDB = require("../db/anygame");
 const Formatter = require("../modules/GameFormatter");
 const DiceRolls = require("../modules/gameLogic/diceRolls");
+const GoogleSearch = require("../modules/GoogleSearch");
 const { createActiveGame, createMember, withHarness } = require("./helpers/harness");
 
 describe("dice roll history formatting", () => {
@@ -164,6 +165,37 @@ describe("/roll", () => {
       expect(embed.description).toContain("Total rolled:");
       expect(embed.thumbnail.url).toBe("https://example.test/stub.png");
       expect(harness.persistCalls).toHaveLength(0);
+    });
+  });
+
+  test("replies without thumbnail or error log when GoogleSearch has no CSE key", async () => {
+    await withHarness({ options: { strings: { dice: "1d6" } } }, async (harness) => {
+      const warnings = [];
+      const errors = [];
+      harness.client.logger = {
+        log: (msg, level) => {
+          if (level === "error") errors.push(msg);
+          if (level === "warn") warnings.push(msg);
+        },
+        warn: (msg) => warnings.push(msg),
+        error: (msg) => errors.push(msg),
+      };
+      harness.client.googleClient = new GoogleSearch({
+        key: "",
+        cx: "",
+        logger: harness.client.logger,
+      });
+
+      const command = new Roll(harness.client);
+      await command.execute(harness.interaction);
+
+      const embed = harness.calls.reply[0].embeds[0];
+      expect(embed.title).toBe("1d6");
+      expect(embed.description).toContain("Total rolled:");
+      expect(embed.thumbnail).toBeUndefined();
+      expect(errors).toHaveLength(0);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("not configured");
     });
   });
 

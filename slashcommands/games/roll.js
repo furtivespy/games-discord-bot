@@ -57,14 +57,16 @@ class Roll extends SlashCommand {
           },
         };
         try {
-            let img = await this.client.googleClient.getRandomGoogleImg(
+            let img = await this.client.googleClient?.getRandomGoogleImg(
                 `number ${rolling.result}`,
                 false,
                 true
             );
-            embedItem.thumbnail = {
-                "url": img.link,
-            };
+            if (img?.link) {
+                embedItem.thumbnail = {
+                    "url": img.link,
+                };
+            }
         } catch (e) {
             this.client.logger.log(e, "error");
         }

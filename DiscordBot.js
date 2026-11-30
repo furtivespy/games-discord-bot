@@ -82,7 +82,11 @@ class DiscordBot extends Client {
 
     this.db = new GameStore({ logger: this.logger });
     
-    this.googleClient = new GoogleSearch({key: this.config.google_key, cx: this.config.google_cxid});
+    this.googleClient = new GoogleSearch({
+      key: this.config.google_key,
+      cx: this.config.google_cxid,
+      logger: this.logger,
+    });
 
     // Basically just an async shortcut to using a setTimeout. Nothing fancy!
     this.wait = require("util").promisify(setTimeout);
