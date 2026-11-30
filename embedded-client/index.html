@@ -28,53 +28,55 @@
         <section id="game-status" hidden></section>
       </aside>
       <div id="table" hidden>
-        <div id="dice-toolbar" class="dice-toolbar" role="toolbar" aria-label="Roll dice">
-          <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
-          <div id="dice-buttons" class="dice-buttons">
-            <button type="button" class="die-btn" data-die-sides="4" title="Roll d4" aria-label="Roll d4">
-              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-                <polygon points="16,3 29,27 3,27" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-                <text x="16" y="22.5" text-anchor="middle" fill="currentColor" font-size="10.5" font-weight="700">4</text>
-              </svg>
-            </button>
-            <button type="button" class="die-btn" data-die-sides="6" title="Roll d6" aria-label="Roll d6">
-              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-                <rect x="4" y="4" width="24" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="2" />
-                <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="11.5" font-weight="700">6</text>
-              </svg>
-            </button>
-            <button type="button" class="die-btn" data-die-sides="8" title="Roll d8" aria-label="Roll d8">
-              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-                <polygon points="16,2 29,16 16,30 3,16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-                <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="11" font-weight="700">8</text>
-              </svg>
-            </button>
-            <button type="button" class="die-btn" data-die-sides="10" title="Roll d10" aria-label="Roll d10">
-              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-                <polygon points="16,2 29,13 24,26 16,30 8,26 3,13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-                <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">10</text>
-              </svg>
-            </button>
-            <button type="button" class="die-btn" data-die-sides="12" title="Roll d12" aria-label="Roll d12">
-              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-                <polygon points="16,2 29,11.5 24,27.5 8,27.5 3,11.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-                <text x="16" y="20.5" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">12</text>
-              </svg>
-            </button>
-            <button type="button" class="die-btn" data-die-sides="20" title="Roll d20" aria-label="Roll d20">
-              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-                <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-                <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">20</text>
-              </svg>
-            </button>
-          </div>
-        </div>
         <div id="table-stage">
           <div id="table-main">
-            <section id="other-players" class="row players-row" hidden>
-              <h2>Players</h2>
-              <div id="other-players-list" class="players-rail"></div>
-            </section>
+            <div class="table-top-row">
+              <section id="other-players" class="row players-row" hidden>
+                <h2>Players</h2>
+                <div id="other-players-list" class="players-rail"></div>
+              </section>
+              <div id="dice-toolbar" class="dice-toolbar" role="toolbar" aria-label="Roll dice">
+                <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
+                <div id="dice-buttons" class="dice-buttons">
+                  <button type="button" class="die-btn" data-die-sides="4" title="Roll d4" aria-label="Roll d4">
+                    <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                      <polygon points="16,3 29,27 3,27" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+                      <text x="16" y="22.5" text-anchor="middle" fill="currentColor" font-size="10.5" font-weight="700">4</text>
+                    </svg>
+                  </button>
+                  <button type="button" class="die-btn" data-die-sides="6" title="Roll d6" aria-label="Roll d6">
+                    <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                      <rect x="4" y="4" width="24" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="2" />
+                      <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="11.5" font-weight="700">6</text>
+                    </svg>
+                  </button>
+                  <button type="button" class="die-btn" data-die-sides="8" title="Roll d8" aria-label="Roll d8">
+                    <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                      <polygon points="16,2 29,16 16,30 3,16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+                      <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="11" font-weight="700">8</text>
+                    </svg>
+                  </button>
+                  <button type="button" class="die-btn" data-die-sides="10" title="Roll d10" aria-label="Roll d10">
+                    <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                      <polygon points="16,2 29,13 24,26 16,30 8,26 3,13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+                      <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">10</text>
+                    </svg>
+                  </button>
+                  <button type="button" class="die-btn" data-die-sides="12" title="Roll d12" aria-label="Roll d12">
+                    <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                      <polygon points="16,2 29,11.5 24,27.5 8,27.5 3,11.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+                      <text x="16" y="20.5" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">12</text>
+                    </svg>
+                  </button>
+                  <button type="button" class="die-btn" data-die-sides="20" title="Roll d20" aria-label="Roll d20">
+                    <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                      <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+                      <text x="16" y="20" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">20</text>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
             <section id="board-row" class="row board-row">
               <section class="zone" data-zone="board">
                 <h2>Game Board</h2>

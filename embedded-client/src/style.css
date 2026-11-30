@@ -462,6 +462,20 @@ body {
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
 }
 
+.table-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.45rem 0.85rem;
+  min-width: 0;
+}
+
+.table-top-row > .players-row {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
 .players-row {
   min-height: 0;
 }
@@ -1432,7 +1446,10 @@ body {
 
 .dice-toolbar {
   flex: 0 0 auto;
+  margin-left: auto;
+  max-width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
