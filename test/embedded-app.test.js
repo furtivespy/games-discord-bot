@@ -561,7 +561,7 @@ describe("embedded HTTP origin", () => {
 
     const ruleBody = (selector) => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`));
+      const match = css.match(new RegExp(`(?:^|[}\\r\\n])\\s*${escaped}\\s*\\{([^}]+)\\}`));
       expect(match).toBeTruthy();
       return match[1];
     };
@@ -612,7 +612,7 @@ describe("embedded HTTP origin", () => {
 
     const ruleBody = (selector) => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`));
+      const match = css.match(new RegExp(`(?:^|[}\\r\\n])\\s*${escaped}\\s*\\{([^}]+)\\}`));
       expect(match).toBeTruthy();
       return match[1];
     };
@@ -690,7 +690,7 @@ describe("embedded HTTP origin", () => {
 
     const ruleBody = (selector) => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`));
+      const match = css.match(new RegExp(`(?:^|[}\\r\\n])\\s*${escaped}\\s*\\{([^}]+)\\}`));
       expect(match).toBeTruthy();
       return match[1];
     };
