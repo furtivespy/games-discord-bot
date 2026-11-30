@@ -1241,6 +1241,7 @@ async function runVisualRollAction({
   logger,
   requestId,
   idempotency,
+  gameChannelLock,
   channelPostQueue,
   rng,
 } = {}) {
@@ -1256,33 +1257,68 @@ async function runVisualRollAction({
   if (!cid) return errorBody("missing_channel", 400);
 
   const actor = actorFromDiscordUser(user, member);
+  const channelLock =
+    gameChannelLock && typeof gameChannelLock.run === "function"
+      ? gameChannelLock
+      : defaultGameChannelLock;
   const postQueue =
     channelPostQueue && typeof channelPostQueue.enqueue === "function"
       ? channelPostQueue
       : defaultVisualChannelPostQueue;
 
   const execute = async () => {
-    const loader = resolveGetGameData({ getGameData, discordClient, gameStore });
-    if (!loader) {
-      return errorBody("no_game", 404);
+    const outcome = await channelLock.run(gid, cid, async () => {
+      const loader = resolveGetGameData({ getGameData, discordClient, gameStore });
+      if (!loader) {
+        return errorBody("no_game", 404);
+      }
+      let gameData = null;
+      try {
+        gameData = await loader(gid, GAME_COLLECTION, cid);
+      } catch (err) {
+        logger?.log?.(
+          `Failed to load game for visual-mode roll: ${err.message || err}`,
+          "error"
+        );
+        return errorBody("action_failed", 500);
+      }
+      if (isMissingGame(gameData)) {
+        return errorBody("no_game", 404);
+      }
+      if (!userIsPlayer(gameData, uid)) {
+        return errorBody("not_a_player", 403);
+      }
+      const roll = DiceRolls.rollStandardDie(validSides, rng);
+      DiceRolls.recordStandardRoll(gameData, {
+        actor,
+        displayName: actor.displayName,
+        expression: roll.expression,
+        rolled: roll.rolled,
+        result: roll.result,
+      });
+      try {
+        await persistGameData({
+          discordClient,
+          gameStore,
+          guildId: gid,
+          channelId: cid,
+          gameData,
+        });
+      } catch (err) {
+        logger?.log?.(
+          `Failed to save visual-mode roll: ${err.message || err}`,
+          "error"
+        );
+        return errorBody("action_failed", 500);
+      }
+      return { status: 200, roll };
+    });
+
+    if (outcome.status !== 200) {
+      return outcome;
     }
-    let gameData = null;
-    try {
-      gameData = await loader(gid, GAME_COLLECTION, cid);
-    } catch (err) {
-      logger?.log?.(
-        `Failed to load game for visual-mode roll: ${err.message || err}`,
-        "error"
-      );
-      return errorBody("action_failed", 500);
-    }
-    if (isMissingGame(gameData)) {
-      return errorBody("no_game", 404);
-    }
-    if (!userIsPlayer(gameData, uid)) {
-      return errorBody("not_a_player", 403);
-    }
-    const roll = DiceRolls.rollStandardDie(validSides, rng);
+
+    const { roll } = outcome;
     if (discordClient) {
       trackLockedVisualAction(() =>
         postQueue.enqueue(gid, cid, () =>

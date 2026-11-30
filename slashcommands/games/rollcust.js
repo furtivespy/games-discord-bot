@@ -1,6 +1,7 @@
 const SlashCommand = require("../../base/SlashCommand.js");
 const {SlashCommandBuilder, EmbedBuilder, MessageFlags} = require("discord.js");
 const _ = require("lodash");
+const DiceRolls = require("../../modules/gameLogic/diceRolls");
 
 class RollCust extends SlashCommand {
   constructor(client) {
@@ -111,6 +112,27 @@ class RollCust extends SlashCommand {
      // I'll skip the image fetch to keep it snappy and avoid API quotas for now, unless requested.
 
       await interaction.reply({ embeds: [embed] });
+      try {
+        await DiceRolls.persistRollToActiveGameHistory(
+          this.client,
+          interaction,
+          (freshGameData, actorDisplayName) =>
+            DiceRolls.recordCustomRoll(freshGameData, {
+              actor: interaction.user,
+              displayName: actorDisplayName,
+              count,
+              dieName: die.name,
+              source,
+              results,
+              total: areAllNumeric ? total : null,
+            })
+        );
+      } catch (historyError) {
+        this.client.logger.log(
+          `Failed to record custom roll history: ${historyError.message || historyError}`,
+          "error"
+        );
+      }
 
     } catch (e) {
       this.client.logger.log(e, "error");

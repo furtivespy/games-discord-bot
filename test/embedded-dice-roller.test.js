@@ -125,9 +125,19 @@ describe("visual roll action", () => {
     expect(bad.status).toBe(400);
   });
 
-  test("runVisualRollAction rolls server-side, posts to Discord channel, and honors idempotency", async () => {
+  test("runVisualRollAction rolls server-side, persists history, posts to Discord channel, and honors idempotency", async () => {
     const sentMessages = [];
+    const savedCalls = [];
     const discordClient = {
+      setGameDataV2: async (guildId, collection, channelId, data, options) => {
+        savedCalls.push({
+          guildId,
+          collection,
+          channelId,
+          historyLen: data.history?.length ?? 0,
+          options,
+        });
+      },
       channels: {
         cache: new Map([
           [
@@ -163,6 +173,20 @@ describe("visual roll action", () => {
     expect(first.body.roll.expression).toBe("1d6");
     expect(first.body.roll.result).toBe(4);
     expect(first.body.roll.rollerName).toBe("Alice");
+    expect(gameData.history).toHaveLength(1);
+    expect(gameData.history[0].summary).toBe("Alice rolled 1d6: 4");
+    expect(gameData.history[0].action).toEqual({
+      category: "game",
+      type: DiceRolls.ROLL_ACTION_TYPE,
+    });
+    expect(savedCalls).toHaveLength(1);
+    expect(savedCalls[0]).toEqual({
+      guildId: "guild-1",
+      collection: "game",
+      channelId: "chan-1",
+      historyLen: 1,
+      options: { skipPinnedRefresh: true },
+    });
 
     await drainLockedVisualActions();
     expect(sentMessages).toHaveLength(1);
@@ -173,7 +197,7 @@ describe("visual roll action", () => {
       DiceRolls.D6_SIDE_EMOJIS[3]
     );
 
-    // Retry with same requestId should reuse the exact result without reposting.
+    // Retry with same requestId should reuse the exact result without reposting or duplicating history.
     const replay = await runVisualRollAction({
       sides: 6,
       user: { id: "player-1", username: "alice", global_name: "Alice" },
@@ -186,8 +210,47 @@ describe("visual roll action", () => {
       rng: () => 0.0,
     });
     expect(replay.body.roll.result).toBe(4);
+    expect(gameData.history).toHaveLength(1);
+    expect(savedCalls).toHaveLength(1);
     await drainLockedVisualActions();
     expect(sentMessages).toHaveLength(1);
+  });
+
+  test("runVisualRollAction returns 500 and skips Discord post when persisting history fails", async () => {
+    const sentMessages = [];
+    const logged = [];
+    const discordClient = {
+      setGameDataV2: async () => {
+        throw new Error("disk full");
+      },
+      channels: {
+        cache: new Map([
+          [
+            "chan-1",
+            {
+              send: async (payload) => {
+                sentMessages.push(payload);
+              },
+            },
+          ],
+        ]),
+      },
+    };
+    const res = await runVisualRollAction({
+      sides: 20,
+      user: { id: "player-1", username: "alice", global_name: "Alice" },
+      guildId: "guild-1",
+      channelId: "chan-1",
+      getGameData: async () => makeGameData("player-1"),
+      discordClient,
+      logger: { log: (msg, level) => logged.push({ msg, level }) },
+      rng: () => 0.5,
+    });
+    expect(res.status).toBe(500);
+    expect(res.body.error).toBe("action_failed");
+    await drainLockedVisualActions();
+    expect(sentMessages).toHaveLength(0);
+    expect(logged.some((entry) => entry.level === "error")).toBe(true);
   });
 
   test("runVisualRollAction rejects non-players and missing games", async () => {

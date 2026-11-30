@@ -2,6 +2,7 @@ const { MessageFlags } = require("discord.js");
 const SlashCommand = require("../../base/SlashCommand.js");
 const { SlashCommandBuilder } = require("@discordjs/builders");
 const Roller = require("roll");
+const DiceRolls = require("../../modules/gameLogic/diceRolls");
 const diceSides = [
     "<:die1:790027072998342666>",
     "<:die2:790028311756668960>",
@@ -68,6 +69,25 @@ class Roll extends SlashCommand {
             this.client.logger.log(e, "error");
         }
         await interaction.reply({ embeds: [embedItem] });
+        try {
+          await DiceRolls.persistRollToActiveGameHistory(
+            this.client,
+            interaction,
+            (gameData, actorDisplayName) =>
+              DiceRolls.recordStandardRoll(gameData, {
+                actor: interaction.user,
+                displayName: actorDisplayName,
+                expression: rolling.input.toString(),
+                rolled: rolling.rolled,
+                result: rolling.result,
+              })
+          );
+        } catch (historyError) {
+          this.client.logger.log(
+            `Failed to record roll history: ${historyError.message || historyError}`,
+            "error"
+          );
+        }
       } else {
         await interaction.reply({
           content: `I don't know how to roll ${interaction.options.getString(
