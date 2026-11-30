@@ -1,5 +1,5 @@
 const { afterEach, describe, expect, test } = require("bun:test");
-const { ChannelType, MessageFlags } = require("discord.js");
+const { ButtonStyle, ChannelType, MessageFlags } = require("discord.js");
 const VisualLaunch = require("../modules/visualLaunch");
 
 afterEach(() => {
@@ -195,5 +195,108 @@ describe("visual Open visual button", () => {
     });
     expect(launches).toEqual([true]);
     expect(VisualLaunch.peekOrigin("user-1")).toBeNull();
+  });
+
+  test("in-place button click clears any stale origin and launches directly", async () => {
+    VisualLaunch.rememberOrigin("user-1", {
+      originChannelId: "other-channel",
+      channelName: "Old Origin",
+      hostChannelId: "table-1",
+    });
+    const launches = [];
+    const interaction = {
+      customId: VisualLaunch.openVisualCustomId("table-1"),
+      channelId: "table-1",
+      user: { id: "user-1" },
+      channel: { id: "table-1", type: ChannelType.GuildText, name: "game-table" },
+      launchActivity: async () => {
+        launches.push(true);
+      },
+      reply: async () => {},
+    };
+    await VisualLaunch.handleButton(interaction, {
+      channels: { cache: { get: () => interaction.channel } },
+      logger: { log: () => {} },
+    });
+    expect(launches).toEqual([true]);
+    expect(VisualLaunch.peekOrigin("user-1")).toBeNull();
+  });
+});
+
+describe("Open Table status button", () => {
+  test("buildOpenTableRow builds a Primary Open Table button targeting the channel", () => {
+    const row = VisualLaunch.buildOpenTableRow("channel-42");
+    expect(row).not.toBeNull();
+    const json = row.toJSON();
+    expect(json.components).toHaveLength(1);
+    expect(json.components[0]).toEqual(
+      expect.objectContaining({
+        label: VisualLaunch.OPEN_TABLE_LABEL,
+        custom_id: VisualLaunch.openVisualCustomId("channel-42"),
+        style: ButtonStyle.Primary,
+      })
+    );
+    expect(VisualLaunch.buildOpenTableRow("")).toBeNull();
+    expect(VisualLaunch.buildOpenTableRow(null)).toBeNull();
+  });
+
+  test("buildStatusComponents includes the button in text channels and non-forum threads", async () => {
+    const textComponents = await VisualLaunch.buildStatusComponents(
+      { id: "text-1", type: ChannelType.GuildText, name: "game-table" },
+      null
+    );
+    expect(textComponents).toHaveLength(1);
+    expect(textComponents[0].toJSON().components[0].label).toBe("Open Table");
+    expect(textComponents[0].toJSON().components[0].custom_id).toBe("visual:open:text-1");
+
+    const textThreadComponents = await VisualLaunch.buildStatusComponents(
+      {
+        id: "thread-1",
+        type: ChannelType.PublicThread,
+        isThread: () => true,
+        parent: { id: "text-1", type: ChannelType.GuildText },
+      },
+      null
+    );
+    expect(textThreadComponents).toHaveLength(1);
+    expect(textThreadComponents[0].toJSON().components[0].custom_id).toBe("visual:open:thread-1");
+  });
+
+  test("buildStatusComponents omits the button in forum channels and forum post threads", async () => {
+    expect(
+      await VisualLaunch.buildStatusComponents(
+        { id: "forum-1", type: ChannelType.GuildForum, name: "games" },
+        null
+      )
+    ).toEqual([]);
+
+    expect(
+      await VisualLaunch.buildStatusComponents(
+        {
+          id: "forum-post-1",
+          type: ChannelType.PublicThread,
+          isThread: () => true,
+          parent: { id: "forum-1", type: ChannelType.GuildForum },
+        },
+        null
+      )
+    ).toEqual([]);
+
+    expect(
+      await VisualLaunch.buildStatusComponents(
+        {
+          id: "forum-post-2",
+          type: ChannelType.PublicThread,
+          isThread: () => true,
+          parentId: "forum-1",
+        },
+        {
+          channels: {
+            fetch: async (id) =>
+              id === "forum-1" ? { id: "forum-1", type: ChannelType.GuildForum } : null,
+          },
+        }
+      )
+    ).toEqual([]);
   });
 });
