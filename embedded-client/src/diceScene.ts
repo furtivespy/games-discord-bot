@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import {
+  MAX_ANIMATED_DICE,
   buildMappedFaceLabels,
   getPolyhedronSpec,
-  preSimulateDieRoll,
+  preSimulateDiceRoll,
   shouldUnderlineFaceLabel,
   type DieRollSimulation,
   type PolyhedronSpec,
@@ -35,6 +36,7 @@ export type DieRollVisualRequest = {
 const HOLD_AFTER_LAND_MS = 2200;
 const FADE_OUT_MS = 450;
 const TEXTURE_SIZE = 256;
+const MAX_TEXTURE_CACHE_ENTRIES = 256;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -126,12 +128,34 @@ function createPolygonFaceTexture(
   }
 
   const text = String(label ?? "").trim();
-  const baseFontSize = text.length <= 1 ? 86 : text.length === 2 ? 70 : 48;
+  const baseFontSize =
+    text.length <= 1
+      ? 86
+      : text.length === 2
+        ? 70
+        : text.length <= 4
+          ? 48
+          : text.length <= 7
+            ? 36
+            : 28;
+  let maxWidth = TEXTURE_SIZE * 0.68;
+  if (uvPolygon.length >= 3) {
+    let minU = Number.POSITIVE_INFINITY;
+    let maxU = Number.NEGATIVE_INFINITY;
+    for (const [u] of uvPolygon) {
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+    }
+    const span = (maxU - minU) * TEXTURE_SIZE;
+    if (Number.isFinite(span) && span > 0) {
+      maxWidth = Math.max(48, Math.round(span * 0.68));
+    }
+  }
   ctx.fillStyle = theme.textColor;
   ctx.font = `700 ${baseFontSize}px "Trebuchet MS", "Segoe UI", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, TEXTURE_SIZE / 2, TEXTURE_SIZE / 2 + 2);
+  ctx.fillText(text, TEXTURE_SIZE / 2, TEXTURE_SIZE / 2 + 2, maxWidth);
 
   if (underline) {
     ctx.fillRect(
@@ -183,9 +207,9 @@ function createD4FaceTexture(
     const cy = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
 
     ctx.fillStyle = theme.textColor;
-    ctx.font = `700 44px "Trebuchet MS", "Segoe UI", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const cornerMaxWidth = Math.round(TEXTURE_SIZE * 0.34);
 
     for (let i = 0; i < 3; i += 1) {
       const vx = pts[i][0];
@@ -195,10 +219,14 @@ function createD4FaceTexture(
       const ly = cy + (vy - cy) * 0.56;
       // Rotate so the text upright vector points toward the corner vertex
       const angle = Math.atan2(vy - cy, vx - cx) + Math.PI / 2;
+      const cornerText = String(cornerLabels[i] ?? "").trim();
+      const cornerFontSize =
+        cornerText.length <= 2 ? 44 : cornerText.length <= 5 ? 32 : 24;
       ctx.save();
       ctx.translate(lx, ly);
       ctx.rotate(angle);
-      ctx.fillText(String(cornerLabels[i] ?? ""), 0, 0);
+      ctx.font = `700 ${cornerFontSize}px "Trebuchet MS", "Segoe UI", sans-serif`;
+      ctx.fillText(cornerText, 0, 0, cornerMaxWidth);
       ctx.restore();
     }
   }
@@ -222,19 +250,21 @@ function shadeHex(hex: string, delta: number): string {
 function buildDieMesh(
   spec: PolyhedronSpec,
   mappedLabels: readonly string[],
-  theme: DieStyleTheme
+  theme: DieStyleTheme,
+  textureCache: Map<string, THREE.CanvasTexture>
 ): {
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   materials: THREE.MeshStandardMaterial[];
-  textures: THREE.CanvasTexture[];
+  ownedTextures: THREE.CanvasTexture[];
 } {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const materials: THREE.MeshStandardMaterial[] = [];
-  const textures: THREE.CanvasTexture[] = [];
+  const ownedTextures: THREE.CanvasTexture[] = [];
   const geometry = new THREE.BufferGeometry();
+  const themeKey = `${theme.bodyColor}|${theme.edgeColor}|${theme.textColor}`;
 
   let vertexOffset = 0;
 
@@ -259,24 +289,33 @@ function buildDieMesh(
     vertexOffset += vertCount;
 
     const faceLabel = mappedLabels[fIdx] ?? "";
-    const texture = spec.readsTopVertex
-      ? createD4FaceTexture(
-          [
-            mappedLabels[face[0]] ?? "",
-            mappedLabels[face[1]] ?? "",
-            mappedLabels[face[2]] ?? "",
-          ],
-          uvPolygon,
-          theme
-        )
-      : createPolygonFaceTexture(
-          faceLabel,
-          uvPolygon,
-          theme,
-          shouldUnderlineFaceLabel(spec.sides, faceLabel)
-        );
+    let cacheKey: string;
+    let createTexture: () => THREE.CanvasTexture;
+    if (spec.readsTopVertex) {
+      const corners: [string, string, string] = [
+        mappedLabels[face[0]] ?? "",
+        mappedLabels[face[1]] ?? "",
+        mappedLabels[face[2]] ?? "",
+      ];
+      cacheKey = `d4:${corners[0]}|${corners[1]}|${corners[2]}:${themeKey}`;
+      createTexture = () => createD4FaceTexture(corners, uvPolygon, theme);
+    } else {
+      const underline = shouldUnderlineFaceLabel(spec.sides, faceLabel);
+      cacheKey = `poly:${spec.sides}:${faceLabel}:${underline ? 1 : 0}:${themeKey}`;
+      createTexture = () =>
+        createPolygonFaceTexture(faceLabel, uvPolygon, theme, underline);
+    }
 
-    textures.push(texture);
+    let texture = textureCache.get(cacheKey);
+    if (!texture) {
+      texture = createTexture();
+      if (textureCache.size < MAX_TEXTURE_CACHE_ENTRIES) {
+        textureCache.set(cacheKey, texture);
+      } else {
+        ownedTextures.push(texture);
+      }
+    }
+
     materials.push(
       new THREE.MeshStandardMaterial({
         map: texture,
@@ -295,15 +334,21 @@ function buildDieMesh(
   const mesh = new THREE.Mesh(geometry, materials);
   mesh.castShadow = true;
   mesh.receiveShadow = false;
-  return { mesh, geometry, materials, textures };
+  return { mesh, geometry, materials, ownedTextures };
 }
 
-type ActiveDiePlayback = {
+type ActiveDieEntry = {
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   materials: THREE.MeshStandardMaterial[];
-  textures: THREE.CanvasTexture[];
+  ownedTextures: THREE.CanvasTexture[];
   simulation: DieRollSimulation;
+};
+
+type ActiveRollPlayback = {
+  dice: ActiveDieEntry[];
+  durationSeconds: number;
+  stepSeconds: number;
   startTimeMs: number;
   landedNotified: boolean;
   onLanded?: () => void;
@@ -315,9 +360,12 @@ export class DiceSceneController {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private shadowPlane: THREE.Mesh | null = null;
-  private activeDie: ActiveDiePlayback | null = null;
+  private activeRoll: ActiveRollPlayback | null = null;
   private rafId: number | null = null;
   private webglFailed = false;
+  private readonly textureCache = new Map<string, THREE.CanvasTexture>();
+  private readonly scratchQ0 = new THREE.Quaternion();
+  private readonly scratchQ1 = new THREE.Quaternion();
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -400,15 +448,28 @@ export class DiceSceneController {
     request: DieRollVisualRequest,
     callbacks: { onLanded?: () => void } = {}
   ): void {
+    this.rollMany([request], callbacks);
+  }
+
+  public rollMany(
+    requests: readonly DieRollVisualRequest[],
+    callbacks: { onLanded?: () => void } = {}
+  ): void {
+    if (requests.length === 0) {
+      this.clear();
+      callbacks.onLanded?.();
+      return;
+    }
+
     if (prefersReducedMotion() || !this.ensureInitialized()) {
       callbacks.onLanded?.();
       return;
     }
 
     this.resize();
-    this.clearActiveDie();
+    this.clearActiveRoll();
 
-    const spec = getPolyhedronSpec(request.sides);
+    const cappedRequests = requests.slice(0, MAX_ANIMATED_DICE);
     const aspect = Math.max(
       0.8,
       Math.min(2.4, this.container.clientWidth / Math.max(1, this.container.clientHeight))
@@ -416,37 +477,54 @@ export class DiceSceneController {
     const trayHalfDepth = 3.0;
     const trayHalfWidth = Math.min(6.4, Math.max(3.2, trayHalfDepth * aspect * 0.92));
 
-    const simulation = preSimulateDieRoll(request.sides, {
-      trayHalfWidth,
-      trayHalfDepth,
-    });
-    const mappedLabels = buildMappedFaceLabels(
-      request.faces,
-      request.targetFaceIndex,
-      simulation.landedFaceIndex
+    const multiSim = preSimulateDiceRoll(
+      cappedRequests.map((req) => req.sides),
+      {
+        trayHalfWidth,
+        trayHalfDepth,
+      }
     );
-    const baseTheme = DEFAULT_DIE_THEMES[request.sides];
-    const theme: DieStyleTheme = {
-      bodyColor: request.theme?.bodyColor || baseTheme.bodyColor,
-      edgeColor: request.theme?.edgeColor || baseTheme.edgeColor,
-      textColor: request.theme?.textColor || baseTheme.textColor,
-    };
 
-    const built = buildDieMesh(spec, mappedLabels, theme);
-    const first = simulation.frames[0];
-    built.mesh.position.set(first.position[0], first.position[1], first.position[2]);
-    built.mesh.quaternion.set(
-      first.quaternion[0],
-      first.quaternion[1],
-      first.quaternion[2],
-      first.quaternion[3]
-    );
-    this.scene?.add(built.mesh);
+    const diceEntries: ActiveDieEntry[] = [];
+    for (let i = 0; i < cappedRequests.length; i += 1) {
+      const request = cappedRequests[i];
+      const simulation = multiSim.dice[i];
+      const spec = getPolyhedronSpec(request.sides);
+      const mappedLabels = buildMappedFaceLabels(
+        request.faces,
+        request.targetFaceIndex,
+        simulation.landedFaceIndex
+      );
+      const baseTheme = DEFAULT_DIE_THEMES[request.sides];
+      const theme: DieStyleTheme = {
+        bodyColor: request.theme?.bodyColor || baseTheme.bodyColor,
+        edgeColor: request.theme?.edgeColor || baseTheme.edgeColor,
+        textColor: request.theme?.textColor || baseTheme.textColor,
+      };
+
+      const built = buildDieMesh(spec, mappedLabels, theme, this.textureCache);
+      built.mesh.scale.setScalar(multiSim.scale);
+      const first = simulation.frames[0];
+      built.mesh.position.set(first.position[0], first.position[1], first.position[2]);
+      built.mesh.quaternion.set(
+        first.quaternion[0],
+        first.quaternion[1],
+        first.quaternion[2],
+        first.quaternion[3]
+      );
+      this.scene?.add(built.mesh);
+      diceEntries.push({
+        ...built,
+        simulation,
+      });
+    }
+
     if (this.shadowPlane) this.shadowPlane.visible = true;
 
-    this.activeDie = {
-      ...built,
-      simulation,
+    this.activeRoll = {
+      dice: diceEntries,
+      durationSeconds: multiSim.durationSeconds,
+      stepSeconds: multiSim.stepSeconds,
       startTimeMs: performance.now(),
       landedNotified: false,
       onLanded: callbacks.onLanded,
@@ -455,13 +533,15 @@ export class DiceSceneController {
     this.startLoop();
   }
 
-  private clearActiveDie(): void {
-    if (!this.activeDie) return;
-    this.scene?.remove(this.activeDie.mesh);
-    this.activeDie.geometry.dispose();
-    for (const mat of this.activeDie.materials) mat.dispose();
-    for (const tex of this.activeDie.textures) tex.dispose();
-    this.activeDie = null;
+  private clearActiveRoll(): void {
+    if (!this.activeRoll) return;
+    for (const die of this.activeRoll.dice) {
+      this.scene?.remove(die.mesh);
+      die.geometry.dispose();
+      for (const mat of die.materials) mat.dispose();
+      for (const tex of die.ownedTextures) tex.dispose();
+    }
+    this.activeRoll = null;
     if (this.shadowPlane) {
       this.shadowPlane.visible = false;
       if (this.shadowPlane.material instanceof THREE.ShadowMaterial) {
@@ -474,54 +554,60 @@ export class DiceSceneController {
     if (this.rafId != null) return;
     const tick = (now: number) => {
       this.rafId = null;
-      if (!this.activeDie || !this.renderer || !this.scene || !this.camera) {
+      if (!this.activeRoll || !this.renderer || !this.scene || !this.camera) {
         return;
       }
 
-      const die = this.activeDie;
-      const elapsedMs = Math.max(0, now - die.startTimeMs);
-      const rollDurationMs = die.simulation.durationSeconds * 1000;
-      const frames = die.simulation.frames;
+      const roll = this.activeRoll;
+      const elapsedMs = Math.max(0, now - roll.startTimeMs);
+      const rollDurationMs = roll.durationSeconds * 1000;
 
-      if (elapsedMs < rollDurationMs && frames.length > 1) {
-        const floatIndex = elapsedMs / (die.simulation.stepSeconds * 1000);
-        const i0 = Math.min(frames.length - 1, Math.floor(floatIndex));
-        const i1 = Math.min(frames.length - 1, i0 + 1);
-        const alpha = floatIndex - i0;
-        const f0 = frames[i0];
-        const f1 = frames[i1];
+      if (elapsedMs < rollDurationMs && roll.dice.length > 0) {
+        const floatIndex = elapsedMs / (roll.stepSeconds * 1000);
+        for (const die of roll.dice) {
+          const frames = die.simulation.frames;
+          if (frames.length <= 1) continue;
+          const i0 = Math.min(frames.length - 1, Math.floor(floatIndex));
+          const i1 = Math.min(frames.length - 1, i0 + 1);
+          const alpha = floatIndex - i0;
+          const f0 = frames[i0];
+          const f1 = frames[i1];
 
-        die.mesh.position.set(
-          f0.position[0] + (f1.position[0] - f0.position[0]) * alpha,
-          f0.position[1] + (f1.position[1] - f0.position[1]) * alpha,
-          f0.position[2] + (f1.position[2] - f0.position[2]) * alpha
-        );
-        const q0 = new THREE.Quaternion(
-          f0.quaternion[0],
-          f0.quaternion[1],
-          f0.quaternion[2],
-          f0.quaternion[3]
-        );
-        const q1 = new THREE.Quaternion(
-          f1.quaternion[0],
-          f1.quaternion[1],
-          f1.quaternion[2],
-          f1.quaternion[3]
-        );
-        q0.slerp(q1, alpha);
-        die.mesh.quaternion.copy(q0);
+          die.mesh.position.set(
+            f0.position[0] + (f1.position[0] - f0.position[0]) * alpha,
+            f0.position[1] + (f1.position[1] - f0.position[1]) * alpha,
+            f0.position[2] + (f1.position[2] - f0.position[2]) * alpha
+          );
+          this.scratchQ0.set(
+            f0.quaternion[0],
+            f0.quaternion[1],
+            f0.quaternion[2],
+            f0.quaternion[3]
+          );
+          this.scratchQ1.set(
+            f1.quaternion[0],
+            f1.quaternion[1],
+            f1.quaternion[2],
+            f1.quaternion[3]
+          );
+          this.scratchQ0.slerp(this.scratchQ1, alpha);
+          die.mesh.quaternion.copy(this.scratchQ0);
+        }
       } else {
-        const last = frames[frames.length - 1];
-        die.mesh.position.set(last.position[0], last.position[1], last.position[2]);
-        die.mesh.quaternion.set(
-          last.quaternion[0],
-          last.quaternion[1],
-          last.quaternion[2],
-          last.quaternion[3]
-        );
-        if (!die.landedNotified) {
-          die.landedNotified = true;
-          die.onLanded?.();
+        for (const die of roll.dice) {
+          const frames = die.simulation.frames;
+          const last = frames[frames.length - 1];
+          die.mesh.position.set(last.position[0], last.position[1], last.position[2]);
+          die.mesh.quaternion.set(
+            last.quaternion[0],
+            last.quaternion[1],
+            last.quaternion[2],
+            last.quaternion[3]
+          );
+        }
+        if (!roll.landedNotified) {
+          roll.landedNotified = true;
+          roll.onLanded?.();
         }
         const postLandMs = elapsedMs - rollDurationMs;
         if (postLandMs >= HOLD_AFTER_LAND_MS) {
@@ -530,12 +616,14 @@ export class DiceSceneController {
             (postLandMs - HOLD_AFTER_LAND_MS) / FADE_OUT_MS
           );
           const opacity = 1 - fadeProgress;
-          for (const mat of die.materials) mat.opacity = opacity;
+          for (const die of roll.dice) {
+            for (const mat of die.materials) mat.opacity = opacity;
+          }
           if (this.shadowPlane && this.shadowPlane.material instanceof THREE.ShadowMaterial) {
             this.shadowPlane.material.opacity = 0.34 * opacity;
           }
           if (fadeProgress >= 1) {
-            this.clearActiveDie();
+            this.clearActiveRoll();
             this.renderer.render(this.scene, this.camera);
             return;
           }
@@ -553,7 +641,7 @@ export class DiceSceneController {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this.clearActiveDie();
+    this.clearActiveRoll();
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
     }
@@ -564,7 +652,11 @@ export class DiceSceneController {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this.clearActiveDie();
+    this.clearActiveRoll();
+    for (const tex of this.textureCache.values()) {
+      tex.dispose();
+    }
+    this.textureCache.clear();
     if (this.renderer) {
       this.renderer.domElement.remove();
       this.renderer.dispose();

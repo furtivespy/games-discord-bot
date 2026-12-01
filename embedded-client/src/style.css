@@ -1476,7 +1476,8 @@ body {
 }
 
 .dice-buttons,
-.dice-custom-form {
+.dice-custom-form,
+.dice-custom-die-form {
   display: inline-flex;
   align-items: center;
   gap: 0.32rem;
@@ -1516,6 +1517,40 @@ body {
   line-height: 1;
   user-select: none;
   padding: 0 0.04rem;
+}
+
+.dice-custom-die-form[hidden] {
+  display: none;
+}
+
+.dice-custom-select {
+  max-width: 10.5rem;
+  min-width: 6.5rem;
+  height: 2.15rem;
+  padding: 0 0.52rem;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 195, 92, 0.32);
+  background: rgba(20, 14, 9, 0.92);
+  color: #fff6d2;
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.dice-custom-select option {
+  background: #140e09;
+  color: #fff6d2;
+}
+
+.dice-custom-select:focus-visible {
+  border-color: #f3d98c;
+  box-shadow: 0 0 0 2px rgba(243, 217, 140, 0.22);
+  outline: none;
+}
+
+.dice-custom-select:disabled {
+  cursor: wait;
+  opacity: 0.55;
 }
 
 .dice-expression-input {

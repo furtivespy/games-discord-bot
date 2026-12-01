@@ -11,8 +11,11 @@ const {
   shouldUseHostBoardImages,
 } = require("./embeddedHostImages");
 const DeckBack = require("./DeckBack");
+const DiceRolls = require("./gameLogic/diceRolls");
 
 const GAME_COLLECTION = GameDB.ACTION_CATEGORIES.GAME;
+const GUILD_DATA_COLLECTION = "custom_data";
+const GUILD_DATA_KEY = "main";
 const DISCORD_EPOCH_MS = 1_420_070_400_000;
 // recordMove keeps only the last 500 history rows; a truncated log is not a
 // reliable creation signal.
@@ -480,6 +483,8 @@ function snapshotVersion(data, ids = {}) {
       channelId: String(opts.channelId || ""),
       guildId: String(opts.guildId || ""),
       hostBoardImages: opts.hostBoardImages,
+      guildData: opts.guildData,
+      customDice: opts.customDice,
     });
     return opaqueSnapshotHash(JSON.stringify(visible));
   } catch {
@@ -526,7 +531,7 @@ function snapshotBoard(data, hostBoardImages) {
 
 function snapshotFromGameData(
   data,
-  { channelId, guildId, userId, playerDisplays, hostBoardImages } = {}
+  { channelId, guildId, userId, playerDisplays, hostBoardImages, guildData, customDice } = {}
 ) {
   const uid = String(userId || "");
   const displays =
@@ -534,6 +539,9 @@ function snapshotFromGameData(
   const player = Array.isArray(data?.players)
     ? data.players.find((row) => String(row?.userId) === uid)
     : null;
+  const resolvedCustomDice = Array.isArray(customDice)
+    ? customDice
+    : DiceRolls.collectCustomDiceOptions(data, guildData);
   return {
     gameName: typeof data?.name === "string" ? data.name : "",
     channelId: String(channelId || ""),
@@ -543,6 +551,7 @@ function snapshotFromGameData(
     gameBoard: snapshotBoard(data, hostBoardImages),
     otherPlayers: tablePlayersSummary(data, uid, displays),
     decks: deckSummaries(data),
+    customDice: resolvedCustomDice,
     status: statusSummary(data, uid, displays),
   };
 }
@@ -647,6 +656,43 @@ function resolveGetGameData({ getGameData, discordClient, gameStore } = {}) {
       gameStore.getSpecificGameData(guildId, collection, channelId);
   }
   return null;
+}
+
+function resolveGetGuildData({ getGuildData, discordClient, gameStore } = {}) {
+  if (typeof getGuildData === "function") return getGuildData;
+  if (typeof discordClient?.getGuildData === "function") {
+    return (guildId) => discordClient.getGuildData(guildId);
+  }
+  if (typeof gameStore?.getSpecificGameData === "function") {
+    return (guildId) =>
+      gameStore.getSpecificGameData(guildId, GUILD_DATA_COLLECTION, GUILD_DATA_KEY);
+  }
+  return null;
+}
+
+async function loadGuildData({
+  getGuildData,
+  discordClient,
+  gameStore,
+  guildId,
+  logger,
+  throwOnError = false,
+} = {}) {
+  const gid = String(guildId || "").trim();
+  if (!gid) return { customDice: [] };
+  const loader = resolveGetGuildData({ getGuildData, discordClient, gameStore });
+  if (!loader) return { customDice: [] };
+  try {
+    const data = await loader(gid);
+    return data && typeof data === "object" ? data : { customDice: [] };
+  } catch (err) {
+    logger?.log?.(
+      `Failed to load guild data for embedded app: ${err.message || err}`,
+      throwOnError ? "error" : "warn"
+    );
+    if (throwOnError) throw err;
+    return { customDice: [] };
+  }
 }
 
 const DISCORD_API_BASE = "https://discord.com/api/v10";
@@ -1153,21 +1199,32 @@ async function loadViewerGame({
 }
 
 async function viewerSnapshotFields(loaded, opts = {}) {
-  const hostBoardImages = await resolveHostBoardImages(loaded.data, {
-    fetchImpl: opts.fetchImpl,
-    botToken: opts.botToken,
-    discordClient: opts.discordClient,
-    channelId: loaded.channelId,
-    hostImageCache: opts.hostImageCache,
-    wait: opts.wait,
-  });
+  const [hostBoardImages, guildData] = await Promise.all([
+    resolveHostBoardImages(loaded.data, {
+      fetchImpl: opts.fetchImpl,
+      botToken: opts.botToken,
+      discordClient: opts.discordClient,
+      channelId: loaded.channelId,
+      hostImageCache: opts.hostImageCache,
+      wait: opts.wait,
+    }),
+    loadGuildData({
+      getGuildData: opts.getGuildData,
+      discordClient: opts.discordClient,
+      gameStore: opts.gameStore,
+      guildId: loaded.guildId,
+      logger: opts.logger,
+    }),
+  ]);
+  const customDice = DiceRolls.collectCustomDiceOptions(loaded.data, guildData);
   const version = snapshotVersion(loaded.data, {
     channelId: loaded.channelId,
     guildId: loaded.guildId,
     userId: loaded.userId,
     hostBoardImages,
+    customDice,
   });
-  return { hostBoardImages, version };
+  return { hostBoardImages, customDice, version };
 }
 
 async function versionGameForUser({ ifNoneMatch, ...opts } = {}) {
@@ -1194,7 +1251,10 @@ async function snapshotGameForUser({ ifNoneMatch, ...opts } = {}) {
   if (loaded.status !== 200) {
     return { status: loaded.status, body: loaded.body };
   }
-  const { hostBoardImages, version } = await viewerSnapshotFields(loaded, opts);
+  const { hostBoardImages, customDice, version } = await viewerSnapshotFields(
+    loaded,
+    opts
+  );
   if (!version) {
     return { status: 500, body: { error: "snapshot_failed" } };
   }
@@ -1223,6 +1283,7 @@ async function snapshotGameForUser({ ifNoneMatch, ...opts } = {}) {
         userId: loaded.userId,
         playerDisplays,
         hostBoardImages,
+        customDice,
       }),
       version,
     },
@@ -1249,12 +1310,14 @@ module.exports = {
   isActivePlayerGame,
   isMissingGame,
   listActiveGamesForUser,
+  loadGuildData,
   memberChannelPermissions,
   optionalDiscordAccessGuard,
   requiredDiscordAccessGuard,
   parseTimestampMs,
   publicHandCount,
   resolveGetGameData,
+  resolveGetGuildData,
   resolveHostBoardImages,
   resolvePlayerDisplays,
   snapshotFromGameData,
