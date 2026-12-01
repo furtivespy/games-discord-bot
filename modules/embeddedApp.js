@@ -351,6 +351,7 @@ function createEmbeddedApp({
   discordClient,
   fetchChannelName,
   getGameData,
+  getGuildData,
   botToken,
   env = process.env,
   imageProxyKey,
@@ -573,6 +574,7 @@ function createEmbeddedApp({
     }
     const result = await snapshotGameForUser({
       getGameData,
+      getGuildData,
       discordClient,
       gameStore,
       guildId: auth.requestedGuildId,
@@ -606,6 +608,7 @@ function createEmbeddedApp({
     }
     const result = await versionGameForUser({
       getGameData,
+      getGuildData,
       discordClient,
       gameStore,
       guildId: auth.requestedGuildId,
@@ -655,6 +658,7 @@ function createEmbeddedApp({
         scores: parsed.scores,
         sides: parsed.sides,
         expression: parsed.expression,
+        customDie: parsed.customDie,
         requestId: parsed.requestId,
       });
       if (parsed.action === "roll") {
@@ -718,11 +722,13 @@ function createEmbeddedApp({
       const result = await runVisualRollAction({
         sides: parsed.sides,
         expression: parsed.expression,
+        customDie: parsed.customDie,
         user,
         member: guard.member,
         guildId: requestedGuildId,
         channelId: requestedChannelId,
         getGameData,
+        getGuildData,
         discordClient,
         gameStore,
         logger,
@@ -741,6 +747,7 @@ function createEmbeddedApp({
             guildId: requestedGuildId,
             channelId: requestedChannelId,
             getGameData,
+            getGuildData,
             discordClient,
             gameStore,
             logger,
@@ -762,6 +769,7 @@ function createEmbeddedApp({
             guildId: requestedGuildId,
             channelId: requestedChannelId,
             getGameData,
+            getGuildData,
             discordClient,
             gameStore,
             logger,
@@ -846,6 +854,7 @@ function startEmbeddedAppServer({
   discordClient,
   fetchChannelName,
   getGameData,
+  getGuildData,
   botToken,
 } = {}) {
   const resolved = resolveEmbeddedAppConfig(env, config);
@@ -870,6 +879,7 @@ function startEmbeddedAppServer({
     discordClient,
     fetchChannelName,
     getGameData,
+    getGuildData,
     botToken,
     env,
   });

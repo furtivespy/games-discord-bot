@@ -114,10 +114,12 @@ import {
   initialsFromName,
   pileColumnWidthClass,
   rotateDeckWindow,
+  syncCustomDiceSelect,
   tablePlayersInSeatOrder,
   suitColorClass,
   suitGlyph,
   visibleDecks,
+  type CustomDieOption,
   type GameStatus,
   type OtherPlayer,
   type SnapshotDeck,
@@ -190,6 +192,7 @@ type GameSnapshot = {
   gameBoard?: SnapshotCard[];
   otherPlayers?: OtherPlayer[];
   decks?: SnapshotDeck[];
+  customDice?: CustomDieOption[];
   status?: GameStatus;
   error?: string;
   channelPosted?: boolean;
@@ -1553,6 +1556,7 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   if (channelId !== appliedChannelId) {
     cardPositions = new Map();
     deckWindowStartIndex = 0;
+    lastCustomDiceSignature = "";
     diceRollSeq += 1;
     setDiceResult(null);
     diceScene?.clear();
@@ -1571,6 +1575,7 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   renderGameChannelLink(payload.guildId || config.guildId, payload.channelId);
   renderGameStatus(payload.status, payload.gameName || "", highlightKeys);
   renderOtherPlayers(config, payload.otherPlayers, payload.status?.teams);
+  renderCustomDiceDropdown(payload.customDice);
   renderDecks(config, payload.decks);
   renderCards(config, "board-cards", payload.gameBoard, cardPositions);
   renderCards(config, "play-area-cards", payload.playArea, cardPositions, true);
@@ -1587,12 +1592,29 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   return true;
 }
 
-function setDiceButtonsDisabled(disabled: boolean) {
-  const buttons = document.querySelectorAll<HTMLButtonElement>(
-    "#dice-buttons .die-btn, #dice-expression-submit"
+let lastCustomDiceSignature = "";
+
+function renderCustomDiceDropdown(rawCustomDice: unknown) {
+  const form = document.getElementById("dice-custom-die-form");
+  const select = document.getElementById(
+    "dice-custom-select"
+  ) as HTMLSelectElement | null;
+  if (!form || !select) return;
+  lastCustomDiceSignature = syncCustomDiceSelect(
+    form,
+    select,
+    rawCustomDice,
+    lastCustomDiceSignature,
+    () => document.createElement("option")
   );
-  for (const btn of buttons) {
-    btn.disabled = disabled;
+}
+
+function setDiceButtonsDisabled(disabled: boolean) {
+  const controls = document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+    "#dice-buttons .die-btn, #dice-expression-submit, #dice-custom-submit, #dice-custom-select"
+  );
+  for (const control of controls) {
+    control.disabled = disabled;
   }
 }
 
@@ -1643,7 +1665,10 @@ async function ensureDiceScene(): Promise<DiceSceneController | null> {
 }
 
 async function submitDiceRoll(
-  request: { sides: StandardDieSides } | { expression: string }
+  request:
+    | { sides: StandardDieSides }
+    | { expression: string }
+    | { customDie: string }
 ) {
   if (diceRollInFlight || !activeSession) return;
   const session = activeSession;
@@ -1752,6 +1777,21 @@ function bindDiceToolbar() {
       return;
     }
     void submitDiceRoll({ expression });
+  });
+
+  const customDieForm = document.getElementById("dice-custom-die-form");
+  const customDieSelect = document.getElementById(
+    "dice-custom-select"
+  ) as HTMLSelectElement | null;
+  customDieForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const customDie = customDieSelect?.value.trim() ?? "";
+    if (!customDie) {
+      setActionNotice(ACTION_ERROR_MESSAGES.invalid_custom_die);
+      customDieSelect?.focus();
+      return;
+    }
+    void submitDiceRoll({ customDie });
   });
 }
 

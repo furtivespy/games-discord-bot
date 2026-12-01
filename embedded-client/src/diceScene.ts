@@ -128,12 +128,34 @@ function createPolygonFaceTexture(
   }
 
   const text = String(label ?? "").trim();
-  const baseFontSize = text.length <= 1 ? 86 : text.length === 2 ? 70 : 48;
+  const baseFontSize =
+    text.length <= 1
+      ? 86
+      : text.length === 2
+        ? 70
+        : text.length <= 4
+          ? 48
+          : text.length <= 7
+            ? 36
+            : 28;
+  let maxWidth = TEXTURE_SIZE * 0.68;
+  if (uvPolygon.length >= 3) {
+    let minU = Number.POSITIVE_INFINITY;
+    let maxU = Number.NEGATIVE_INFINITY;
+    for (const [u] of uvPolygon) {
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+    }
+    const span = (maxU - minU) * TEXTURE_SIZE;
+    if (Number.isFinite(span) && span > 0) {
+      maxWidth = Math.max(48, Math.round(span * 0.68));
+    }
+  }
   ctx.fillStyle = theme.textColor;
   ctx.font = `700 ${baseFontSize}px "Trebuchet MS", "Segoe UI", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, TEXTURE_SIZE / 2, TEXTURE_SIZE / 2 + 2);
+  ctx.fillText(text, TEXTURE_SIZE / 2, TEXTURE_SIZE / 2 + 2, maxWidth);
 
   if (underline) {
     ctx.fillRect(
@@ -185,9 +207,9 @@ function createD4FaceTexture(
     const cy = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
 
     ctx.fillStyle = theme.textColor;
-    ctx.font = `700 44px "Trebuchet MS", "Segoe UI", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const cornerMaxWidth = Math.round(TEXTURE_SIZE * 0.34);
 
     for (let i = 0; i < 3; i += 1) {
       const vx = pts[i][0];
@@ -197,10 +219,14 @@ function createD4FaceTexture(
       const ly = cy + (vy - cy) * 0.56;
       // Rotate so the text upright vector points toward the corner vertex
       const angle = Math.atan2(vy - cy, vx - cx) + Math.PI / 2;
+      const cornerText = String(cornerLabels[i] ?? "").trim();
+      const cornerFontSize =
+        cornerText.length <= 2 ? 44 : cornerText.length <= 5 ? 32 : 24;
       ctx.save();
       ctx.translate(lx, ly);
       ctx.rotate(angle);
-      ctx.fillText(String(cornerLabels[i] ?? ""), 0, 0);
+      ctx.font = `700 ${cornerFontSize}px "Trebuchet MS", "Segoe UI", sans-serif`;
+      ctx.fillText(cornerText, 0, 0, cornerMaxWidth);
       ctx.restore();
     }
   }

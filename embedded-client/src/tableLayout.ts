@@ -36,6 +36,83 @@ export type SnapshotDeck = {
   backImageUrl?: string;
 };
 
+export type CustomDieOption = {
+  name: string;
+  sides: string[];
+  source?: string;
+};
+
+export function parseCustomDiceOptions(value: unknown): CustomDieOption[] {
+  if (!Array.isArray(value)) return [];
+  const options: CustomDieOption[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!name) continue;
+    const sides = Array.isArray(raw.sides)
+      ? raw.sides.map((side) => String(side ?? "").trim()).filter(Boolean)
+      : [];
+    if (sides.length === 0) continue;
+    const source = typeof raw.source === "string" ? raw.source.trim() : "";
+    options.push(source ? { name, sides, source } : { name, sides });
+  }
+  return options;
+}
+
+export type CustomDiceOptionElementLike = {
+  value: string;
+  textContent: string | null;
+  title: string;
+};
+
+export type CustomDiceSelectLike<TOption extends CustomDiceOptionElementLike> = {
+  value: string;
+  options: { length: number };
+  replaceChildren: () => void;
+  appendChild: (node: TOption) => unknown;
+};
+
+export function syncCustomDiceSelect<TOption extends CustomDiceOptionElementLike>(
+  form: { hidden: boolean | string },
+  select: CustomDiceSelectLike<TOption>,
+  rawCustomDice: unknown,
+  previousSignature: string,
+  createOption: () => TOption
+): string {
+  const options = parseCustomDiceOptions(rawCustomDice);
+  if (options.length === 0) {
+    form.hidden = true;
+    select.replaceChildren();
+    select.value = "";
+    return "";
+  }
+  const signature = JSON.stringify(
+    options.map((die) => [die.name, die.sides, die.source || ""])
+  );
+  if (signature === previousSignature && select.options.length === options.length) {
+    form.hidden = false;
+    return signature;
+  }
+  const previousValue = select.value;
+  select.replaceChildren();
+  for (const die of options) {
+    const opt = createOption();
+    opt.value = die.name;
+    opt.textContent = die.name;
+    if (die.sides.length > 0) {
+      opt.title = die.source
+        ? `${die.name} (${die.source}): ${die.sides.join(", ")}`
+        : `${die.name}: ${die.sides.join(", ")}`;
+    }
+    select.appendChild(opt);
+  }
+  const hasPrevious = options.some((die) => die.name === previousValue);
+  select.value = hasPrevious ? previousValue : options[0].name;
+  form.hidden = false;
+  return signature;
+}
+
 export type DeckNavDirection = "prev" | "next";
 
 export type DeckAction = {

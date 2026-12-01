@@ -8,7 +8,10 @@ const {
 } = require("./embeddedActions");
 const {
   executeVisualRoll,
+  findCustomDie,
+  parseCustomDieName,
   parseRollExpression,
+  rollCustomDie,
 } = require("./gameLogic/diceRolls");
 
 const ENV_NAME = "EMBEDDED_APP_MOCK";
@@ -83,6 +86,13 @@ const MOCK_USER = Object.freeze({
   username: "qatester",
   global_name: "QA Tester",
 });
+
+const MOCK_SERVER_CUSTOM_DICE = Object.freeze([
+  Object.freeze({
+    name: "Weather",
+    sides: Object.freeze(["☀️", "🌧️", "⛈️", "❄️", "💨", "🌫️"]),
+  }),
+]);
 
 function isTruthyEnvValue(value) {
   if (value == null) return false;
@@ -262,6 +272,10 @@ function populatedSeed() {
       },
     ],
     globalPiles: [{ name: "Market Row", cards: [{ name: "Copper" }], isSecret: false }],
+    customDice: [
+      { name: "Combat", sides: ["⚔️", "🛡️", "💀", "✨", "🏹", "🔥"] },
+      { name: "Fate", sides: ["+", "0", "-"] },
+    ],
     history: [
       { summary: "QA Tester drew 2 cards", action: { category: "card" } },
       { summary: "Riley played Village", action: { category: "card" } },
@@ -382,12 +396,22 @@ function teamGameSeed() {
   return seed;
 }
 
-function snapshotFromSeed(seed, { channelId, guildId, hostBoardImages } = {}) {
+function mockGuildData() {
+  return {
+    customDice: MOCK_SERVER_CUSTOM_DICE.map((die) => ({
+      name: die.name,
+      sides: [...die.sides],
+    })),
+  };
+}
+
+function snapshotFromSeed(seed, { channelId, guildId, hostBoardImages, guildData } = {}) {
   return snapshotFromGameData(seed, {
     channelId,
     guildId,
     userId: MOCK_USER.id,
     hostBoardImages,
+    guildData: guildData ?? mockGuildData(),
   });
 }
 
@@ -483,11 +507,13 @@ function createMockGameSession() {
     const gid = guildId || DEFAULT_MOCK_GUILD_ID;
     const seed = getGame(name, cid, gid);
     const hostBoardImages = hostBoardImagesForFixture(name);
+    const guildData = mockGuildData();
     const version = snapshotVersion(seed, {
       channelId: cid,
       guildId: gid,
       userId: MOCK_USER.id,
       hostBoardImages,
+      guildData,
     });
     return {
       status: 200,
@@ -497,6 +523,7 @@ function createMockGameSession() {
           channelId: cid,
           guildId: gid,
           hostBoardImages,
+          guildData,
         }),
         version,
       },
@@ -526,6 +553,7 @@ function createMockGameSession() {
     scores,
     sides,
     expression,
+    customDie,
     requestId,
   } = {}) {
     const name = sanitizeFixtureName(fixture);
@@ -567,6 +595,40 @@ function createMockGameSession() {
             body: {
               error: "not_a_player",
               message: visualActionErrorMessage("not_a_player"),
+            },
+          };
+        }
+        if (customDie !== undefined && customDie !== null) {
+          const validCustomDie = parseCustomDieName(customDie);
+          if (!validCustomDie) {
+            return {
+              status: 400,
+              body: {
+                error: "invalid_custom_die",
+                message: visualActionErrorMessage("invalid_custom_die"),
+              },
+            };
+          }
+          const foundDie = findCustomDie(validCustomDie, gameData, mockGuildData());
+          if (!foundDie) {
+            return {
+              status: 404,
+              body: {
+                error: "unknown_custom_die",
+                message: visualActionErrorMessage("unknown_custom_die"),
+              },
+            };
+          }
+          const rolledCustom = rollCustomDie(foundDie, { count: 1 });
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              roll: {
+                ...rolledCustom,
+                rollerName: mockActor().displayName,
+              },
+              channelPosted: true,
             },
           };
         }
@@ -618,17 +680,24 @@ function createMockGameSession() {
         };
       }
       const hostBoardImages = hostBoardImagesForFixture(name);
+      const guildData = mockGuildData();
       const version = snapshotVersion(gameData, {
         channelId: cid,
         guildId: gid,
         userId: MOCK_USER.id,
         hostBoardImages,
+        guildData,
       });
       return {
         status: 200,
         version,
         body: {
-          ...snapshotFromSeed(gameData, { channelId: cid, guildId: gid, hostBoardImages }),
+          ...snapshotFromSeed(gameData, {
+            channelId: cid,
+            guildId: gid,
+            hostBoardImages,
+            guildData,
+          }),
           version,
           message: applied.content,
           channelPosted: true,
@@ -639,9 +708,11 @@ function createMockGameSession() {
       action,
       detail:
         action === "roll"
-          ? expression !== undefined && expression !== null
-            ? `expr:${parseRollExpression(expression) ?? String(expression).trim()}`
-            : `d${sides}`
+          ? customDie !== undefined && customDie !== null
+            ? `custom:${(parseCustomDieName(customDie) ?? String(customDie).trim()).toLowerCase()}`
+            : expression !== undefined && expression !== null
+              ? `expr:${parseRollExpression(expression) ?? String(expression).trim()}`
+              : `d${sides}`
           : action === "scores"
             ? scoresIdempotencyKey(scores)
             : cardId

@@ -443,6 +443,7 @@ describe("snapshotGameForUser", () => {
           },
         ],
         decks: [{ name: "Main", remaining: 1, total: 1, discard: 0 }],
+        customDice: [],
         status: {
           gameName: "Friday Inis",
           reverseOrder: false,
