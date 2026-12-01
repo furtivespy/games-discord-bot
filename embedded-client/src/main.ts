@@ -111,9 +111,9 @@ import {
   groupPlayersByTeam,
   handCountLabel,
   initialsFromName,
-  parseCustomDiceOptions,
   pileColumnWidthClass,
   rotateDeckWindow,
+  syncCustomDiceSelect,
   tablePlayersInSeatOrder,
   suitColorClass,
   suitGlyph,
@@ -1599,37 +1599,13 @@ function renderCustomDiceDropdown(rawCustomDice: unknown) {
     "dice-custom-select"
   ) as HTMLSelectElement | null;
   if (!form || !select) return;
-  const options = parseCustomDiceOptions(rawCustomDice);
-  if (options.length === 0) {
-    lastCustomDiceSignature = "";
-    form.hidden = true;
-    select.replaceChildren();
-    return;
-  }
-  const signature = JSON.stringify(
-    options.map((die) => [die.name, die.sides, die.source || ""])
+  lastCustomDiceSignature = syncCustomDiceSelect(
+    form,
+    select,
+    rawCustomDice,
+    lastCustomDiceSignature,
+    () => document.createElement("option")
   );
-  if (signature === lastCustomDiceSignature && select.options.length === options.length) {
-    form.hidden = false;
-    return;
-  }
-  lastCustomDiceSignature = signature;
-  const previousValue = select.value;
-  select.replaceChildren();
-  for (const die of options) {
-    const opt = document.createElement("option");
-    opt.value = die.name;
-    opt.textContent = die.name;
-    if (die.sides.length > 0) {
-      opt.title = die.source
-        ? `${die.name} (${die.source}): ${die.sides.join(", ")}`
-        : `${die.name}: ${die.sides.join(", ")}`;
-    }
-    select.appendChild(opt);
-  }
-  const hasPrevious = options.some((die) => die.name === previousValue);
-  select.value = hasPrevious ? previousValue : options[0].name;
-  form.hidden = false;
 }
 
 function setDiceButtonsDisabled(disabled: boolean) {

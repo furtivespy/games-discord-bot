@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const { describe, expect, test } = require("bun:test");
 const DiceRolls = require("../modules/gameLogic/diceRolls");
 const {
@@ -6,7 +8,10 @@ const {
   parseVisualActionBody,
   runVisualRollAction,
 } = require("../modules/embeddedActions");
-const { createEmbeddedApp } = require("../modules/embeddedApp");
+const {
+  createEmbeddedApp,
+  startEmbeddedAppServer,
+} = require("../modules/embeddedApp");
 const {
   DEFAULT_MOCK_CHANNEL_ID,
   DEFAULT_MOCK_GUILD_ID,
@@ -27,6 +32,7 @@ const {
 } = require("../embedded-client/src/visualActions.ts");
 const {
   parseCustomDiceOptions,
+  syncCustomDiceSelect,
 } = require("../embedded-client/src/tableLayout.ts");
 const {
   snapshotGameForUser,
@@ -1090,5 +1096,227 @@ describe("custom dice dropdown & rolling (FUR-321)", () => {
       expect(parsed.roll.customDieName).toBe("Combat");
       expect(parsed.roll.result).toBe("⚔️");
     }
+  });
+
+  test("custom dice name cap, numeric parsing, and Discord embed length bounds", () => {
+    const overlongName = "X".repeat(DiceRolls.MAX_CUSTOM_DIE_NAME_LENGTH + 1);
+    const options = DiceRolls.collectCustomDiceOptions(
+      {
+        ...makeGameData("player-1"),
+        customDice: [
+          { name: overlongName, sides: ["a", "b"] },
+          { name: "Valid", sides: ["a", "b"] },
+        ],
+      },
+      { customDice: [] }
+    );
+    expect(options.map((d) => d.name)).toEqual(["Valid"]);
+    expect(DiceRolls.parseCustomDieName(overlongName)).toBeNull();
+
+    // Hex/non-decimal faces must not be treated as numeric totals; "0" is numeric.
+    const hexRoll = DiceRolls.rollCustomDie(
+      { name: "Hex", sides: ["0x10", "0x20"], source: "Game Die" },
+      { rng: () => 0.0 }
+    );
+    expect(hexRoll.total).toBeNull();
+    expect(hexRoll.result).toBe("0x10");
+
+    const zeroRoll = DiceRolls.rollCustomDie(
+      { name: "Zero", sides: ["0", "1"], source: "Game Die" },
+      { rng: () => 0.0 }
+    );
+    expect(zeroRoll.total).toBe(0);
+    expect(zeroRoll.result).toBe(0);
+
+    // Embed title and footer stay within Discord API limits.
+    const manySides = Array.from({ length: 400 }, (_, i) => `SideLabel_${i}`);
+    const bounded = DiceRolls.buildCustomRollEmbed({
+      dieName: "A".repeat(300),
+      source: "Server Die",
+      count: 1,
+      results: ["SideLabel_0"],
+      total: null,
+      dieSides: manySides,
+      rollerName: "R".repeat(300),
+    });
+    expect(bounded.title.length).toBeLessThanOrEqual(256);
+    expect(bounded.footer.text.length).toBeLessThanOrEqual(2048);
+    expect(bounded.author.name.length).toBeLessThanOrEqual(256);
+  });
+
+  test("runVisualRollAction returns 500 when guildData load fails for a non-game custom die, but still rolls game dice", async () => {
+    const gameData = {
+      ...makeGameData("player-1"),
+      customDice: [{ name: "Fate", sides: ["+", "0", "-"] }],
+    };
+    const logged = [];
+    const failingGuildLoader = async () => {
+      throw new Error("sqlite busy");
+    };
+
+    const serverErr = await runVisualRollAction({
+      customDie: "Weather",
+      user: { id: "player-1", username: "alice", global_name: "Alice" },
+      guildId: "guild-1",
+      channelId: "chan-1",
+      getGameData: async () => gameData,
+      getGuildData: failingGuildLoader,
+      logger: { log: (msg, level) => logged.push({ msg, level }) },
+    });
+    expect(serverErr.status).toBe(500);
+    expect(serverErr.body.error).toBe("action_failed");
+    expect(logged.some((entry) => entry.level === "error")).toBe(true);
+
+    // Game die resolves directly from gameData without failing on guildData.
+    const gameOk = await runVisualRollAction({
+      customDie: "Fate",
+      user: { id: "player-1", username: "alice", global_name: "Alice" },
+      guildId: "guild-1",
+      channelId: "chan-1",
+      getGameData: async () => gameData,
+      getGuildData: failingGuildLoader,
+      rng: () => 0.0,
+    });
+    expect(gameOk.status).toBe(200);
+    expect(gameOk.body.roll.customDieName).toBe("Fate");
+    expect(gameOk.body.roll.results).toEqual(["+"]);
+  });
+
+  test("startEmbeddedAppServer forwards getGuildData to /api/game/snapshot", async () => {
+    const gameData = makeGameData("user-1");
+    const { app } = startEmbeddedAppServer({
+      listen: false,
+      env: {},
+      getGameData: async () => gameData,
+      getGuildData: async () => ({
+        customDice: [{ name: "ServerWeather", sides: ["Sun", "Rain"] }],
+      }),
+      botToken: "",
+    });
+    // Verify startEmbeddedAppServer wired getGuildData by calling /api/game/snapshot with a stubbed fetchImpl?
+    // Even simpler: verify app is created and handles /health; and verify snapshot via createEmbeddedApp with fetchImpl.
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      const { port } = server.address();
+      const health = await fetch(`http://127.0.0.1:${port}/health`);
+      expect(health.status).toBe(200);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+    }
+
+    // Also verify startEmbeddedAppServer forwards getGuildData through a real snapshot request
+    // by intercepting global fetch for Discord users/@me.
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes("discord.com/api/v10/users/@me")) {
+        return new Response(JSON.stringify({ id: "user-1", username: "alice" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return origFetch(url, init);
+    };
+    const { app: wiredApp } = startEmbeddedAppServer({
+      listen: false,
+      env: {},
+      getGameData: async () => gameData,
+      getGuildData: async () => ({
+        customDice: [{ name: "ServerWeather", sides: ["Sun", "Rain"] }],
+      }),
+    });
+    const wiredServer = wiredApp.listen(0, "127.0.0.1");
+    try {
+      const { port } = wiredServer.address();
+      const snapRes = await origFetch(
+        `http://127.0.0.1:${port}/api/game/snapshot?guildId=guild-1&channelId=chan-1`,
+        { headers: { Authorization: "Bearer test-token" } }
+      );
+      expect(snapRes.status).toBe(200);
+      const snapBody = await snapRes.json();
+      expect(snapBody.customDice).toEqual([
+        { name: "ServerWeather", sides: ["Sun", "Rain"], source: "Server Die" },
+      ]);
+    } finally {
+      globalThis.fetch = origFetch;
+      wiredServer.closeAllConnections?.();
+      wiredServer.close();
+    }
+  });
+
+  test("index.html markup and syncCustomDiceSelect hide when empty, preserve selection, and reset when removed", () => {
+    const html = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "index.html"),
+      "utf8"
+    );
+    expect(html).toContain('id="dice-custom-die-form"');
+    expect(html).toContain('id="dice-custom-select"');
+    expect(html).toContain('id="dice-custom-submit"');
+
+    const form = { hidden: true };
+    const optionNodes = [];
+    const select = {
+      value: "",
+      options: optionNodes,
+      replaceChildren() {
+        optionNodes.length = 0;
+      },
+      appendChild(node) {
+        optionNodes.push(node);
+        return node;
+      },
+    };
+    const createOption = () => ({ value: "", textContent: "", title: "" });
+
+    // Empty customDice keeps form hidden.
+    let sig = syncCustomDiceSelect(form, select, [], "", createOption);
+    expect(form.hidden).toBe(true);
+    expect(optionNodes).toHaveLength(0);
+    expect(sig).toBe("");
+
+    // Populated customDice shows form and defaults to first option.
+    const initialDice = [
+      { name: "Weather", sides: ["☀️", "🌧️"], source: "Server Die" },
+      { name: "Combat", sides: ["⚔️", "🛡️"], source: "Game Die" },
+    ];
+    sig = syncCustomDiceSelect(form, select, initialDice, sig, createOption);
+    expect(form.hidden).toBe(false);
+    expect(optionNodes.map((n) => n.value)).toEqual(["Weather", "Combat"]);
+    expect(select.value).toBe("Weather");
+
+    // User selects "Combat"; identical refresh does not disturb selection or rebuild options.
+    select.value = "Combat";
+    const firstNodeRef = optionNodes[0];
+    sig = syncCustomDiceSelect(form, select, initialDice, sig, createOption);
+    expect(select.value).toBe("Combat");
+    expect(optionNodes[0]).toBe(firstNodeRef);
+
+    // Adding a new die preserves "Combat" selection.
+    sig = syncCustomDiceSelect(
+      form,
+      select,
+      [...initialDice, { name: "Fate", sides: ["+", "0", "-"], source: "Game Die" }],
+      sig,
+      createOption
+    );
+    expect(optionNodes.map((n) => n.value)).toEqual(["Weather", "Combat", "Fate"]);
+    expect(select.value).toBe("Combat");
+
+    // Removing "Combat" falls back to the first remaining die.
+    sig = syncCustomDiceSelect(
+      form,
+      select,
+      [{ name: "Fate", sides: ["+", "0", "-"], source: "Game Die" }],
+      sig,
+      createOption
+    );
+    expect(optionNodes.map((n) => n.value)).toEqual(["Fate"]);
+    expect(select.value).toBe("Fate");
+
+    // Removing all dice hides the form again.
+    sig = syncCustomDiceSelect(form, select, [], sig, createOption);
+    expect(form.hidden).toBe(true);
+    expect(optionNodes).toHaveLength(0);
+    expect(select.value).toBe("");
   });
 });

@@ -676,6 +676,7 @@ async function loadGuildData({
   gameStore,
   guildId,
   logger,
+  throwOnError = false,
 } = {}) {
   const gid = String(guildId || "").trim();
   if (!gid) return { customDice: [] };
@@ -687,8 +688,9 @@ async function loadGuildData({
   } catch (err) {
     logger?.log?.(
       `Failed to load guild data for embedded app: ${err.message || err}`,
-      "warn"
+      throwOnError ? "error" : "warn"
     );
+    if (throwOnError) throw err;
     return { customDice: [] };
   }
 }

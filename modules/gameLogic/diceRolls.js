@@ -29,7 +29,7 @@ const MAX_ROLL_DIE_SIDES = 10000;
 function normalizeCustomDieEntry(die, source) {
   if (!die || typeof die !== "object") return null;
   const name = typeof die.name === "string" ? die.name.trim() : "";
-  if (!name) return null;
+  if (!name || name.length > MAX_CUSTOM_DIE_NAME_LENGTH) return null;
   const sides = Array.isArray(die.sides)
     ? die.sides.map((side) => String(side ?? "").trim()).filter(Boolean)
     : [];
@@ -103,10 +103,15 @@ function parseCustomDieName(value) {
   return trimmed;
 }
 
+const DECIMAL_NUMBER_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const MAX_DISCORD_EMBED_TITLE_LENGTH = 256;
+const MAX_DISCORD_EMBED_DESCRIPTION_LENGTH = 4096;
+const MAX_DISCORD_EMBED_FOOTER_LENGTH = 2048;
+
 function isNumericRollFace(value) {
   const str = String(value ?? "").trim();
-  if (!str) return false;
-  return !Number.isNaN(parseFloat(str)) && Number.isFinite(Number(str));
+  if (!DECIMAL_NUMBER_PATTERN.test(str)) return false;
+  return Number.isFinite(Number(str));
 }
 
 function rollCustomDie(die, { count = 1, rng } = {}) {
@@ -129,7 +134,7 @@ function rollCustomDie(die, { count = 1, rng } = {}) {
   }
   const areAllNumeric = results.every(isNumericRollFace);
   const total = areAllNumeric
-    ? results.reduce((sum, value) => sum + parseFloat(value), 0)
+    ? results.reduce((sum, value) => sum + Number(String(value).trim()), 0)
     : null;
   const standardSides =
     qty === 1 && STANDARD_DIE_SIDES_SET.has(entry.sides.length)
@@ -175,16 +180,25 @@ function buildCustomRollEmbed({
   description += values.join(", ");
   const sidesList = Array.isArray(dieSides) ? dieSides : [];
   const embed = {
-    title: `${qty}x ${label} (${dieSource})`,
-    description,
+    title: truncateWithEllipsis(
+      `${qty}x ${label} (${dieSource})`,
+      MAX_DISCORD_EMBED_TITLE_LENGTH
+    ),
+    description: truncateWithEllipsis(
+      description,
+      MAX_DISCORD_EMBED_DESCRIPTION_LENGTH
+    ),
     color: ROLL_EMBED_COLOR,
     footer: {
-      text: `Sides: [${sidesList.join(", ")}]`,
+      text: truncateWithEllipsis(
+        `Sides: [${sidesList.join(", ")}]`,
+        MAX_DISCORD_EMBED_FOOTER_LENGTH
+      ),
     },
   };
   const name = typeof rollerName === "string" ? rollerName.trim() : "";
   if (name) {
-    embed.author = { name };
+    embed.author = { name: truncateWithEllipsis(name, MAX_DISCORD_EMBED_TITLE_LENGTH) };
   }
   return embed;
 }

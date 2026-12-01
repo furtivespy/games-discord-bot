@@ -879,6 +879,7 @@ function startEmbeddedAppServer({
     discordClient,
     fetchChannelName,
     getGameData,
+    getGuildData,
     botToken,
     env,
   });

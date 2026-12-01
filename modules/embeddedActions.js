@@ -1376,14 +1376,23 @@ async function runVisualRollAction({
       }
       let roll;
       if (hasCustomDie) {
-        const guildData = await loadGuildData({
-          getGuildData,
-          discordClient,
-          gameStore,
-          guildId: gid,
-          logger,
-        });
-        const foundDie = DiceRolls.findCustomDie(validCustomDie, gameData, guildData);
+        let foundDie = DiceRolls.findCustomDie(validCustomDie, gameData, null);
+        if (!foundDie) {
+          let guildData;
+          try {
+            guildData = await loadGuildData({
+              getGuildData,
+              discordClient,
+              gameStore,
+              guildId: gid,
+              logger,
+              throwOnError: true,
+            });
+          } catch {
+            return errorBody("action_failed", 500);
+          }
+          foundDie = DiceRolls.findCustomDie(validCustomDie, null, guildData);
+        }
         if (!foundDie) {
           return errorBody("unknown_custom_die", 404);
         }
