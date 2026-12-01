@@ -25,6 +25,13 @@ const {
   readVisualRollResponse,
   visualRollActionBody,
 } = require("../embedded-client/src/visualActions.ts");
+const {
+  parseCustomDiceOptions,
+} = require("../embedded-client/src/tableLayout.ts");
+const {
+  snapshotGameForUser,
+  snapshotVersion,
+} = require("../modules/embeddedGames");
 
 function makeSeededRng(seed = 123456) {
   let state = seed >>> 0;
@@ -734,6 +741,354 @@ describe("embedded-client visual roll helpers", () => {
       expect(customOk.roll.expression).toBe("4d6");
       expect(customOk.roll.result).toBe(16);
       expect(customOk.roll.rolled).toEqual([5, 4, 5, 2]);
+    }
+  });
+});
+
+describe("custom dice dropdown & rolling (FUR-321)", () => {
+  test("collectCustomDiceOptions and findCustomDie match /rollcust behavior", () => {
+    const guildData = {
+      customDice: [
+        { name: "Weather", sides: ["☀️", "🌧️", "⛈️", "❄️", "💨", "🌫️"] },
+        { name: "Shared", sides: ["server-1", "server-2"] },
+      ],
+    };
+    const gameData = {
+      ...makeGameData("player-1"),
+      customDice: [
+        { name: "Combat", sides: ["⚔️", "🛡️", "💀", "✨", "🏹", "🔥"] },
+        { name: "shared", sides: ["game-1", "game-2"] },
+      ],
+    };
+
+    const options = DiceRolls.collectCustomDiceOptions(gameData, guildData);
+    expect(options.map((d) => d.name)).toEqual(["Weather", "shared", "Combat"]);
+    expect(options[0].source).toBe("Server Die");
+    expect(options[1].source).toBe("Game Die");
+    expect(options[1].sides).toEqual(["game-1", "game-2"]);
+    expect(options[2].source).toBe("Game Die");
+
+    const foundGame = DiceRolls.findCustomDie("SHARED", gameData, guildData);
+    expect(foundGame).toEqual({
+      name: "shared",
+      sides: ["game-1", "game-2"],
+      source: "Game Die",
+    });
+
+    const foundServer = DiceRolls.findCustomDie("weather", gameData, guildData);
+    expect(foundServer).toEqual({
+      name: "Weather",
+      sides: ["☀️", "🌧️", "⛈️", "❄️", "💨", "🌫️"],
+      source: "Server Die",
+    });
+
+    const deletedOptions = DiceRolls.collectCustomDiceOptions(
+      { ...gameData, isdeleted: true },
+      guildData
+    );
+    expect(deletedOptions.map((d) => d.name)).toEqual(["Weather", "Shared"]);
+  });
+
+  test("rollCustomDie supports 3D polyhedral and non-standard side counts plus numeric totals", () => {
+    const sixSided = DiceRolls.rollCustomDie(
+      { name: "Combat", sides: ["⚔️", "🛡️", "💀", "✨", "🏹", "🔥"], source: "Game Die" },
+      { rng: () => 0.5 }
+    );
+    expect(sixSided.rollType).toBe("custom");
+    expect(sixSided.customDieName).toBe("Combat");
+    expect(sixSided.sides).toBe(6);
+    expect(sixSided.faces).toEqual(["⚔️", "🛡️", "💀", "✨", "🏹", "🔥"]);
+    expect(sixSided.landedFaceIndex).toBe(3);
+    expect(sixSided.results).toEqual(["✨"]);
+    expect(sixSided.result).toBe("✨");
+    expect(sixSided.total).toBeNull();
+
+    const threeSided = DiceRolls.rollCustomDie(
+      { name: "Fate", sides: ["+", "0", "-"], source: "Game Die" },
+      { rng: () => 0.1 }
+    );
+    expect(threeSided.sides).toBeNull();
+    expect(threeSided.faces).toBeUndefined();
+    expect(threeSided.results).toEqual(["+"]);
+    expect(threeSided.result).toBe("+");
+    expect(threeSided.total).toBeNull();
+
+    const numericDie = DiceRolls.rollCustomDie(
+      { name: "Doubles", sides: ["2", "4", "6"], source: "Server Die" },
+      { rng: () => 0.5 }
+    );
+    expect(numericDie.sides).toBeNull();
+    expect(numericDie.results).toEqual(["4"]);
+    expect(numericDie.result).toBe(4);
+    expect(numericDie.total).toBe(4);
+
+    const embed = DiceRolls.buildCustomRollEmbed({
+      dieName: numericDie.customDieName,
+      source: numericDie.source,
+      count: 1,
+      results: numericDie.results,
+      total: numericDie.total,
+      dieSides: numericDie.dieSides,
+      rollerName: "Alice",
+    });
+    expect(embed.title).toBe("1x Doubles (Server Die)");
+    expect(embed.description).toBe("Total rolled: **4**\n\n4");
+    expect(embed.footer).toEqual({ text: "Sides: [2, 4, 6]" });
+    expect(embed.author).toEqual({ name: "Alice" });
+  });
+
+  test("snapshotGameForUser and snapshotVersion include server and game custom dice", async () => {
+    const gameData = {
+      ...makeGameData("player-1"),
+      customDice: [{ name: "Combat", sides: ["⚔️", "🛡️"] }],
+    };
+    const guildData1 = {
+      customDice: [{ name: "Weather", sides: ["☀️", "🌧️"] }],
+    };
+    const guildData2 = {
+      customDice: [
+        { name: "Weather", sides: ["☀️", "🌧️"] },
+        { name: "Loot", sides: ["Gold", "Gem"] },
+      ],
+    };
+
+    const snap = await snapshotGameForUser({
+      guildId: "g1",
+      channelId: "c1",
+      userId: "player-1",
+      getGameData: async () => gameData,
+      getGuildData: async () => guildData1,
+    });
+    expect(snap.status).toBe(200);
+    expect(snap.body.customDice).toEqual([
+      { name: "Weather", sides: ["☀️", "🌧️"], source: "Server Die" },
+      { name: "Combat", sides: ["⚔️", "🛡️"], source: "Game Die" },
+    ]);
+
+    const v1 = snapshotVersion(gameData, {
+      channelId: "c1",
+      guildId: "g1",
+      userId: "player-1",
+      guildData: guildData1,
+    });
+    const v2 = snapshotVersion(gameData, {
+      channelId: "c1",
+      guildId: "g1",
+      userId: "player-1",
+      guildData: guildData2,
+    });
+    expect(v1).not.toBe(v2);
+  });
+
+  test("parseVisualActionBody and runVisualRollAction roll game and server custom dice", async () => {
+    expect(
+      parseVisualActionBody({
+        action: "roll",
+        customDie: "  Weather  ",
+        requestId: "req_custom_1",
+      })
+    ).toEqual({
+      action: "roll",
+      customDie: "Weather",
+      requestId: "req_custom_1",
+    });
+
+    const blank = parseVisualActionBody({ action: "roll", customDie: "   " });
+    expect(blank.error).toBe("invalid_custom_die");
+    expect(blank.status).toBe(400);
+
+    const sentMessages = [];
+    const savedCalls = [];
+    const discordClient = {
+      setGameDataV2: async (guildId, collection, channelId, data) => {
+        savedCalls.push({ guildId, collection, channelId, historyLen: data.history.length });
+      },
+      getGuildData: async () => ({
+        customDice: [{ name: "Weather", sides: ["☀️", "🌧️", "⛈️", "❄️", "💨", "🌫️"] }],
+      }),
+      channels: {
+        cache: new Map([
+          [
+            "chan-1",
+            {
+              send: async (payload) => {
+                sentMessages.push(payload);
+              },
+            },
+          ],
+        ]),
+      },
+    };
+    const gameData = {
+      ...makeGameData("player-1"),
+      customDice: [{ name: "Fate", sides: ["+", "0", "-"] }],
+    };
+    const idempotency = createActionIdempotencyCache();
+
+    const serverRes = await runVisualRollAction({
+      customDie: "weather",
+      user: { id: "player-1", username: "alice", global_name: "Alice" },
+      guildId: "guild-1",
+      channelId: "chan-1",
+      getGameData: async () => gameData,
+      discordClient,
+      requestId: "req_custom_weather",
+      idempotency,
+      rng: () => 0.0,
+    });
+    expect(serverRes.status).toBe(200);
+    expect(serverRes.body.roll.rollType).toBe("custom");
+    expect(serverRes.body.roll.customDieName).toBe("Weather");
+    expect(serverRes.body.roll.source).toBe("Server Die");
+    expect(serverRes.body.roll.sides).toBe(6);
+    expect(serverRes.body.roll.results).toEqual(["☀️"]);
+    expect(gameData.history).toHaveLength(1);
+    expect(gameData.history[0].summary).toBe("Alice rolled 1 Weather: ☀️");
+    expect(savedCalls).toHaveLength(1);
+
+    await drainLockedVisualActions();
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0].content).toBe("Alice rolled 1x Weather");
+    expect(sentMessages[0].embeds[0].title).toBe("1x Weather (Server Die)");
+    expect(sentMessages[0].embeds[0].description).toBe("☀️");
+    expect(sentMessages[0].embeds[0].footer).toEqual({
+      text: "Sides: [☀️, 🌧️, ⛈️, ❄️, 💨, 🌫️]",
+    });
+
+    const missingRes = await runVisualRollAction({
+      customDie: "DoesNotExist",
+      user: { id: "player-1", username: "alice", global_name: "Alice" },
+      guildId: "guild-1",
+      channelId: "chan-1",
+      getGameData: async () => gameData,
+      discordClient,
+    });
+    expect(missingRes.status).toBe(404);
+    expect(missingRes.body.error).toBe("unknown_custom_die");
+  });
+
+  test("mock HTTP endpoints expose customDice in snapshot and roll custom dice", async () => {
+    const app = createEmbeddedApp({ mock: true });
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      const { port } = server.address();
+      const snapRes = await fetch(
+        `http://127.0.0.1:${port}/api/game/snapshot?channelId=${DEFAULT_MOCK_CHANNEL_ID}&guildId=${DEFAULT_MOCK_GUILD_ID}`,
+        { headers: { Authorization: `Bearer ${MOCK_ACCESS_TOKEN}` } }
+      );
+      expect(snapRes.status).toBe(200);
+      const snapBody = await snapRes.json();
+      expect(snapBody.customDice.map((d) => d.name)).toEqual([
+        "Weather",
+        "Combat",
+        "Fate",
+      ]);
+
+      const rollRes = await fetch(`http://127.0.0.1:${port}/api/game/action`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${MOCK_ACCESS_TOKEN}`,
+        },
+        body: JSON.stringify({
+          action: "roll",
+          customDie: "Combat",
+          channelId: DEFAULT_MOCK_CHANNEL_ID,
+          guildId: DEFAULT_MOCK_GUILD_ID,
+          requestId: "req_mock_custom_1",
+        }),
+      });
+      expect(rollRes.status).toBe(200);
+      const rollBody = await rollRes.json();
+      expect(rollBody.ok).toBe(true);
+      expect(rollBody.roll.rollType).toBe("custom");
+      expect(rollBody.roll.customDieName).toBe("Combat");
+      expect(rollBody.roll.sides).toBe(6);
+      expect(rollBody.roll.faces).toHaveLength(6);
+
+      const unknownRes = await fetch(`http://127.0.0.1:${port}/api/game/action`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${MOCK_ACCESS_TOKEN}`,
+        },
+        body: JSON.stringify({
+          action: "roll",
+          customDie: "NoSuchDie",
+          channelId: DEFAULT_MOCK_CHANNEL_ID,
+          guildId: DEFAULT_MOCK_GUILD_ID,
+        }),
+      });
+      expect(unknownRes.status).toBe(404);
+      const unknownBody = await unknownRes.json();
+      expect(unknownBody.error).toBe("unknown_custom_die");
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+    }
+  });
+
+  test("client helpers parse customDice, build request body, format summary, and read roll response", async () => {
+    expect(
+      parseCustomDiceOptions([
+        { name: "Weather", sides: ["☀️", "🌧️"], source: "Server Die" },
+        { name: "", sides: ["x"] },
+        { name: "Empty", sides: [] },
+        null,
+      ])
+    ).toEqual([{ name: "Weather", sides: ["☀️", "🌧️"], source: "Server Die" }]);
+
+    expect(
+      visualRollActionBody({
+        customDie: " Weather ",
+        channelId: "c1",
+        guildId: "g1",
+        requestId: "req_cust_1",
+      })
+    ).toEqual({
+      action: "roll",
+      customDie: "Weather",
+      channelId: "c1",
+      guildId: "g1",
+      requestId: "req_cust_1",
+    });
+
+    expect(
+      formatVisualRollSummary({
+        rollType: "custom",
+        customDieName: "Combat",
+        expression: "Combat",
+        result: "⚔️",
+        rolled: ["⚔️"],
+        results: ["⚔️"],
+        sides: 6,
+      })
+    ).toBe("Combat → ⚔️");
+
+    const parsed = await readVisualRollResponse({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          channelPosted: true,
+          roll: {
+            rollType: "custom",
+            customDieName: "Combat",
+            source: "Game Die",
+            expression: "Combat",
+            result: "⚔️",
+            rolled: ["⚔️"],
+            results: ["⚔️"],
+            sides: 6,
+            faces: ["⚔️", "🛡️", "💀", "✨", "🏹", "🔥"],
+            landedFaceIndex: 0,
+          },
+        }),
+    });
+    expect(parsed.kind).toBe("roll");
+    if (parsed.kind === "roll") {
+      expect(parsed.roll.customDieName).toBe("Combat");
+      expect(parsed.roll.result).toBe("⚔️");
     }
   });
 });

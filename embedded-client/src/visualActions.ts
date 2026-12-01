@@ -234,10 +234,16 @@ export const STANDARD_DIE_SIDES: readonly StandardDieSides[] =
   shared.STANDARD_DIE_SIDES as StandardDieSides[];
 
 export type VisualRollPayload = {
+  rollType?: "standard" | "custom";
+  customDieName?: string;
+  source?: string;
   sides?: StandardDieSides | null;
   expression: string;
-  result: number;
-  rolled: number[];
+  result: number | string;
+  rolled: Array<number | string>;
+  results?: string[];
+  total?: number | null;
+  dieSides?: string[];
   faces?: string[];
   landedFaceIndex?: number;
   rollerName?: string;
@@ -256,6 +262,7 @@ export function dieSidesFromDataset(
 export function visualRollActionBody(opts: {
   sides?: StandardDieSides;
   expression?: string;
+  customDie?: string;
   channelId: string;
   guildId: string;
   requestId?: string | null;
@@ -266,9 +273,13 @@ export function visualRollActionBody(opts: {
     channelId: opts.channelId,
     guildId: opts.guildId,
   };
+  const customDie =
+    typeof opts.customDie === "string" ? opts.customDie.trim() : "";
   const expression =
     typeof opts.expression === "string" ? opts.expression.trim() : "";
-  if (expression) {
+  if (customDie) {
+    body.customDie = customDie;
+  } else if (expression) {
     body.expression = expression;
   } else if (opts.sides != null) {
     body.sides = opts.sides;
@@ -282,6 +293,22 @@ export function visualRollActionBody(opts: {
 
 export function formatVisualRollSummary(roll: VisualRollPayload): string {
   const rolled = Array.isArray(roll.rolled) ? roll.rolled : [];
+  if (roll.rollType === "custom") {
+    const label = (roll.customDieName || roll.expression).trim();
+    const values =
+      Array.isArray(roll.results) && roll.results.length > 0
+        ? roll.results.map((v) => String(v))
+        : rolled.map((v) => String(v));
+    if (values.length <= 1) {
+      return `${label} → ${values[0] ?? String(roll.result)}`;
+    }
+    const shown = values.slice(0, 8).join(", ");
+    const suffix = values.length > 8 ? ", …" : "";
+    if (typeof roll.total === "number" && Number.isFinite(roll.total)) {
+      return `${label} → ${roll.total} (${shown}${suffix})`;
+    }
+    return `${label} → ${shown}${suffix}`;
+  }
   if (
     roll.sides != null &&
     rolled.length === 1 &&
@@ -307,13 +334,35 @@ function isVisualRollPayload(value: unknown): value is VisualRollPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const obj = value as Record<string, unknown>;
   if (typeof obj.expression !== "string" || !obj.expression.trim()) return false;
-  if (typeof obj.result !== "number" || !Number.isFinite(obj.result)) return false;
-  if (
-    !Array.isArray(obj.rolled) ||
-    obj.rolled.length === 0 ||
-    !obj.rolled.every((n) => typeof n === "number" && Number.isFinite(n))
-  ) {
-    return false;
+  const isCustom = obj.rollType === "custom";
+  if (isCustom) {
+    if (typeof obj.customDieName !== "string" || !obj.customDieName.trim()) {
+      return false;
+    }
+    const validResult =
+      (typeof obj.result === "string" && obj.result.length > 0) ||
+      (typeof obj.result === "number" && Number.isFinite(obj.result));
+    if (!validResult) return false;
+    if (
+      !Array.isArray(obj.rolled) ||
+      obj.rolled.length === 0 ||
+      !obj.rolled.every(
+        (v) =>
+          (typeof v === "string" && v.length > 0) ||
+          (typeof v === "number" && Number.isFinite(v))
+      )
+    ) {
+      return false;
+    }
+  } else {
+    if (typeof obj.result !== "number" || !Number.isFinite(obj.result)) return false;
+    if (
+      !Array.isArray(obj.rolled) ||
+      obj.rolled.length === 0 ||
+      !obj.rolled.every((n) => typeof n === "number" && Number.isFinite(n))
+    ) {
+      return false;
+    }
   }
   if (obj.sides != null) {
     if (dieSidesFromDataset(String(obj.sides)) == null) return false;

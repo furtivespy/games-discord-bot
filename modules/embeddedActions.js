@@ -15,6 +15,7 @@ const {
 const {
   GAME_COLLECTION,
   isMissingGame,
+  loadGuildData,
   resolveGetGameData,
   resolveHostBoardImages,
   resolvePlayerDisplays,
@@ -123,6 +124,21 @@ function parseVisualActionBody(body = {}) {
     };
   }
   if (action === "roll") {
+    if (body.customDie !== undefined && body.customDie !== null) {
+      const customDie = DiceRolls.parseCustomDieName(body.customDie);
+      if (customDie == null) {
+        return {
+          error: "invalid_custom_die",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.invalid_custom_die,
+        };
+      }
+      return {
+        action,
+        customDie,
+        requestId,
+      };
+    }
     if (body.expression !== undefined && body.expression !== null) {
       const expression = DiceRolls.parseRollExpression(body.expression);
       if (expression == null) {
@@ -792,30 +808,43 @@ function createActionIdempotencyCache({
 
 async function snapshotFromCurrentGame({
   gameData,
+  getGuildData,
   discordClient,
+  gameStore,
   guildId,
   channelId,
   userId,
   fetchImpl,
   botToken,
   hostImageCache,
+  logger,
 }) {
   const userIds = Array.isArray(gameData?.players)
     ? gameData.players.map((player) => String(player?.userId || "")).filter(Boolean)
     : [];
-  const playerDisplays = await resolvePlayerDisplays({
-    discordClient,
-    guildId,
-    userIds,
-    fetchMissing: false,
-  });
-  const hostBoardImages = await resolveHostBoardImages(gameData, {
-    fetchImpl,
-    botToken,
-    discordClient,
-    channelId,
-    hostImageCache,
-  });
+  const [playerDisplays, hostBoardImages, guildData] = await Promise.all([
+    resolvePlayerDisplays({
+      discordClient,
+      guildId,
+      userIds,
+      fetchMissing: false,
+    }),
+    resolveHostBoardImages(gameData, {
+      fetchImpl,
+      botToken,
+      discordClient,
+      channelId,
+      hostImageCache,
+    }),
+    loadGuildData({
+      getGuildData,
+      discordClient,
+      gameStore,
+      guildId,
+      logger,
+    }),
+  ]);
+  const customDice = DiceRolls.collectCustomDiceOptions(gameData, guildData);
   return {
     body: snapshotFromGameData(gameData, {
       channelId,
@@ -823,8 +852,10 @@ async function snapshotFromCurrentGame({
       userId,
       playerDisplays,
       hostBoardImages,
+      customDice,
     }),
     hostBoardImages,
+    customDice,
   };
 }
 
@@ -840,6 +871,7 @@ async function runVisualCardAction({
   guildId,
   channelId,
   getGameData,
+  getGuildData,
   discordClient,
   gameStore,
   logger,
@@ -939,13 +971,16 @@ async function runVisualCardAction({
       try {
         const snapshot = await snapshotFromCurrentGame({
           gameData: pendingPost.gameData,
+          getGuildData,
           discordClient,
+          gameStore,
           guildId: gid,
           channelId: cid,
           userId: uid,
           fetchImpl,
           botToken,
           hostImageCache,
+          logger,
         });
         const snapshotBody = snapshot.body;
         const version = snapshotVersion(pendingPost.gameData, {
@@ -953,6 +988,7 @@ async function runVisualCardAction({
           guildId: gid,
           userId: uid,
           hostBoardImages: snapshot.hostBoardImages,
+          customDice: snapshot.customDice,
         });
         releaseHttp.resolve({
           status: 200,
@@ -1171,6 +1207,7 @@ async function runVisualScoreAction({
   guildId,
   channelId,
   getGameData,
+  getGuildData,
   discordClient,
   gameStore,
   logger,
@@ -1188,6 +1225,7 @@ async function runVisualScoreAction({
     guildId,
     channelId,
     getGameData,
+    getGuildData,
     discordClient,
     gameStore,
     logger,
@@ -1222,16 +1260,30 @@ async function postRollToGameChannel({
     );
     return false;
   }
-  const embed = DiceRolls.buildRollEmbed({
-    expression: roll.expression,
-    result: roll.result,
-    rolled: roll.rolled,
-    sides: roll.sides,
-    rollerName: actor.displayName,
-  });
+  const isCustomRoll = roll?.rollType === "custom";
+  const embed = isCustomRoll
+    ? DiceRolls.buildCustomRollEmbed({
+        dieName: roll.customDieName,
+        source: roll.source,
+        count: 1,
+        results: roll.results,
+        total: roll.total,
+        dieSides: roll.dieSides,
+        rollerName: actor.displayName,
+      })
+    : DiceRolls.buildRollEmbed({
+        expression: roll.expression,
+        result: roll.result,
+        rolled: roll.rolled,
+        sides: roll.sides,
+        rollerName: actor.displayName,
+      });
+  const content = isCustomRoll
+    ? `${actor.displayName} rolled 1x ${roll.customDieName}`
+    : `${actor.displayName} rolled ${roll.expression}`;
   try {
     await channel.send({
-      content: `${actor.displayName} rolled ${roll.expression}`,
+      content,
       embeds: [embed],
     });
     return true;
@@ -1247,11 +1299,13 @@ async function postRollToGameChannel({
 async function runVisualRollAction({
   sides,
   expression,
+  customDie,
   user,
   member,
   guildId,
   channelId,
   getGameData,
+  getGuildData,
   discordClient,
   gameStore,
   logger,
@@ -1261,17 +1315,24 @@ async function runVisualRollAction({
   channelPostQueue,
   rng,
 } = {}) {
-  const hasExpression = expression !== undefined && expression !== null;
+  const hasCustomDie = customDie !== undefined && customDie !== null;
+  const validCustomDie = hasCustomDie
+    ? DiceRolls.parseCustomDieName(customDie)
+    : null;
+  const hasExpression =
+    !hasCustomDie && expression !== undefined && expression !== null;
   const validExpression = hasExpression
     ? DiceRolls.parseRollExpression(expression)
     : null;
-  const validSides = hasExpression
-    ? null
-    : DiceRolls.parseStandardDieSides(sides);
+  const validSides =
+    hasCustomDie || hasExpression ? null : DiceRolls.parseStandardDieSides(sides);
+  if (hasCustomDie && validCustomDie == null) {
+    return errorBody("invalid_custom_die", 400);
+  }
   if (hasExpression && validExpression == null) {
     return errorBody("invalid_roll_expression", 400);
   }
-  if (!hasExpression && validSides == null) {
+  if (!hasCustomDie && !hasExpression && validSides == null) {
     return errorBody("invalid_die", 400);
   }
   const uid = String(user?.id || "").trim();
@@ -1313,22 +1374,47 @@ async function runVisualRollAction({
       if (!userIsPlayer(gameData, uid)) {
         return errorBody("not_a_player", 403);
       }
-      const rolled = DiceRolls.executeVisualRoll({
-        sides: hasExpression ? undefined : validSides,
-        expression: hasExpression ? validExpression : undefined,
-        rng,
-      });
-      if (!rolled.ok) {
-        return errorBody(rolled.error, 400);
+      let roll;
+      if (hasCustomDie) {
+        const guildData = await loadGuildData({
+          getGuildData,
+          discordClient,
+          gameStore,
+          guildId: gid,
+          logger,
+        });
+        const foundDie = DiceRolls.findCustomDie(validCustomDie, gameData, guildData);
+        if (!foundDie) {
+          return errorBody("unknown_custom_die", 404);
+        }
+        roll = DiceRolls.rollCustomDie(foundDie, { count: 1, rng });
+        DiceRolls.recordCustomRoll(gameData, {
+          actor,
+          displayName: actor.displayName,
+          count: 1,
+          dieName: foundDie.name,
+          source: foundDie.source,
+          results: roll.results,
+          total: roll.total,
+        });
+      } else {
+        const rolled = DiceRolls.executeVisualRoll({
+          sides: hasExpression ? undefined : validSides,
+          expression: hasExpression ? validExpression : undefined,
+          rng,
+        });
+        if (!rolled.ok) {
+          return errorBody(rolled.error, 400);
+        }
+        roll = rolled.roll;
+        DiceRolls.recordStandardRoll(gameData, {
+          actor,
+          displayName: actor.displayName,
+          expression: roll.expression,
+          rolled: roll.rolled,
+          result: roll.result,
+        });
       }
-      const { roll } = rolled;
-      DiceRolls.recordStandardRoll(gameData, {
-        actor,
-        displayName: actor.displayName,
-        expression: roll.expression,
-        rolled: roll.rolled,
-        result: roll.result,
-      });
       try {
         await persistGameData({
           discordClient,
@@ -1381,7 +1467,11 @@ async function runVisualRollAction({
   if (idempotency && typeof idempotency.run === "function") {
     return idempotency.run(requestId, uid, gid, cid, execute, {
       action: "roll",
-      detail: hasExpression ? `expr:${validExpression}` : `d${validSides}`,
+      detail: hasCustomDie
+        ? `custom:${validCustomDie.toLowerCase()}`
+        : hasExpression
+          ? `expr:${validExpression}`
+          : `d${validSides}`,
     });
   }
   return execute();

@@ -36,6 +36,30 @@ export type SnapshotDeck = {
   backImageUrl?: string;
 };
 
+export type CustomDieOption = {
+  name: string;
+  sides: string[];
+  source?: string;
+};
+
+export function parseCustomDiceOptions(value: unknown): CustomDieOption[] {
+  if (!Array.isArray(value)) return [];
+  const options: CustomDieOption[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!name) continue;
+    const sides = Array.isArray(raw.sides)
+      ? raw.sides.map((side) => String(side ?? "").trim()).filter(Boolean)
+      : [];
+    if (sides.length === 0) continue;
+    const source = typeof raw.source === "string" ? raw.source.trim() : "";
+    options.push(source ? { name, sides, source } : { name, sides });
+  }
+  return options;
+}
+
 export type DeckNavDirection = "prev" | "next";
 
 export type DeckAction = {

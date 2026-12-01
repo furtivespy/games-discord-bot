@@ -22,8 +22,172 @@ const D6_SIDE_EMOJIS = Object.freeze([
 
 const ROLL_EMBED_COLOR = 4130114;
 const MAX_ROLL_EXPRESSION_LENGTH = 64;
+const MAX_CUSTOM_DIE_NAME_LENGTH = 100;
 const MAX_ROLL_DICE_COUNT = 100;
 const MAX_ROLL_DIE_SIDES = 10000;
+
+function normalizeCustomDieEntry(die, source) {
+  if (!die || typeof die !== "object") return null;
+  const name = typeof die.name === "string" ? die.name.trim() : "";
+  if (!name) return null;
+  const sides = Array.isArray(die.sides)
+    ? die.sides.map((side) => String(side ?? "").trim()).filter(Boolean)
+    : [];
+  if (sides.length === 0) return null;
+  return {
+    name,
+    sides,
+    source: source || "Custom Die",
+  };
+}
+
+function collectCustomDiceOptions(gameData, guildData) {
+  const options = [];
+  const indexByKey = new Map();
+
+  // Match /rollcust autocomplete order: server dice first, then game dice.
+  // If a duplicate name exists case-insensitively, game die wins (matching /rollcust execution).
+  if (Array.isArray(guildData?.customDice)) {
+    for (const raw of guildData.customDice) {
+      const entry = normalizeCustomDieEntry(raw, "Server Die");
+      if (!entry) continue;
+      const key = entry.name.toLowerCase();
+      if (indexByKey.has(key)) continue;
+      indexByKey.set(key, options.length);
+      options.push(entry);
+    }
+  }
+
+  if (isActiveGame(gameData) && Array.isArray(gameData.customDice)) {
+    for (const raw of gameData.customDice) {
+      const entry = normalizeCustomDieEntry(raw, "Game Die");
+      if (!entry) continue;
+      const key = entry.name.toLowerCase();
+      if (indexByKey.has(key)) {
+        options[indexByKey.get(key)] = entry;
+      } else {
+        indexByKey.set(key, options.length);
+        options.push(entry);
+      }
+    }
+  }
+
+  return options;
+}
+
+function findCustomDie(name, gameData, guildData) {
+  const query = typeof name === "string" ? name.trim().toLowerCase() : "";
+  if (!query) return null;
+
+  if (isActiveGame(gameData) && Array.isArray(gameData.customDice)) {
+    for (const raw of gameData.customDice) {
+      const entry = normalizeCustomDieEntry(raw, "Game Die");
+      if (entry && entry.name.toLowerCase() === query) return entry;
+    }
+  }
+
+  if (Array.isArray(guildData?.customDice)) {
+    for (const raw of guildData.customDice) {
+      const entry = normalizeCustomDieEntry(raw, "Server Die");
+      if (entry && entry.name.toLowerCase() === query) return entry;
+    }
+  }
+
+  return null;
+}
+
+function parseCustomDieName(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_CUSTOM_DIE_NAME_LENGTH) return null;
+  return trimmed;
+}
+
+function isNumericRollFace(value) {
+  const str = String(value ?? "").trim();
+  if (!str) return false;
+  return !Number.isNaN(parseFloat(str)) && Number.isFinite(Number(str));
+}
+
+function rollCustomDie(die, { count = 1, rng } = {}) {
+  const entry = normalizeCustomDieEntry(die, die?.source);
+  if (!entry) {
+    throw new Error("Invalid custom die");
+  }
+  const qty = Number.isInteger(count) && count >= 1 && count <= MAX_ROLL_DICE_COUNT
+    ? count
+    : 1;
+  const random = typeof rng === "function" ? rng : Math.random;
+  const results = [];
+  let firstIndex = 0;
+  for (let i = 0; i < qty; i += 1) {
+    const raw = Number(random());
+    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1 - Number.EPSILON) : 0;
+    const idx = Math.floor(clamped * entry.sides.length);
+    if (i === 0) firstIndex = idx;
+    results.push(entry.sides[idx]);
+  }
+  const areAllNumeric = results.every(isNumericRollFace);
+  const total = areAllNumeric
+    ? results.reduce((sum, value) => sum + parseFloat(value), 0)
+    : null;
+  const standardSides =
+    qty === 1 && STANDARD_DIE_SIDES_SET.has(entry.sides.length)
+      ? entry.sides.length
+      : null;
+  return {
+    rollType: "custom",
+    customDieName: entry.name,
+    source: entry.source,
+    sides: standardSides,
+    expression: entry.name,
+    results,
+    rolled: [...results],
+    result: areAllNumeric ? total : results.join(", "),
+    total,
+    dieSides: [...entry.sides],
+    ...(standardSides != null
+      ? {
+          faces: [...entry.sides],
+          landedFaceIndex: firstIndex,
+        }
+      : {}),
+  };
+}
+
+function buildCustomRollEmbed({
+  dieName,
+  source,
+  count = 1,
+  results,
+  total = null,
+  dieSides,
+  rollerName,
+} = {}) {
+  const values = Array.isArray(results) ? results.map((v) => String(v)) : [];
+  const qty = Number.isInteger(count) && count > 0 ? count : values.length || 1;
+  const label = String(dieName || "").trim() || "Custom Die";
+  const dieSource = String(source || "").trim() || "Custom Die";
+  let description = "";
+  if (total != null && total !== "" && Number.isFinite(Number(total))) {
+    description = `Total rolled: **${Number(total)}**\n\n`;
+  }
+  description += values.join(", ");
+  const sidesList = Array.isArray(dieSides) ? dieSides : [];
+  const embed = {
+    title: `${qty}x ${label} (${dieSource})`,
+    description,
+    color: ROLL_EMBED_COLOR,
+    footer: {
+      text: `Sides: [${sidesList.join(", ")}]`,
+    },
+  };
+  const name = typeof rollerName === "string" ? rollerName.trim() : "";
+  if (name) {
+    embed.author = { name };
+  }
+  return embed;
+}
 
 function parseStandardDieSides(value) {
   const num =
@@ -428,6 +592,7 @@ async function persistRollToActiveGameHistory(client, interaction, recordFn) {
 
 module.exports = {
   D6_SIDE_EMOJIS,
+  MAX_CUSTOM_DIE_NAME_LENGTH,
   MAX_ROLL_DICE_COUNT,
   MAX_ROLL_DIE_SIDES,
   MAX_ROLL_EXPRESSION_LENGTH,
@@ -435,16 +600,22 @@ module.exports = {
   ROLL_ACTION_TYPE,
   ROLL_EMBED_COLOR,
   STANDARD_DIE_SIDES,
+  buildCustomRollEmbed,
   buildRollEmbed,
+  collectCustomDiceOptions,
   executeVisualRoll,
+  findCustomDie,
   formatCustomRollSummary,
   formatStandardRollSummary,
   isActiveGame,
+  normalizeCustomDieEntry,
+  parseCustomDieName,
   parseRollExpression,
   parseStandardDieSides,
   persistRollToActiveGameHistory,
   recordCustomRoll,
   recordStandardRoll,
+  rollCustomDie,
   rollExpression,
   rollStandardDie,
 };
