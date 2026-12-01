@@ -36,6 +36,7 @@ export type DieRollVisualRequest = {
 const HOLD_AFTER_LAND_MS = 2200;
 const FADE_OUT_MS = 450;
 const TEXTURE_SIZE = 256;
+const MAX_TEXTURE_CACHE_ENTRIES = 256;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -223,19 +224,21 @@ function shadeHex(hex: string, delta: number): string {
 function buildDieMesh(
   spec: PolyhedronSpec,
   mappedLabels: readonly string[],
-  theme: DieStyleTheme
+  theme: DieStyleTheme,
+  textureCache: Map<string, THREE.CanvasTexture>
 ): {
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   materials: THREE.MeshStandardMaterial[];
-  textures: THREE.CanvasTexture[];
+  ownedTextures: THREE.CanvasTexture[];
 } {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const materials: THREE.MeshStandardMaterial[] = [];
-  const textures: THREE.CanvasTexture[] = [];
+  const ownedTextures: THREE.CanvasTexture[] = [];
   const geometry = new THREE.BufferGeometry();
+  const themeKey = `${theme.bodyColor}|${theme.edgeColor}|${theme.textColor}`;
 
   let vertexOffset = 0;
 
@@ -260,24 +263,33 @@ function buildDieMesh(
     vertexOffset += vertCount;
 
     const faceLabel = mappedLabels[fIdx] ?? "";
-    const texture = spec.readsTopVertex
-      ? createD4FaceTexture(
-          [
-            mappedLabels[face[0]] ?? "",
-            mappedLabels[face[1]] ?? "",
-            mappedLabels[face[2]] ?? "",
-          ],
-          uvPolygon,
-          theme
-        )
-      : createPolygonFaceTexture(
-          faceLabel,
-          uvPolygon,
-          theme,
-          shouldUnderlineFaceLabel(spec.sides, faceLabel)
-        );
+    let cacheKey: string;
+    let createTexture: () => THREE.CanvasTexture;
+    if (spec.readsTopVertex) {
+      const corners: [string, string, string] = [
+        mappedLabels[face[0]] ?? "",
+        mappedLabels[face[1]] ?? "",
+        mappedLabels[face[2]] ?? "",
+      ];
+      cacheKey = `d4:${corners[0]}|${corners[1]}|${corners[2]}:${themeKey}`;
+      createTexture = () => createD4FaceTexture(corners, uvPolygon, theme);
+    } else {
+      const underline = shouldUnderlineFaceLabel(spec.sides, faceLabel);
+      cacheKey = `poly:${spec.sides}:${faceLabel}:${underline ? 1 : 0}:${themeKey}`;
+      createTexture = () =>
+        createPolygonFaceTexture(faceLabel, uvPolygon, theme, underline);
+    }
 
-    textures.push(texture);
+    let texture = textureCache.get(cacheKey);
+    if (!texture) {
+      texture = createTexture();
+      if (textureCache.size < MAX_TEXTURE_CACHE_ENTRIES) {
+        textureCache.set(cacheKey, texture);
+      } else {
+        ownedTextures.push(texture);
+      }
+    }
+
     materials.push(
       new THREE.MeshStandardMaterial({
         map: texture,
@@ -296,14 +308,14 @@ function buildDieMesh(
   const mesh = new THREE.Mesh(geometry, materials);
   mesh.castShadow = true;
   mesh.receiveShadow = false;
-  return { mesh, geometry, materials, textures };
+  return { mesh, geometry, materials, ownedTextures };
 }
 
 type ActiveDieEntry = {
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   materials: THREE.MeshStandardMaterial[];
-  textures: THREE.CanvasTexture[];
+  ownedTextures: THREE.CanvasTexture[];
   simulation: DieRollSimulation;
 };
 
@@ -325,6 +337,7 @@ export class DiceSceneController {
   private activeRoll: ActiveRollPlayback | null = null;
   private rafId: number | null = null;
   private webglFailed = false;
+  private readonly textureCache = new Map<string, THREE.CanvasTexture>();
   private readonly scratchQ0 = new THREE.Quaternion();
   private readonly scratchQ1 = new THREE.Quaternion();
 
@@ -463,7 +476,8 @@ export class DiceSceneController {
         textColor: request.theme?.textColor || baseTheme.textColor,
       };
 
-      const built = buildDieMesh(spec, mappedLabels, theme);
+      const built = buildDieMesh(spec, mappedLabels, theme, this.textureCache);
+      built.mesh.scale.setScalar(multiSim.scale);
       const first = simulation.frames[0];
       built.mesh.position.set(first.position[0], first.position[1], first.position[2]);
       built.mesh.quaternion.set(
@@ -499,7 +513,7 @@ export class DiceSceneController {
       this.scene?.remove(die.mesh);
       die.geometry.dispose();
       for (const mat of die.materials) mat.dispose();
-      for (const tex of die.textures) tex.dispose();
+      for (const tex of die.ownedTextures) tex.dispose();
     }
     this.activeRoll = null;
     if (this.shadowPlane) {
@@ -613,6 +627,10 @@ export class DiceSceneController {
       this.rafId = null;
     }
     this.clearActiveRoll();
+    for (const tex of this.textureCache.values()) {
+      tex.dispose();
+    }
+    this.textureCache.clear();
     if (this.renderer) {
       this.renderer.domElement.remove();
       this.renderer.dispose();

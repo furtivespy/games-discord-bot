@@ -643,36 +643,56 @@ describe("3D dice physics & face mapping", () => {
     expect(shouldUnderlineFaceLabel(4, "4")).toBe(false);
   });
 
-  test("preSimulateDiceRoll simulates multi-die rolls (5d6, mixed, max cap) inside tray bounds", () => {
+  test("preSimulateDiceRoll settles multi-die rolls (5d6, 8d6, mixed, max cap) on desktop and narrow trays", () => {
     const empty = preSimulateDiceRoll([]);
     expect(empty.dice).toEqual([]);
+    expect(empty.scale).toBe(1);
     expect(empty.settled).toBe(true);
     expect(empty.durationSeconds).toBe(0);
 
+    const trays = [
+      { trayHalfWidth: 5.4, trayHalfDepth: 3.0 },
+      { trayHalfWidth: 3.2, trayHalfDepth: 3.0 },
+    ];
     const cases = [
       [6, 6, 6, 6, 6],
+      Array.from({ length: 8 }, () => 6),
       [6, 6, 4, 20],
       Array.from({ length: MAX_ANIMATED_DICE }, () => 6),
+      Array.from({ length: MAX_ANIMATED_DICE }, () => 20),
     ];
-    for (let c = 0; c < cases.length; c += 1) {
-      const sidesList = cases[c];
-      const sim = preSimulateDiceRoll(sidesList, {
-        rng: makeSeededRng(5000 + c * 97),
-        trayHalfWidth: 5.4,
-        trayHalfDepth: 3.1,
-      });
-      expect(sim.dice).toHaveLength(sidesList.length);
-      expect(sim.durationSeconds).toBeGreaterThan(0);
-      for (let i = 0; i < sidesList.length; i += 1) {
-        const dieSim = sim.dice[i];
-        expect(dieSim.sides).toBe(sidesList[i]);
-        expect(dieSim.frames.length).toBeGreaterThan(20);
-        expect(dieSim.landedFaceIndex).toBeGreaterThanOrEqual(0);
-        expect(dieSim.landedFaceIndex).toBeLessThan(sidesList[i]);
-        const last = dieSim.frames[dieSim.frames.length - 1];
-        expect(Math.abs(last.position[0])).toBeLessThanOrEqual(5.7);
-        expect(Math.abs(last.position[2])).toBeLessThanOrEqual(3.4);
-        expect(last.position[1]).toBeGreaterThanOrEqual(-0.2);
+    for (const tray of trays) {
+      for (let c = 0; c < cases.length; c += 1) {
+        const sidesList = cases[c];
+        for (const seedOffset of [0, 31, 79]) {
+          const sim = preSimulateDiceRoll(sidesList, {
+            rng: makeSeededRng(5000 + c * 97 + seedOffset),
+            trayHalfWidth: tray.trayHalfWidth,
+            trayHalfDepth: tray.trayHalfDepth,
+          });
+          expect(sim.settled).toBe(true);
+          expect(sim.scale).toBeGreaterThan(0);
+          expect(sim.scale).toBeLessThanOrEqual(1);
+          expect(sim.dice).toHaveLength(sidesList.length);
+          expect(sim.durationSeconds).toBeGreaterThan(0);
+          expect(sim.durationSeconds).toBeLessThan(5);
+          for (let i = 0; i < sidesList.length; i += 1) {
+            const dieSim = sim.dice[i];
+            expect(dieSim.sides).toBe(sidesList[i]);
+            expect(dieSim.settled).toBe(true);
+            expect(dieSim.frames.length).toBeGreaterThan(20);
+            expect(dieSim.landedFaceIndex).toBeGreaterThanOrEqual(0);
+            expect(dieSim.landedFaceIndex).toBeLessThan(sidesList[i]);
+            const last = dieSim.frames[dieSim.frames.length - 1];
+            expect(Math.abs(last.position[0])).toBeLessThanOrEqual(
+              tray.trayHalfWidth + 0.3
+            );
+            expect(Math.abs(last.position[2])).toBeLessThanOrEqual(
+              tray.trayHalfDepth + 0.3
+            );
+            expect(last.position[1]).toBeGreaterThanOrEqual(-0.2);
+          }
+        }
       }
     }
   });
