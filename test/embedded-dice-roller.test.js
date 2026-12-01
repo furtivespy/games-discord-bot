@@ -27,9 +27,15 @@ const {
   shouldUnderlineFaceLabel,
 } = require("../embedded-client/src/dicePhysics.ts");
 const {
+  DEFAULT_DICE_MULTIPLIER,
+  DICE_MULTIPLIER_MAX,
+  DICE_MULTIPLIER_MIN,
+  dieButtonRollRequest,
   dieSidesFromDataset,
   formatVisualRollSummary,
+  parseDiceMultiplier,
   readVisualRollResponse,
+  sanitizeDiceMultiplierInput,
   visualRollActionBody,
   visualRollDiceRequests,
 } = require("../embedded-client/src/visualActions.ts");
@@ -749,6 +755,64 @@ describe("embedded-client visual roll helpers", () => {
       guildId: "g1",
       requestId: "req_expr_1234",
     });
+  });
+
+  test("parseDiceMultiplier, sanitizeDiceMultiplierInput, and dieButtonRollRequest enforce 1..20 whole numbers", () => {
+    expect(DICE_MULTIPLIER_MIN).toBe(1);
+    expect(DICE_MULTIPLIER_MAX).toBe(20);
+    expect(DEFAULT_DICE_MULTIPLIER).toBe(1);
+
+    for (let n = 1; n <= 20; n += 1) {
+      expect(parseDiceMultiplier(n)).toBe(n);
+      expect(parseDiceMultiplier(String(n))).toBe(n);
+      expect(parseDiceMultiplier(` ${n} `)).toBe(n);
+    }
+    expect(parseDiceMultiplier("05")).toBe(5);
+
+    for (const bad of [
+      0,
+      -1,
+      21,
+      100,
+      1.5,
+      "0",
+      "-1",
+      "21",
+      "1.5",
+      "1.0",
+      "1e1",
+      "+2",
+      "2a",
+      "",
+      "   ",
+      null,
+      undefined,
+      NaN,
+      Infinity,
+    ]) {
+      expect(parseDiceMultiplier(bad)).toBeNull();
+    }
+
+    expect(sanitizeDiceMultiplierInput("")).toBe("");
+    expect(sanitizeDiceMultiplierInput("0")).toBe("");
+    expect(sanitizeDiceMultiplierInput("00")).toBe("");
+    expect(sanitizeDiceMultiplierInput("1")).toBe("1");
+    expect(sanitizeDiceMultiplierInput("05")).toBe("5");
+    expect(sanitizeDiceMultiplierInput("20")).toBe("20");
+    expect(sanitizeDiceMultiplierInput("21")).toBe("20");
+    expect(sanitizeDiceMultiplierInput("99")).toBe("20");
+    expect(sanitizeDiceMultiplierInput("100")).toBe("20");
+    expect(sanitizeDiceMultiplierInput("9".repeat(400))).toBe("20");
+    expect(sanitizeDiceMultiplierInput("3a")).toBe("3");
+    expect(sanitizeDiceMultiplierInput("-4")).toBe("4");
+    expect(sanitizeDiceMultiplierInput("abc")).toBe("");
+
+    expect(dieButtonRollRequest(6, 1)).toEqual({ sides: 6 });
+    expect(dieButtonRollRequest(20, 1)).toEqual({ sides: 20 });
+    expect(dieButtonRollRequest(6, 4)).toEqual({ expression: "4d6" });
+    expect(dieButtonRollRequest(20, 20)).toEqual({ expression: "20d20" });
+    expect(dieButtonRollRequest(8, 0)).toEqual({ sides: 8 });
+    expect(dieButtonRollRequest(8, 25)).toEqual({ sides: 8 });
   });
 
   test("formatVisualRollSummary formats single, multi-die, modified, and long rolls", () => {
