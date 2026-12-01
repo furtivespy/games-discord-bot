@@ -13,9 +13,11 @@ const {
   MOCK_ACCESS_TOKEN,
 } = require("../modules/embeddedAppMock");
 const {
+  MAX_ANIMATED_DICE,
   STANDARD_DIE_SIDES,
   buildMappedFaceLabels,
   getPolyhedronSpec,
+  preSimulateDiceRoll,
   preSimulateDieRoll,
   shouldUnderlineFaceLabel,
 } = require("../embedded-client/src/dicePhysics.ts");
@@ -24,6 +26,7 @@ const {
   formatVisualRollSummary,
   readVisualRollResponse,
   visualRollActionBody,
+  visualRollDiceRequests,
 } = require("../embedded-client/src/visualActions.ts");
 
 function makeSeededRng(seed = 123456) {
@@ -172,6 +175,43 @@ describe("modules/gameLogic/diceRolls", () => {
     expect(singleStd.result).toBe(11);
     expect(singleStd.faces).toHaveLength(20);
     expect(singleStd.landedFaceIndex).toBe(10);
+    expect(singleStd.dice).toEqual([{ sides: 20, landedFaceIndex: 10 }]);
+  });
+
+  test("rollExpression populates animatable standard dice metadata for custom rolls", () => {
+    const fiveD6 = DiceRolls.rollExpression("5d6", makeSeededRng(7));
+    expect(fiveD6.dice).toHaveLength(5);
+    expect(fiveD6.dice.map((d) => d.sides)).toEqual([6, 6, 6, 6, 6]);
+    expect(fiveD6.dice.map((d) => d.landedFaceIndex + 1)).toEqual(fiveD6.rolled);
+
+    const mod = DiceRolls.rollExpression("d20+5", () => 0.5);
+    expect(mod.dice).toEqual([{ sides: 20, landedFaceIndex: 10 }]);
+
+    const compound = DiceRolls.rollExpression("2d6+1d4", () => 0.5);
+    expect(compound.dice).toEqual([
+      { sides: 6, landedFaceIndex: 3 },
+      { sides: 6, landedFaceIndex: 3 },
+      { sides: 4, landedFaceIndex: 2 },
+    ]);
+
+    const keepBest = DiceRolls.rollExpression("4d6b3", makeSeededRng(11));
+    expect(keepBest.dice).toHaveLength(4);
+    expect(keepBest.dice.map((d) => d.landedFaceIndex + 1)).toEqual(
+      keepBest.rolled
+    );
+
+    const mixedStdAndNonStd = DiceRolls.rollExpression("1d20+1d3", () => 0.5);
+    expect(mixedStdAndNonStd.dice).toEqual([{ sides: 20, landedFaceIndex: 10 }]);
+
+    const mulEdge = DiceRolls.rollExpression("1d6+2d4*1d8", () => 0.5);
+    expect(mulEdge.dice).toEqual([
+      { sides: 6, landedFaceIndex: 3 },
+      { sides: 4, landedFaceIndex: 2 },
+      { sides: 4, landedFaceIndex: 2 },
+    ]);
+
+    expect(DiceRolls.rollExpression("d%", () => 0.5).dice).toEqual([]);
+    expect(DiceRolls.rollExpression("2d7", () => 0.5).dice).toEqual([]);
   });
 });
 
@@ -258,6 +298,12 @@ describe("visual roll action", () => {
     expect(res.body.roll.sides).toBeNull();
     expect(res.body.roll.rolled).toEqual([4, 4, 4, 4]);
     expect(res.body.roll.result).toBe(16);
+    expect(res.body.roll.dice).toEqual([
+      { sides: 6, landedFaceIndex: 3 },
+      { sides: 6, landedFaceIndex: 3 },
+      { sides: 6, landedFaceIndex: 3 },
+      { sides: 6, landedFaceIndex: 3 },
+    ]);
     expect(gameData.history).toHaveLength(1);
     expect(gameData.history[0].summary).toBe("Alice rolled 4d6: 4, 4, 4, 4 (16)");
     expect(gameData.history[0].action).toEqual({
@@ -512,6 +558,11 @@ describe("visual roll action", () => {
       expect(exprBody.roll.expression).toBe("4d6");
       expect(exprBody.roll.sides).toBeNull();
       expect(exprBody.roll.rolled).toHaveLength(4);
+      expect(exprBody.roll.dice).toHaveLength(4);
+      expect(exprBody.roll.dice.every((d) => d.sides === 6)).toBe(true);
+      expect(exprBody.roll.dice.map((d) => d.landedFaceIndex + 1)).toEqual(
+        exprBody.roll.rolled
+      );
       expect(exprBody.roll.result).toBe(
         exprBody.roll.rolled.reduce((a, b) => a + b, 0)
       );
@@ -590,6 +641,60 @@ describe("3D dice physics & face mapping", () => {
     }
     expect(shouldUnderlineFaceLabel(4, "6")).toBe(false);
     expect(shouldUnderlineFaceLabel(4, "4")).toBe(false);
+  });
+
+  test("preSimulateDiceRoll settles multi-die rolls (5d6, 8d6, mixed, max cap) on desktop and narrow trays", () => {
+    const empty = preSimulateDiceRoll([]);
+    expect(empty.dice).toEqual([]);
+    expect(empty.scale).toBe(1);
+    expect(empty.settled).toBe(true);
+    expect(empty.durationSeconds).toBe(0);
+
+    const trays = [
+      { trayHalfWidth: 5.4, trayHalfDepth: 3.0 },
+      { trayHalfWidth: 3.2, trayHalfDepth: 3.0 },
+    ];
+    const cases = [
+      [6, 6, 6, 6, 6],
+      Array.from({ length: 8 }, () => 6),
+      [6, 6, 4, 20],
+      Array.from({ length: MAX_ANIMATED_DICE }, () => 6),
+      Array.from({ length: MAX_ANIMATED_DICE }, () => 20),
+    ];
+    for (const tray of trays) {
+      for (let c = 0; c < cases.length; c += 1) {
+        const sidesList = cases[c];
+        for (const seedOffset of [0, 31, 79]) {
+          const sim = preSimulateDiceRoll(sidesList, {
+            rng: makeSeededRng(5000 + c * 97 + seedOffset),
+            trayHalfWidth: tray.trayHalfWidth,
+            trayHalfDepth: tray.trayHalfDepth,
+          });
+          expect(sim.settled).toBe(true);
+          expect(sim.scale).toBeGreaterThan(0);
+          expect(sim.scale).toBeLessThanOrEqual(1);
+          expect(sim.dice).toHaveLength(sidesList.length);
+          expect(sim.durationSeconds).toBeGreaterThan(0);
+          expect(sim.durationSeconds).toBeLessThan(5);
+          for (let i = 0; i < sidesList.length; i += 1) {
+            const dieSim = sim.dice[i];
+            expect(dieSim.sides).toBe(sidesList[i]);
+            expect(dieSim.settled).toBe(true);
+            expect(dieSim.frames.length).toBeGreaterThan(20);
+            expect(dieSim.landedFaceIndex).toBeGreaterThanOrEqual(0);
+            expect(dieSim.landedFaceIndex).toBeLessThan(sidesList[i]);
+            const last = dieSim.frames[dieSim.frames.length - 1];
+            expect(Math.abs(last.position[0])).toBeLessThanOrEqual(
+              tray.trayHalfWidth + 0.3
+            );
+            expect(Math.abs(last.position[2])).toBeLessThanOrEqual(
+              tray.trayHalfDepth + 0.3
+            );
+            expect(last.position[1]).toBeGreaterThanOrEqual(-0.2);
+          }
+        }
+      }
+    }
   });
 });
 
@@ -726,6 +831,12 @@ describe("embedded-client visual roll helpers", () => {
             expression: "4d6",
             result: 16,
             rolled: [5, 4, 5, 2],
+            dice: [
+              { sides: 6, landedFaceIndex: 4 },
+              { sides: 6, landedFaceIndex: 3 },
+              { sides: 6, landedFaceIndex: 4 },
+              { sides: 6, landedFaceIndex: 1 },
+            ],
           },
         }),
     });
@@ -734,6 +845,57 @@ describe("embedded-client visual roll helpers", () => {
       expect(customOk.roll.expression).toBe("4d6");
       expect(customOk.roll.result).toBe(16);
       expect(customOk.roll.rolled).toEqual([5, 4, 5, 2]);
+      expect(visualRollDiceRequests(customOk.roll)).toEqual([
+        { sides: 6, faces: ["1", "2", "3", "4", "5", "6"], targetFaceIndex: 4 },
+        { sides: 6, faces: ["1", "2", "3", "4", "5", "6"], targetFaceIndex: 3 },
+        { sides: 6, faces: ["1", "2", "3", "4", "5", "6"], targetFaceIndex: 4 },
+        { sides: 6, faces: ["1", "2", "3", "4", "5", "6"], targetFaceIndex: 1 },
+      ]);
     }
+
+    const badDice = await readVisualRollResponse({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          roll: {
+            sides: null,
+            expression: "2d6",
+            result: 7,
+            rolled: [3, 4],
+            dice: [{ sides: 6, landedFaceIndex: 99 }],
+          },
+        }),
+    });
+    expect(badDice.kind).toBe("invalid_body");
+  });
+
+  test("visualRollDiceRequests falls back to legacy single-die fields and handles non-standard rolls", () => {
+    expect(
+      visualRollDiceRequests({
+        sides: 8,
+        expression: "1d8",
+        result: 5,
+        rolled: [5],
+        faces: ["1", "2", "3", "4", "5", "6", "7", "8"],
+        landedFaceIndex: 4,
+      })
+    ).toEqual([
+      {
+        sides: 8,
+        faces: ["1", "2", "3", "4", "5", "6", "7", "8"],
+        targetFaceIndex: 4,
+      },
+    ]);
+
+    expect(
+      visualRollDiceRequests({
+        sides: null,
+        expression: "d%",
+        result: 51,
+        rolled: [51],
+        dice: [],
+      })
+    ).toEqual([]);
   });
 });

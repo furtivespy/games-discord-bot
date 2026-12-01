@@ -233,6 +233,12 @@ export type StandardDieSides = 4 | 6 | 8 | 10 | 12 | 20;
 export const STANDARD_DIE_SIDES: readonly StandardDieSides[] =
   shared.STANDARD_DIE_SIDES as StandardDieSides[];
 
+export type VisualRollDie = {
+  sides: StandardDieSides;
+  landedFaceIndex: number;
+  faces?: string[];
+};
+
 export type VisualRollPayload = {
   sides?: StandardDieSides | null;
   expression: string;
@@ -240,8 +246,48 @@ export type VisualRollPayload = {
   rolled: number[];
   faces?: string[];
   landedFaceIndex?: number;
+  dice?: VisualRollDie[];
   rollerName?: string;
 };
+
+export type VisualDieAnimationRequest = {
+  sides: StandardDieSides;
+  faces: string[];
+  targetFaceIndex: number;
+};
+
+function defaultDieFaces(sides: StandardDieSides): string[] {
+  return Array.from({ length: sides }, (_, i) => String(i + 1));
+}
+
+export function visualRollDiceRequests(
+  roll: VisualRollPayload
+): VisualDieAnimationRequest[] {
+  if (Array.isArray(roll.dice) && roll.dice.length > 0) {
+    return roll.dice.map((die) => ({
+      sides: die.sides,
+      faces:
+        Array.isArray(die.faces) && die.faces.length === die.sides
+          ? die.faces
+          : defaultDieFaces(die.sides),
+      targetFaceIndex: die.landedFaceIndex,
+    }));
+  }
+  if (
+    roll.sides != null &&
+    Array.isArray(roll.faces) &&
+    typeof roll.landedFaceIndex === "number"
+  ) {
+    return [
+      {
+        sides: roll.sides,
+        faces: roll.faces,
+        targetFaceIndex: roll.landedFaceIndex,
+      },
+    ];
+  }
+  return [];
+}
 
 export function dieSidesFromDataset(
   value: string | null | undefined
@@ -325,6 +371,32 @@ function isVisualRollPayload(value: unknown): value is VisualRollPayload {
       obj.landedFaceIndex >= obj.faces.length
     ) {
       return false;
+    }
+  }
+  if (obj.dice !== undefined) {
+    if (!Array.isArray(obj.dice)) return false;
+    for (const item of obj.dice) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const die = item as Record<string, unknown>;
+      const validSides =
+        typeof die.sides === "number" ? dieSidesFromDataset(String(die.sides)) : null;
+      if (validSides == null) return false;
+      if (
+        typeof die.landedFaceIndex !== "number" ||
+        !Number.isInteger(die.landedFaceIndex) ||
+        die.landedFaceIndex < 0 ||
+        die.landedFaceIndex >= validSides
+      ) {
+        return false;
+      }
+      if (
+        die.faces !== undefined &&
+        (!Array.isArray(die.faces) ||
+          die.faces.length !== validSides ||
+          !die.faces.every((label) => typeof label === "string"))
+      ) {
+        return false;
+      }
     }
   }
   return true;
