@@ -1487,6 +1487,37 @@ body {
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
 }
 
+.dice-multiplier-input {
+  width: 2.35rem;
+  min-width: 0;
+  height: 2.15rem;
+  padding: 0 0.25rem;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 195, 92, 0.32);
+  background: rgba(20, 14, 9, 0.92);
+  color: #fff6d2;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.dice-multiplier-input:focus-visible {
+  border-color: #f3d98c;
+  box-shadow: 0 0 0 2px rgba(243, 217, 140, 0.22);
+  outline: none;
+}
+
+.dice-multiplier-sep {
+  color: rgba(244, 226, 166, 0.78);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+  padding: 0 0.04rem;
+}
+
 .dice-expression-input {
   width: 7.5rem;
   min-width: 0;

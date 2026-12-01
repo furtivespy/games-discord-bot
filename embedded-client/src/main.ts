@@ -43,15 +43,19 @@ import {
   ACTION_IN_FLIGHT_NOTICE,
   CHANNEL_POST_FAILED_NOTICE,
   DEFAULT_ACTION_COUNT,
+  DEFAULT_DICE_MULTIPLIER,
   GAME_CHANNEL_LINK_LABEL,
   actionDialogCopy,
   deckActionFromDataset,
+  dieButtonRollRequest,
   dieSidesFromDataset,
   formatVisualRollSummary,
   gameChannelUrl,
   newActionRequestId,
   parseActionCount,
+  parseDiceMultiplier,
   readVisualRollResponse,
+  sanitizeDiceMultiplierInput,
   shouldUseOpenExternalLink,
   tryOpenExternalLink,
   visualActionBody,
@@ -1739,13 +1743,44 @@ function bindDiceToolbar() {
   const root = document.getElementById("dice-buttons");
   if (!root) return;
   diceToolbarBound = true;
+
+  const multiplierInput = document.getElementById(
+    "dice-multiplier-input"
+  ) as HTMLInputElement | null;
+  multiplierInput?.addEventListener("input", () => {
+    const sanitized = sanitizeDiceMultiplierInput(multiplierInput.value);
+    if (multiplierInput.value !== sanitized) {
+      multiplierInput.value = sanitized;
+    }
+  });
+  multiplierInput?.addEventListener("blur", () => {
+    const parsed = parseDiceMultiplier(multiplierInput.value);
+    multiplierInput.value = String(parsed ?? DEFAULT_DICE_MULTIPLIER);
+  });
+
   root.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     const btn = target?.closest<HTMLButtonElement>("button.die-btn");
     if (!btn) return;
     const sides = dieSidesFromDataset(btn.dataset.dieSides);
     if (sides == null) return;
-    void submitDiceRoll({ sides });
+    let multiplier = DEFAULT_DICE_MULTIPLIER;
+    if (multiplierInput) {
+      const raw = multiplierInput.value.trim();
+      if (!raw) {
+        multiplierInput.value = String(DEFAULT_DICE_MULTIPLIER);
+      } else {
+        const parsed = parseDiceMultiplier(raw);
+        if (parsed == null) {
+          setActionNotice(ACTION_ERROR_MESSAGES.invalid_dice_multiplier);
+          multiplierInput.focus();
+          return;
+        }
+        multiplier = parsed;
+        multiplierInput.value = String(parsed);
+      }
+    }
+    void submitDiceRoll(dieButtonRollRequest(sides, multiplier));
   });
 
   const form = document.getElementById("dice-custom-form");

@@ -233,6 +233,53 @@ export type StandardDieSides = 4 | 6 | 8 | 10 | 12 | 20;
 export const STANDARD_DIE_SIDES: readonly StandardDieSides[] =
   shared.STANDARD_DIE_SIDES as StandardDieSides[];
 
+export const DICE_MULTIPLIER_MIN = 1;
+export const DICE_MULTIPLIER_MAX = 20;
+export const DEFAULT_DICE_MULTIPLIER = 1;
+
+export function parseDiceMultiplier(value: unknown): number | null {
+  if (typeof value === "number") {
+    if (
+      !Number.isInteger(value) ||
+      value < DICE_MULTIPLIER_MIN ||
+      value > DICE_MULTIPLIER_MAX
+    ) {
+      return null;
+    }
+    return value;
+  }
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const num = Number.parseInt(trimmed, 10);
+  if (
+    !Number.isInteger(num) ||
+    num < DICE_MULTIPLIER_MIN ||
+    num > DICE_MULTIPLIER_MAX
+  ) {
+    return null;
+  }
+  return num;
+}
+
+export function sanitizeDiceMultiplierInput(raw: string): string {
+  const digits = String(raw ?? "").replace(/\D+/g, "");
+  if (!digits) return "";
+  const num = Number.parseInt(digits, 10);
+  if (!Number.isFinite(num) || num < DICE_MULTIPLIER_MIN) return "";
+  if (num > DICE_MULTIPLIER_MAX) return String(DICE_MULTIPLIER_MAX);
+  return String(num);
+}
+
+export function dieButtonRollRequest(
+  sides: StandardDieSides,
+  multiplier: number
+): { sides: StandardDieSides } | { expression: string } {
+  const safeMultiplier = parseDiceMultiplier(multiplier) ?? DEFAULT_DICE_MULTIPLIER;
+  if (safeMultiplier <= 1) return { sides };
+  return { expression: `${safeMultiplier}d${sides}` };
+}
+
 export type VisualRollPayload = {
   sides?: StandardDieSides | null;
   expression: string;

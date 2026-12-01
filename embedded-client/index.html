@@ -42,6 +42,19 @@
                 </div>
                 <div class="dice-controls" role="toolbar" aria-label="Roll dice">
                   <div id="dice-buttons" class="dice-buttons">
+                    <input
+                      id="dice-multiplier-input"
+                      class="dice-multiplier-input"
+                      type="text"
+                      inputmode="numeric"
+                      pattern="[0-9]*"
+                      value="1"
+                      aria-label="Number of dice (1 to 20)"
+                      title="Number of dice (1–20)"
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                    <span class="dice-multiplier-sep" aria-hidden="true">x</span>
                     <button type="button" class="die-btn" data-die-sides="4" title="Roll d4" aria-label="Roll d4">
                       <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
                         <polygon points="16,3 29,27 3,27" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
