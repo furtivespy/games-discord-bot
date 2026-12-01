@@ -57,6 +57,7 @@ import {
   visualActionBody,
   visualActionErrorMessage,
   visualRollActionBody,
+  visualRollDiceRequests,
   type DeckActionKind,
   type HandActionKind,
   type StandardDieSides,
@@ -1696,28 +1697,18 @@ async function submitDiceRoll(
     setActionNotice(parsed.channelPosted ? null : CHANNEL_POST_FAILED_NOTICE);
     const { roll } = parsed;
     const summary = formatVisualRollSummary(roll);
-    if (
-      roll.sides != null &&
-      Array.isArray(roll.faces) &&
-      typeof roll.landedFaceIndex === "number"
-    ) {
+    const diceRequests = visualRollDiceRequests(roll);
+    if (diceRequests.length > 0) {
       const scene = await ensureDiceScene();
       if (rollToken !== diceRollSeq) return;
       if (scene) {
-        scene.roll(
-          {
-            sides: roll.sides,
-            faces: roll.faces,
-            targetFaceIndex: roll.landedFaceIndex,
+        scene.rollMany(diceRequests, {
+          onLanded: () => {
+            if (rollToken === diceRollSeq) {
+              setDiceResult(summary);
+            }
           },
-          {
-            onLanded: () => {
-              if (rollToken === diceRollSeq) {
-                setDiceResult(summary);
-              }
-            },
-          }
-        );
+        });
         return;
       }
     } else {

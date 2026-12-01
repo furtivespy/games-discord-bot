@@ -85,6 +85,47 @@ function flattenNumericRolledValues(rolled, fallbackResult) {
   return flat.length > 0 ? flat : [Number(fallbackResult)];
 }
 
+function buildVisualDiceForExpression(validExpression, rollingRolled) {
+  const segments = validExpression.split(/[+-]/);
+  const terms = [];
+  for (const segment of segments) {
+    if (!segment.includes("d")) continue;
+    const match = /^(\d*)d(\d+|%)/.exec(segment);
+    if (!match) return [];
+    const quantity = match[1] === "" ? 1 : Number(match[1]);
+    const sides = match[2] === "%" ? 100 : Number(match[2]);
+    if (!Number.isInteger(quantity) || quantity < 1) return [];
+    terms.push({ quantity, sides });
+  }
+  if (terms.length === 0) return [];
+
+  const groups =
+    terms.length === 1
+      ? [Array.isArray(rollingRolled) ? rollingRolled : [rollingRolled]]
+      : Array.isArray(rollingRolled)
+        ? rollingRolled
+        : [];
+  if (groups.length !== terms.length) return [];
+
+  const dice = [];
+  for (let i = 0; i < terms.length; i += 1) {
+    const term = terms[i];
+    const group = groups[i];
+    if (!Array.isArray(group) || group.length !== term.quantity) return [];
+    const stdSides = parseStandardDieSides(term.sides);
+    if (stdSides == null) continue;
+    for (const rawValue of group) {
+      const value = Number(rawValue);
+      if (!Number.isInteger(value) || value < 1 || value > stdSides) return [];
+      dice.push({
+        sides: stdSides,
+        landedFaceIndex: value - 1,
+      });
+    }
+  }
+  return dice;
+}
+
 function rollStandardDie(sides, rng) {
   const validSides = parseStandardDieSides(sides);
   if (validSides == null) {
@@ -104,6 +145,7 @@ function rollStandardDie(sides, rng) {
     rolled,
     faces,
     landedFaceIndex,
+    dice: [{ sides: validSides, landedFaceIndex }],
   };
 }
 
@@ -129,11 +171,13 @@ function rollExpression(expression, rng) {
     throw new Error(`Invalid roll result for expression: ${validExpression}`);
   }
   const rolled = flattenNumericRolledValues(rolling.rolled, result);
+  const dice = buildVisualDiceForExpression(validExpression, rolling.rolled);
   return {
     sides: null,
     expression: validExpression,
     result,
     rolled,
+    dice,
   };
 }
 

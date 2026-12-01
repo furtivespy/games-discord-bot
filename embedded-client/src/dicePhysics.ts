@@ -31,6 +31,15 @@ export type DieRollSimulation = {
   readonly durationSeconds: number;
 };
 
+export type MultiDieRollSimulation = {
+  readonly dice: readonly DieRollSimulation[];
+  readonly settled: boolean;
+  readonly stepSeconds: number;
+  readonly durationSeconds: number;
+};
+
+export const MAX_ANIMATED_DICE = 20;
+
 const PHYSICS_STEP_SECONDS = 1 / 60;
 const DEFAULT_MAX_STEPS = 300;
 const DAMPING_RAMP_START_STEP = 120;
@@ -453,20 +462,28 @@ function randomUnitQuaternion(rng: () => number): CANNON.Quaternion {
   return q;
 }
 
-export function preSimulateDieRoll(
-  sides: StandardDieSides,
+export function preSimulateDiceRoll(
+  sidesList: readonly StandardDieSides[],
   options: {
     rng?: () => number;
     trayHalfWidth?: number;
     trayHalfDepth?: number;
     maxSteps?: number;
   } = {}
-): DieRollSimulation {
+): MultiDieRollSimulation {
+  if (sidesList.length === 0) {
+    return {
+      dice: [],
+      settled: true,
+      stepSeconds: PHYSICS_STEP_SECONDS,
+      durationSeconds: 0,
+    };
+  }
+
   const rng = typeof options.rng === "function" ? options.rng : Math.random;
   const trayHalfWidth = options.trayHalfWidth ?? DEFAULT_TRAY_HALF_WIDTH;
   const trayHalfDepth = options.trayHalfDepth ?? DEFAULT_TRAY_HALF_DEPTH;
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
-  const spec = getPolyhedronSpec(sides);
 
   const world = new CANNON.World();
   world.gravity.set(0, -34, 0);
@@ -480,6 +497,12 @@ export function preSimulateDieRoll(
       restitution: 0.34,
     })
   );
+  world.addContactMaterial(
+    new CANNON.ContactMaterial(dieMaterial, dieMaterial, {
+      friction: 0.25,
+      restitution: 0.32,
+    })
+  );
 
   // Floor at y = 0 (normal +Y)
   addWallPlane(world, floorMaterial, [0, 0, 0], -Math.PI / 2, 0, 0);
@@ -490,65 +513,124 @@ export function preSimulateDieRoll(
   addWallPlane(world, floorMaterial, [0, 0, -trayHalfDepth], 0, 0, 0);
   addWallPlane(world, floorMaterial, [0, 0, trayHalfDepth], 0, Math.PI, 0);
 
-  const body = new CANNON.Body({
-    mass: 1,
-    material: dieMaterial,
-    linearDamping: 0.14,
-    angularDamping: 0.18,
-  });
-  body.addShape(createCannonShape(spec));
+  const count = sidesList.length;
+  const spacing = 2.9;
+  const minX = -trayHalfWidth + 1.45;
+  const maxX = trayHalfWidth - 1.45;
+  const minZ = -trayHalfDepth + 1.45;
+  const maxZ = trayHalfDepth - 1.45;
+  const cols = Math.max(1, Math.floor((maxX - minX) / spacing) + 1);
+  const rows = Math.max(1, Math.floor((maxZ - minZ) / spacing) + 1);
+  const perLayer = cols * rows;
 
-  // Toss from top-right of the felt table toward the center-left
-  const startX = trayHalfWidth * (0.52 + rng() * 0.2);
-  const startY = 2.9 + rng() * 0.9;
-  const startZ = -trayHalfDepth * (0.28 + rng() * 0.32);
-  body.position.set(startX, startY, startZ);
-  body.quaternion.copy(randomUnitQuaternion(rng));
-  body.velocity.set(
-    -(5.2 + rng() * 3.8),
-    -0.8 + rng() * 1.4,
-    1.4 + rng() * 2.8
-  );
-  body.angularVelocity.set(
-    (rng() - 0.5) * 24,
-    (rng() - 0.5) * 24,
-    (rng() - 0.5) * 24
-  );
-  world.addBody(body);
+  const entries: Array<{
+    sides: StandardDieSides;
+    spec: PolyhedronSpec;
+    body: CANNON.Body;
+    frames: DieKeyframe[];
+  }> = [];
 
-  const frames: DieKeyframe[] = [
-    {
-      position: [body.position.x, body.position.y, body.position.z],
-      quaternion: [
-        body.quaternion.x,
-        body.quaternion.y,
-        body.quaternion.z,
-        body.quaternion.w,
+  for (let i = 0; i < count; i += 1) {
+    const sides = sidesList[i];
+    const spec = getPolyhedronSpec(sides);
+    const body = new CANNON.Body({
+      mass: 1,
+      material: dieMaterial,
+      linearDamping: 0.14,
+      angularDamping: 0.18,
+    });
+    body.addShape(createCannonShape(spec));
+
+    if (count === 1) {
+      // Toss from top-right of the felt table toward the center-left
+      const startX = trayHalfWidth * (0.52 + rng() * 0.2);
+      const startY = 2.9 + rng() * 0.9;
+      const startZ = -trayHalfDepth * (0.28 + rng() * 0.32);
+      body.position.set(startX, startY, startZ);
+      body.velocity.set(
+        -(5.2 + rng() * 3.8),
+        -0.8 + rng() * 1.4,
+        1.4 + rng() * 2.8
+      );
+    } else {
+      const layer = Math.floor(i / perLayer);
+      const inLayer = i % perLayer;
+      const col = inLayer % cols;
+      const row = Math.floor(inLayer / cols);
+      const jitterX = (rng() - 0.5) * 0.24;
+      const jitterZ = (rng() - 0.5) * 0.24;
+      const startX = Math.max(minX, Math.min(maxX, maxX - col * spacing + jitterX));
+      const startZ = Math.max(minZ, Math.min(maxZ, minZ + row * spacing + jitterZ));
+      const startY = 2.9 + layer * spacing + rng() * 0.35;
+      body.position.set(startX, startY, startZ);
+      body.velocity.set(
+        -startX * 0.85 - (2.4 + rng() * 2.4),
+        -0.6 + rng() * 1.2,
+        -startZ * 0.65 + (rng() - 0.5) * 2.6
+      );
+    }
+
+    body.quaternion.copy(randomUnitQuaternion(rng));
+    body.angularVelocity.set(
+      (rng() - 0.5) * 24,
+      (rng() - 0.5) * 24,
+      (rng() - 0.5) * 24
+    );
+    world.addBody(body);
+
+    entries.push({
+      sides,
+      spec,
+      body,
+      frames: [
+        {
+          position: [body.position.x, body.position.y, body.position.z],
+          quaternion: [
+            body.quaternion.x,
+            body.quaternion.y,
+            body.quaternion.z,
+            body.quaternion.w,
+          ],
+        },
       ],
-    },
-  ];
+    });
+  }
 
   let settledStreak = 0;
   let settled = false;
 
   for (let step = 0; step < maxSteps; step += 1) {
     if (step >= DAMPING_RAMP_START_STEP) {
-      body.linearDamping = Math.min(0.65, body.linearDamping + 0.015);
-      body.angularDamping = Math.min(0.65, body.angularDamping + 0.015);
+      for (const entry of entries) {
+        entry.body.linearDamping = Math.min(0.65, entry.body.linearDamping + 0.015);
+        entry.body.angularDamping = Math.min(0.65, entry.body.angularDamping + 0.015);
+      }
     }
     world.step(PHYSICS_STEP_SECONDS);
-    frames.push({
-      position: [body.position.x, body.position.y, body.position.z],
-      quaternion: [
-        body.quaternion.x,
-        body.quaternion.y,
-        body.quaternion.z,
-        body.quaternion.w,
-      ],
-    });
-    const speed = body.velocity.length();
-    const spin = body.angularVelocity.length();
-    if (step >= 20 && speed < 0.08 && spin < 0.08 && body.position.y < spec.radius * 1.45) {
+
+    let allCalm = step >= 20;
+    for (const entry of entries) {
+      const { body, spec } = entry;
+      entry.frames.push({
+        position: [body.position.x, body.position.y, body.position.z],
+        quaternion: [
+          body.quaternion.x,
+          body.quaternion.y,
+          body.quaternion.z,
+          body.quaternion.w,
+        ],
+      });
+      if (allCalm) {
+        const speed = body.velocity.length();
+        const spin = body.angularVelocity.length();
+        const heightCap = count === 1 ? spec.radius * 1.45 : spec.radius * 4.5;
+        if (speed >= 0.08 || spin >= 0.08 || body.position.y >= heightCap) {
+          allCalm = false;
+        }
+      }
+    }
+
+    if (allCalm) {
       settledStreak += 1;
       if (settledStreak >= 6) {
         settled = true;
@@ -559,14 +641,36 @@ export function preSimulateDieRoll(
     }
   }
 
-  const finalFrame = frames[frames.length - 1];
-  const landedFaceIndex = findLandedFaceIndex(spec, finalFrame.quaternion);
+  const durationSeconds = (entries[0].frames.length - 1) * PHYSICS_STEP_SECONDS;
+  const dice: DieRollSimulation[] = entries.map((entry) => {
+    const finalFrame = entry.frames[entry.frames.length - 1];
+    const landedFaceIndex = findLandedFaceIndex(entry.spec, finalFrame.quaternion);
+    return {
+      sides: entry.sides,
+      frames: entry.frames,
+      landedFaceIndex,
+      settled,
+      stepSeconds: PHYSICS_STEP_SECONDS,
+      durationSeconds,
+    };
+  });
+
   return {
-    sides,
-    frames,
-    landedFaceIndex,
+    dice,
     settled,
     stepSeconds: PHYSICS_STEP_SECONDS,
-    durationSeconds: (frames.length - 1) * PHYSICS_STEP_SECONDS,
+    durationSeconds,
   };
+}
+
+export function preSimulateDieRoll(
+  sides: StandardDieSides,
+  options: {
+    rng?: () => number;
+    trayHalfWidth?: number;
+    trayHalfDepth?: number;
+    maxSteps?: number;
+  } = {}
+): DieRollSimulation {
+  return preSimulateDiceRoll([sides], options).dice[0];
 }
