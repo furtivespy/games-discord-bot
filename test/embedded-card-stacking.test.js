@@ -774,9 +774,9 @@ try {
 `;
 
 describe("narrow pile layout CSS", () => {
-  test("820px board-row keeps play area left of the pile stack", () => {
+  test("narrow board-row (<= 920px) keeps play area left of the pile stack", () => {
     const css = fs.readFileSync(STYLE_PATH, "utf8");
-    const start = css.indexOf("@media (max-width: 820px)");
+    const start = css.indexOf("@media (max-width: 920px)");
     expect(start).toBeGreaterThan(-1);
     const narrow = css.slice(start, css.indexOf(".card-inspect-dialog", start));
     expect(narrow).toMatch(
@@ -793,7 +793,7 @@ describe("narrow pile layout CSS", () => {
 
   test("desktop pile stack subgrids board/play rows and keeps the deck-name pill short", () => {
     const css = fs.readFileSync(STYLE_PATH, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    const start = css.indexOf("@media (max-width: 820px)");
+    const start = css.indexOf("@media (max-width: 920px)");
     const desktop = start >= 0 ? css.slice(0, start) : css;
     expect(desktop).toMatch(
       /\.board-row\s*>\s*\.pile-stack\s*\{[^}]*grid-template-rows:\s*subgrid/
@@ -1546,8 +1546,10 @@ describe("hand zone stays at the bottom of the table", () => {
         const s = getComputedStyle(el);
         return { bg: s.backgroundColor, border: s.borderTopColor, radius: s.borderTopLeftRadius };
       };
+      const tableMain = document.getElementById("table-main");
       const players = document.getElementById("other-players");
       const dice = document.getElementById("dice-toolbar");
+      const rollButton = document.getElementById("dice-expression-submit");
       const board = document.querySelector('[data-zone="board"]');
       const playArea = document.querySelector('[data-zone="play-area"]');
       const pileStack = document.getElementById("pile-stack");
@@ -1561,8 +1563,14 @@ describe("hand zone stays at the bottom of the table", () => {
         body: JSON.stringify({
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
+          tableMain: {
+            ...box(tableMain),
+            clientWidth: tableMain.clientWidth,
+            scrollWidth: tableMain.scrollWidth,
+          },
           players: players.hidden ? null : box(players),
           dice: box(dice),
+          rollButton: box(rollButton),
           board: box(board),
           playArea: box(playArea),
           pileStack: box(pileStack),
@@ -1622,9 +1630,10 @@ describe("hand zone stays at the bottom of the table", () => {
       expect(Math.abs(noPlayers.dice.left - noPlayers.pileStack.left)).toBeLessThanOrEqual(1);
       expect(Math.abs(noPlayers.dice.right - noPlayers.pileStack.right)).toBeLessThanOrEqual(1);
 
-      // Narrow viewports (480px mobile and 850px desktop with 3 decks) keep a non-collapsing
-      // Column 1 floor and max-content Column 2 so Players/Board/Play Area never overlap
-      // Dice or Decks/Discard, and deck nav arrows never collide with Decks/Discard.
+      // Narrow and tight-desktop viewports keep a non-collapsing Column 1 floor and
+      // max-content Column 2 so Players/Board/Play Area never overlap Dice or Decks/Discard,
+      // deck nav arrows never collide with Decks/Discard, and tight desktop (850px stacked,
+      // 921px two-pane) fits with zero horizontal overflow or clipped Roll / > controls.
       const narrow480 = await measureLayout(buildAlignmentHtml({ deckCount: 2 }), {
         width: 480,
         height: 800,
@@ -1637,8 +1646,12 @@ describe("hand zone stays at the bottom of the table", () => {
         width: 850,
         height: 800,
       });
+      const desktopBoundary921 = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), {
+        width: 921,
+        height: 800,
+      });
 
-      for (const sample of [narrow480, narrow480ThreeDecks, tightDesktop850]) {
+      for (const sample of [narrow480, narrow480ThreeDecks, tightDesktop850, desktopBoundary921]) {
         expect(sample.players.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
         expect(sample.playArea.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
         expect(sample.players.right).toBeLessThanOrEqual(sample.dice.left + 1);
@@ -1651,15 +1664,24 @@ describe("hand zone stays at the bottom of the table", () => {
       }
       expect(Math.abs(narrow480.dice.left - narrow480.decks.left)).toBeLessThanOrEqual(1);
       expect(Math.abs(narrow480.dice.right - narrow480.decks.right)).toBeLessThanOrEqual(1);
-      for (const sample of [narrow480ThreeDecks, tightDesktop850]) {
+      for (const sample of [narrow480ThreeDecks, tightDesktop850, desktopBoundary921]) {
         expect(sample.navPrev).not.toBeNull();
         expect(sample.navNext).not.toBeNull();
         expect(sample.navPrev.right).toBeLessThanOrEqual(sample.decks.left + 1);
         expect(sample.decks.right).toBeLessThanOrEqual(sample.navNext.left + 1);
         expect(sample.discards.right).toBeLessThanOrEqual(sample.navNext.left + 1);
       }
-      expect(tightDesktop850.board.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
-      expect(tightDesktop850.board.right).toBeLessThanOrEqual(tightDesktop850.pileStack.left + 1);
+      // At 850px (stacked side-panel) and 921px (just above the desktop breakpoint),
+      // #table-main fits 3 decks without horizontal scroll or clipping Roll / > nav.
+      for (const sample of [tightDesktop850, desktopBoundary921]) {
+        expect(sample.tableMain.scrollWidth).toBeLessThanOrEqual(sample.tableMain.clientWidth + 1);
+        expect(sample.rollButton.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
+        expect(sample.navNext.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
+        expect(sample.board.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
+      }
+      expect(Math.abs(tightDesktop850.players.width - tightDesktop850.playArea.width)).toBeLessThanOrEqual(1);
+      expect(desktopBoundary921.board.right).toBeLessThanOrEqual(desktopBoundary921.pileStack.left + 1);
+      expect(Math.abs(desktopBoundary921.players.width - desktopBoundary921.board.width)).toBeLessThanOrEqual(1);
     },
     60000
   );

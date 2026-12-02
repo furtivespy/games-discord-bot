@@ -524,7 +524,7 @@ describe("embedded HTTP origin", () => {
     expect(css).toContain('.board-row > [data-zone="play"]');
     expect(css).toContain("#card-drop-layer");
     expect(css).toContain(".card-drop-zone.is-over");
-    const narrow = css.slice(css.indexOf("@media (max-width: 820px)"));
+    const narrow = css.slice(css.indexOf("@media (max-width: 920px)"));
     expect(narrow).toContain(".board-row > [data-zone=\"play-area\"]");
     expect(narrow).toContain(".board-row > .pile-stack");
     expect(narrow).toMatch(
@@ -639,7 +639,7 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody(".hand-zone")).not.toMatch(/z-index\s*:/);
     expect(ruleBody(".hand-zone")).not.toMatch(/transform\s*:/);
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*820px\)\s*\{[^}]*#app\.connected\s*\{[^}]*grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)/
+      /@media\s*\(max-width:\s*920px\)\s*\{[^}]*#app\.connected\s*\{[^}]*grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)/
     );
   });
 
@@ -732,6 +732,9 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody(".dice-header")).toMatch(/min-width:\s*100%/);
     expect(ruleBody(".dice-error")).toMatch(/width:\s*0/);
     expect(ruleBody(".dice-error")).toMatch(/min-width:\s*100%/);
+    expect(css).toMatch(
+      /\.dice-buttons,\s*\.dice-custom-form,\s*\.dice-custom-die-form\s*\{[^}]*width:\s*0;[^}]*min-width:\s*100%/
+    );
 
     const mainTs = fs.readFileSync(
       path.join(import.meta.dir, "..", "embedded-client", "src", "main.ts"),

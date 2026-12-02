@@ -1073,7 +1073,7 @@ body {
   max-height: none;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 920px) {
   #app.connected {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
@@ -1488,6 +1488,7 @@ body {
   flex-wrap: wrap;
 }
 
+.dice-buttons,
 .dice-custom-form,
 .dice-custom-die-form {
   width: 0;
