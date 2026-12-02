@@ -1271,6 +1271,24 @@ describe("hand zone stays at the bottom of the table", () => {
                 <div class="card-tile"><div class="card-face">Province</div></div>
               </div>
             </section>
+            <div id="pile-stack" class="pile-stack">
+              <div class="pile-windows">
+                <section class="zone decks-zone" data-zone="decks">
+                  <h2>Decks</h2>
+                  <div id="decks" class="decks"></div>
+                </section>
+                <section class="zone discards-zone" data-zone="discards">
+                  <h2>Discard</h2>
+                  <div id="discards" class="decks"></div>
+                </section>
+              </div>
+            </div>
+            <section class="zone" data-zone="play-area">
+              <h2>Play Area</h2>
+              <div class="cards board-spread" id="play-area-cards">
+                <div class="card-tile"><div class="card-face">Village</div></div>
+              </div>
+            </section>
           </section>
         </div>
         <section class="zone hand-zone" data-zone="hand">
@@ -1599,6 +1617,28 @@ describe("hand zone stays at the bottom of the table", () => {
       expect(noPlayers.players).toBeNull();
       expect(Math.abs(noPlayers.dice.left - noPlayers.pileStack.left)).toBeLessThanOrEqual(1);
       expect(Math.abs(noPlayers.dice.right - noPlayers.pileStack.right)).toBeLessThanOrEqual(1);
+
+      // Narrow viewports (480px mobile and 850px desktop with 3 decks) keep a non-collapsing
+      // Column 1 floor so Players/Board/Play Area never overlap Dice or Decks/Discard.
+      const narrow480 = await measureLayout(buildAlignmentHtml({ deckCount: 2 }), {
+        width: 480,
+        height: 800,
+      });
+      const tightDesktop850 = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), {
+        width: 850,
+        height: 800,
+      });
+
+      for (const sample of [narrow480, tightDesktop850]) {
+        expect(sample.players.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
+        expect(sample.playArea.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
+        expect(sample.players.right).toBeLessThanOrEqual(sample.dice.left + 1);
+        expect(sample.playArea.right).toBeLessThanOrEqual(sample.pileStack.left + 1);
+        expect(Math.abs(sample.decks.width - two.decks.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.discards.width - two.discards.width)).toBeLessThanOrEqual(1);
+      }
+      expect(tightDesktop850.board.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
+      expect(tightDesktop850.board.right).toBeLessThanOrEqual(tightDesktop850.pileStack.left + 1);
     },
     60000
   );

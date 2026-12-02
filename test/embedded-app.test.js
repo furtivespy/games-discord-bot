@@ -633,7 +633,7 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody("#table-main")).toMatch(/flex:\s*1 1 auto/);
     expect(ruleBody("#table-main")).toMatch(/min-height:\s*0/);
     expect(ruleBody("#table-main")).toMatch(/overflow:\s*auto/);
-    expect(ruleBody("#table-main > *")).toMatch(/flex-shrink:\s*0/);
+    expect(ruleBody("#table-main")).toMatch(/grid-auto-rows:\s*max-content/);
     expect(ruleBody(".hand-zone")).toMatch(/flex:\s*0 0 auto/);
     expect(ruleBody(".hand-zone")).not.toMatch(/margin-top:\s*auto/);
     expect(ruleBody(".hand-zone")).not.toMatch(/z-index\s*:/);
@@ -672,7 +672,7 @@ describe("embedded HTTP origin", () => {
     expect(css).toContain("scale(var(--card-hover-scale))");
     expect(css).toContain("translate(var(--hover-shift-x, 0px), var(--hover-shift-y, 0px))");
     expect(css).toContain("margin-left: calc(-1 * var(--hand-overlap))");
-    expect(css).toMatch(/#table-main\s*>\s*\*\s*\{[^}]*flex-shrink:\s*0/);
+    expect(css).toMatch(/#table-main\s*\{[^}]*grid-auto-rows:\s*max-content/);
     expect(css).toMatch(/\.hand-zone\s*\{[^}]*flex:\s*0 0 auto/);
     expect(css).not.toMatch(/\.card-tile,\s*\.deck-tile\s*\{[^}]*width:\s*5\.4rem/);
     expect(css).not.toMatch(/\.card-tile,\s*\.deck-tile\s*\{[^}]*height:\s*7\.55rem/);
@@ -708,7 +708,7 @@ describe("embedded HTTP origin", () => {
 
     expect(ruleBody("#table-main")).toMatch(/display:\s*grid/);
     expect(ruleBody("#table-main")).toMatch(
-      /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/
+      /grid-template-columns:\s*minmax\(calc\(var\(--card-width\)\s*\+\s*1\.8rem\),\s*1fr\)\s+auto/
     );
     expect(ruleBody(".table-top-row")).toMatch(/display:\s*grid/);
     expect(ruleBody(".table-top-row")).toMatch(/grid-template-columns:\s*subgrid/);
@@ -725,6 +725,8 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody(".players-row")).not.toMatch(/flex\s*:/);
 
     expect(ruleBody(".dice-toolbar")).toMatch(/box-sizing:\s*border-box/);
+    expect(ruleBody(".dice-toolbar")).not.toMatch(/z-index\s*:/);
+    expect(ruleBody(".dice-toolbar")).not.toMatch(/transform\s*:/);
     expect(ruleBody(".dice-controls")).toMatch(/flex-direction:\s*column/);
     expect(ruleBody(".dice-header")).toMatch(/width:\s*0/);
     expect(ruleBody(".dice-header")).toMatch(/min-width:\s*100%/);
