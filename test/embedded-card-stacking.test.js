@@ -1200,4 +1200,181 @@ describe("hand zone stays at the bottom of the table", () => {
     expect(result.pileWindowsLeft).toBeGreaterThan(result.pileLeft + 8);
     expect(result.pileRight).toBeGreaterThan(result.pileWindowsRight + 8);
   }, 30000);
+
+  test.skipIf(!chrome)(
+    "QA: stacked dice toolbar keeps teams on one row at 1280 and stays width-locked for long results/errors",
+    async () => {
+      const css = fs.readFileSync(STYLE_PATH, "utf8");
+      const diceToolbarMarkup = `
+            <section id="dice-toolbar" class="row dice-toolbar" aria-labelledby="dice-heading">
+              <div class="dice-header">
+                <h2 id="dice-heading">Dice</h2>
+                <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
+              </div>
+              <div class="dice-controls" role="toolbar" aria-label="Roll dice">
+                <div id="dice-buttons" class="dice-buttons">
+                  <input id="dice-multiplier-input" class="dice-multiplier-input" type="text" value="1" />
+                  <span class="dice-multiplier-sep" aria-hidden="true">x</span>
+                  <button type="button" class="die-btn" data-die-sides="4">4</button>
+                  <button type="button" class="die-btn" data-die-sides="6">6</button>
+                  <button type="button" class="die-btn" data-die-sides="8">8</button>
+                  <button type="button" class="die-btn" data-die-sides="10">10</button>
+                  <button type="button" class="die-btn" data-die-sides="12">12</button>
+                  <button type="button" class="die-btn" data-die-sides="20">20</button>
+                </div>
+                <form id="dice-custom-form" class="dice-custom-form">
+                  <input id="dice-expression-input" class="dice-expression-input" type="text" placeholder="4d6, d20+5…" />
+                  <button type="submit" id="dice-expression-submit" class="dice-roll-btn">Roll</button>
+                </form>
+                <form id="dice-custom-die-form" class="dice-custom-die-form">
+                  <select id="dice-custom-select" class="dice-custom-select"><option>Weather</option></select>
+                  <button type="submit" id="dice-custom-submit" class="dice-roll-btn">Roll</button>
+                </form>
+              </div>
+              <p id="dice-error" class="dice-error" role="alert" hidden></p>
+            </section>`;
+
+      const chip = (initials, name, count, isYou = false) => `
+        <div class="player-chip${isYou ? " is-you" : ""}">
+          <div class="player-initials">${initials}</div>
+          <div class="player-name">${name}</div>
+          <div class="player-count">${count}</div>
+        </div>`;
+
+      const buildHtml = (playersBody) => `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>${css}</style>
+  </head>
+  <body>
+    <div id="app" class="connected">
+      <aside id="side-panel"><p>status</p></aside>
+      <div id="table">
+        <div id="table-main">
+          <div class="table-top-row">
+            <section id="other-players" class="row players-row">
+              <h2>Players</h2>
+              ${playersBody}
+            </section>
+            ${diceToolbarMarkup}
+          </div>
+          <section id="board-row" class="row board-row">
+            <section class="zone" data-zone="board">
+              <h2>Game Board</h2>
+              <div class="cards board-spread" id="board-cards">
+                <div class="card-tile"><div class="card-face">Province</div></div>
+              </div>
+            </section>
+          </section>
+        </div>
+        <section class="zone hand-zone" data-zone="hand">
+          <h2>Hand</h2>
+          <div class="cards hand-fan" id="hand-cards">
+            <div class="card-tile"><div class="card-face">Ace</div></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <script type="module">
+      function frame() { return new Promise((r) => requestAnimationFrame(() => r())); }
+      const table = document.getElementById("table");
+      let last = "", stable = 0;
+      const started = performance.now();
+      while (stable < 6 && performance.now() - started < 4000) {
+        await frame();
+        const now = window.innerWidth + "x" + window.innerHeight + ":" + table.getBoundingClientRect().height;
+        stable = now === last ? stable + 1 : 0;
+        last = now;
+      }
+      const measure = () => {
+        const players = document.getElementById("other-players").getBoundingClientRect();
+        const dice = document.getElementById("dice-toolbar").getBoundingClientRect();
+        const board = document.querySelector('[data-zone="board"]').getBoundingClientRect();
+        const teams = [...document.querySelectorAll(".player-team-group")].map((el) => el.getBoundingClientRect());
+        const chips = [...document.querySelectorAll(".player-chip")].map((el) => el.getBoundingClientRect());
+        return {
+          playersTop: players.top,
+          diceTop: dice.top,
+          diceWidth: dice.width,
+          boardTop: board.top,
+          teamsSameRow: teams.length >= 2 ? Math.abs(teams[0].top - teams[1].top) <= 2 : null,
+          chipRows: new Set(chips.map((c) => Math.round(c.top / 10))).size,
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      };
+      const idle = measure();
+      const resultEl = document.getElementById("dice-result");
+      resultEl.textContent = "100d10000 → 519933 (621, 1862, 5680, 6075, 4606, 4136, 167, 6627, …)";
+      resultEl.hidden = false;
+      await frame();
+      await frame();
+      const withLongResult = measure();
+      resultEl.hidden = true;
+      const errorEl = document.getElementById("dice-error");
+      errorEl.textContent = "Enter a valid dice roll like 4d6 or d20+5 (up to 100 dice).";
+      errorEl.hidden = false;
+      await frame();
+      await frame();
+      const withError = measure();
+      await fetch("/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          idle,
+          withLongResult,
+          withError,
+        }),
+      });
+    </script>
+  </body>
+</html>`;
+
+      const teamHtml = buildHtml(`
+        <div id="other-players-list" class="players-rail has-teams">
+          <div class="player-team-group">
+            <p class="player-team-label">Team A</p>
+            <div class="player-team-members">
+              ${chip("QT", "QA Tester", "5 cards", true)}
+              ${chip("RI", "Riley", "1 card")}
+              ${chip("SA", "Sam", "4 cards")}
+            </div>
+          </div>
+          <div class="player-team-group">
+            <p class="player-team-label">Team B</p>
+            <div class="player-team-members">
+              ${chip("AL", "Alex", "1 card")}
+              ${chip("JO", "Jordan", "2 cards")}
+              ${chip("CA", "Casey", "0 cards")}
+            </div>
+          </div>
+        </div>`);
+
+      const team1280 = await measureLayout(teamHtml, { width: 1280, height: 800 });
+      expect(team1280.idle.teamsSameRow).toBe(true);
+      expect(Math.abs(team1280.idle.diceTop - team1280.idle.playersTop)).toBeLessThanOrEqual(2);
+      expect(Math.abs(team1280.withLongResult.diceWidth - team1280.idle.diceWidth)).toBeLessThanOrEqual(1);
+      expect(Math.abs(team1280.withError.diceWidth - team1280.idle.diceWidth)).toBeLessThanOrEqual(1);
+      expect(team1280.withLongResult.teamsSameRow).toBe(true);
+      expect(team1280.withError.teamsSameRow).toBe(true);
+      expect(team1280.withLongResult.overflowX).toBe(false);
+
+      const populatedHtml = buildHtml(`
+        <div id="other-players-list" class="players-rail">
+          ${chip("QT", "QA Tester", "5 cards", true)}
+          ${chip("RI", "Riley", "1 card")}
+          ${chip("SA", "Sam", "4 cards")}
+        </div>`);
+
+      const populated700 = await measureLayout(populatedHtml, { width: 700, height: 800 });
+      expect(populated700.idle.chipRows).toBe(1);
+      expect(Math.abs(populated700.idle.diceTop - populated700.idle.playersTop)).toBeLessThanOrEqual(2);
+      expect(Math.abs(populated700.withLongResult.diceWidth - populated700.idle.diceWidth)).toBeLessThanOrEqual(1);
+      expect(Math.abs(populated700.withLongResult.diceTop - populated700.idle.playersTop)).toBeLessThanOrEqual(2);
+      expect(populated700.withLongResult.overflowX).toBe(false);
+    },
+    30000
+  );
 });

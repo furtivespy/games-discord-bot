@@ -310,6 +310,8 @@ function setTableVisible(visible: boolean) {
     stopSnapshotPolling();
     pendingSnapshot = null;
     resetHistoryHighlightState();
+    setDiceResult(null);
+    setDiceError(null);
     const status = document.getElementById("game-status");
     if (status) {
       status.hidden = true;
@@ -1563,6 +1565,7 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
     lastCustomDiceSignature = "";
     diceRollSeq += 1;
     setDiceResult(null);
+    setDiceError(null);
     diceScene?.clear();
   }
   appliedChannelId = channelId;
@@ -1622,6 +1625,31 @@ function setDiceButtonsDisabled(disabled: boolean) {
   }
 }
 
+function setDiceError(
+  text: string | null,
+  invalidControl?: HTMLElement | null
+) {
+  const el = document.getElementById("dice-error");
+  const value = typeof text === "string" ? text.trim() : "";
+  if (el) {
+    el.textContent = value;
+    el.hidden = !value;
+  }
+  const controls = document.querySelectorAll<HTMLElement>(
+    "#dice-expression-input, #dice-multiplier-input, #dice-custom-select"
+  );
+  for (const control of controls) {
+    if (value && control === invalidControl) {
+      control.setAttribute("aria-invalid", "true");
+    } else {
+      control.removeAttribute("aria-invalid");
+    }
+  }
+  if (value) {
+    setDiceResult(null);
+  }
+}
+
 function setDiceResult(text: string | null) {
   const el = document.getElementById("dice-result");
   if (!el) return;
@@ -1635,6 +1663,7 @@ function setDiceResult(text: string | null) {
     el.hidden = true;
     return;
   }
+  setDiceError(null);
   el.textContent = value;
   el.hidden = false;
   diceResultTimer = window.setTimeout(() => {
@@ -1679,10 +1708,11 @@ async function submitDiceRoll(
   const channelId = liveSelectedChannelId(session.config.channelId);
   const guildId = session.guildId || session.config.guildId;
   if (!channelId || !guildId) {
-    setActionNotice(ACTION_ERROR_MESSAGES.missing_channel);
+    setDiceError(ACTION_ERROR_MESSAGES.missing_channel);
     return;
   }
 
+  setDiceError(null);
   diceRollInFlight = true;
   setDiceButtonsDisabled(true);
   const rollToken = ++diceRollSeq;
@@ -1710,16 +1740,23 @@ async function submitDiceRoll(
     const parsed = await readVisualRollResponse(response);
     if (rollToken !== diceRollSeq) return;
     if (parsed.kind === "http_error") {
-      setActionNotice(
+      const invalidControl =
+        "expression" in request
+          ? document.getElementById("dice-expression-input")
+          : "customDie" in request
+            ? document.getElementById("dice-custom-select")
+            : null;
+      setDiceError(
         visualActionErrorMessage(
           parsed.payload.error,
           typeof parsed.payload.message === "string" ? parsed.payload.message : null
-        )
+        ),
+        invalidControl
       );
       return;
     }
     if (parsed.kind === "invalid_body") {
-      setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+      setDiceError(ACTION_ERROR_MESSAGES.action_failed);
       return;
     }
 
@@ -1746,7 +1783,7 @@ async function submitDiceRoll(
     setDiceResult(summary);
   } catch {
     if (rollToken === diceRollSeq) {
-      setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+      setDiceError(ACTION_ERROR_MESSAGES.action_failed);
     }
   } finally {
     diceRollInFlight = false;
@@ -1764,6 +1801,7 @@ function bindDiceToolbar() {
     "dice-multiplier-input"
   ) as HTMLInputElement | null;
   multiplierInput?.addEventListener("input", () => {
+    setDiceError(null);
     const sanitized = sanitizeDiceMultiplierInput(multiplierInput.value);
     if (multiplierInput.value !== sanitized) {
       multiplierInput.value = sanitized;
@@ -1788,7 +1826,7 @@ function bindDiceToolbar() {
       } else {
         const parsed = parseDiceMultiplier(raw);
         if (parsed == null) {
-          setActionNotice(ACTION_ERROR_MESSAGES.invalid_dice_multiplier);
+          setDiceError(ACTION_ERROR_MESSAGES.invalid_dice_multiplier, multiplierInput);
           multiplierInput.focus();
           return;
         }
@@ -1803,11 +1841,14 @@ function bindDiceToolbar() {
   const input = document.getElementById(
     "dice-expression-input"
   ) as HTMLInputElement | null;
+  input?.addEventListener("input", () => {
+    setDiceError(null);
+  });
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
     const expression = input?.value.trim() ?? "";
     if (!expression) {
-      setActionNotice(ACTION_ERROR_MESSAGES.invalid_roll_expression);
+      setDiceError(ACTION_ERROR_MESSAGES.invalid_roll_expression, input);
       input?.focus();
       return;
     }
@@ -1818,11 +1859,14 @@ function bindDiceToolbar() {
   const customDieSelect = document.getElementById(
     "dice-custom-select"
   ) as HTMLSelectElement | null;
+  customDieSelect?.addEventListener("change", () => {
+    setDiceError(null);
+  });
   customDieForm?.addEventListener("submit", (event) => {
     event.preventDefault();
     const customDie = customDieSelect?.value.trim() ?? "";
     if (!customDie) {
-      setActionNotice(ACTION_ERROR_MESSAGES.invalid_custom_die);
+      setDiceError(ACTION_ERROR_MESSAGES.invalid_custom_die, customDieSelect);
       customDieSelect?.focus();
       return;
     }

@@ -699,7 +699,7 @@ describe("embedded HTTP origin", () => {
       /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players"[\s\S]*id="dice-toolbar"[\s\S]*id="board-row"/
     );
     expect(html).toMatch(
-      /id="dice-toolbar"[\s\S]*<h2[^>]*>Dice<\/h2>[\s\S]*id="dice-buttons"[\s\S]*id="dice-multiplier-input"[^>]*value="1"[\s\S]*class="dice-multiplier-sep"[^>]*>x<\/span>[\s\S]*data-die-sides="4"[\s\S]*id="dice-custom-form"[\s\S]*id="dice-expression-input"[\s\S]*id="dice-expression-submit"[^>]*>\s*Roll\s*<\/button>/
+      /id="dice-toolbar"[\s\S]*<h2[^>]*>Dice<\/h2>[\s\S]*id="dice-buttons"[\s\S]*id="dice-multiplier-input"[^>]*value="1"[\s\S]*class="dice-multiplier-sep"[^>]*>x<\/span>[\s\S]*data-die-sides="4"[\s\S]*id="dice-custom-form"[\s\S]*id="dice-expression-input"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-expression-submit"[^>]*>\s*Roll\s*<\/button>[\s\S]*id="dice-error"[^>]*role="alert"[^>]*hidden/
     );
     expect(html).not.toMatch(/id="dice-toolbar"[\s\S]*id="table-stage"/);
 
@@ -716,6 +716,19 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody(".players-row")).not.toMatch(/flex\s*:/);
 
     expect(ruleBody(".dice-toolbar")).toMatch(/margin-left:\s*auto/);
+    expect(ruleBody(".dice-controls")).toMatch(/flex-direction:\s*column/);
+    expect(ruleBody(".dice-header")).toMatch(/width:\s*0/);
+    expect(ruleBody(".dice-header")).toMatch(/min-width:\s*100%/);
+    expect(ruleBody(".dice-error")).toMatch(/width:\s*0/);
+    expect(ruleBody(".dice-error")).toMatch(/min-width:\s*100%/);
+
+    const mainTs = fs.readFileSync(
+      path.join(import.meta.dir, "..", "embedded-client", "src", "main.ts"),
+      "utf8"
+    );
+    expect(mainTs).toContain("function setDiceError(");
+    expect(mainTs).toContain("setDiceError(ACTION_ERROR_MESSAGES.invalid_roll_expression");
+    expect(mainTs).not.toContain("setActionNotice(ACTION_ERROR_MESSAGES.invalid_roll_expression");
   });
 });
 

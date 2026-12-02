@@ -100,6 +100,7 @@
                       name="expression"
                       placeholder="4d6, d20+5…"
                       aria-label="Custom dice roll expression"
+                      aria-describedby="dice-error"
                       autocomplete="off"
                       spellcheck="false"
                       maxlength="64"
@@ -120,6 +121,7 @@
                     </button>
                   </form>
                 </div>
+                <p id="dice-error" class="dice-error" role="alert" hidden></p>
               </section>
             </div>
             <section id="board-row" class="row board-row">
