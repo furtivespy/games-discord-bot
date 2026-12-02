@@ -110,7 +110,6 @@ const {
   handCountLabel,
   initialsFromName,
   MAX_VISIBLE_DECKS,
-  pileColumnWidthClass,
   rotateDeckWindow,
   statusPlayerScoreLabel,
   statusPlayerSeatName,
@@ -411,9 +410,6 @@ describe("visual table layout helpers", () => {
     expect(deckNavNeeded(3)).toBe(true);
     expect(deckNavDirectionFromDataset("prev")).toBe("prev");
     expect(deckNavDirectionFromDataset("sideways")).toBeNull();
-    expect(pileColumnWidthClass(1)).toBe("is-single");
-    expect(pileColumnWidthClass(2)).toBe("is-pair");
-    expect(pileColumnWidthClass(5)).toBe("is-pair");
     expect(MAX_VISIBLE_DECKS).toBe(2);
     expect(deckCountLabel(30, 42)).toBe("30/42");
     expect(deckCountLabel("?", 42)).toBe("?/42");

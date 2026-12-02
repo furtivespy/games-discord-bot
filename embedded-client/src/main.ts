@@ -118,7 +118,6 @@ import {
   groupPlayersByTeam,
   handCountLabel,
   initialsFromName,
-  pileColumnWidthClass,
   rotateDeckWindow,
   syncCustomDiceSelect,
   tablePlayersInSeatOrder,
@@ -1274,11 +1273,6 @@ function renderDiscardTile(config: EmbeddedConfig, deck: SnapshotDeck): HTMLElem
 }
 
 function syncDeckNav(total: number) {
-  const stack = document.getElementById("pile-stack");
-  if (stack) {
-    stack.classList.remove("is-single", "is-pair");
-    stack.classList.add(pileColumnWidthClass(total));
-  }
   const show = deckNavNeeded(total);
   for (const id of ["deck-nav-prev", "deck-nav-next"]) {
     const button = document.getElementById(id) as HTMLButtonElement | null;

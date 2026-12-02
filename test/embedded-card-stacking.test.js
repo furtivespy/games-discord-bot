@@ -90,7 +90,7 @@ function stackingHarness(css) {
               </div>
             </section>
             <section class="zone play-drop-zone" data-zone="play" aria-label="Play"></section>
-            <div id="pile-stack" class="pile-stack is-single">
+            <div id="pile-stack" class="pile-stack">
               <div class="pile-windows">
                 <section class="zone decks-zone" data-zone="decks">
                   <h2>Decks</h2>
@@ -540,24 +540,29 @@ function populatedTableHarness(css, { boardCount = 3, handCount = 5 } = {}) {
       <div id="table">
         <div id="table-main">
           <div class="table-top-row">
-            <section id="other-players" class="row players-row">
+            <section id="other-players" class="row zone players-row">
               <h2>Players</h2>
               <div id="other-players-list" class="players-rail">
                 ${player("R", "Riley", "1 card")}
                 ${player("S", "Sam", "4 cards")}
               </div>
             </section>
-            <div id="dice-toolbar" class="dice-toolbar" role="toolbar" aria-label="Roll dice">
-              <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
-              <div id="dice-buttons" class="dice-buttons">
-                <button type="button" class="die-btn" data-die-sides="4">4</button>
-                <button type="button" class="die-btn" data-die-sides="6">6</button>
-                <button type="button" class="die-btn" data-die-sides="8">8</button>
-                <button type="button" class="die-btn" data-die-sides="10">10</button>
-                <button type="button" class="die-btn" data-die-sides="12">12</button>
-                <button type="button" class="die-btn" data-die-sides="20">20</button>
+            <section id="dice-toolbar" class="row zone dice-toolbar" aria-labelledby="dice-heading">
+              <div class="dice-header">
+                <h2 id="dice-heading">Dice</h2>
+                <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
               </div>
-            </div>
+              <div class="dice-controls" role="toolbar" aria-label="Roll dice">
+                <div id="dice-buttons" class="dice-buttons">
+                  <button type="button" class="die-btn" data-die-sides="4">4</button>
+                  <button type="button" class="die-btn" data-die-sides="6">6</button>
+                  <button type="button" class="die-btn" data-die-sides="8">8</button>
+                  <button type="button" class="die-btn" data-die-sides="10">10</button>
+                  <button type="button" class="die-btn" data-die-sides="12">12</button>
+                  <button type="button" class="die-btn" data-die-sides="20">20</button>
+                </div>
+              </div>
+            </section>
           </div>
           <section id="board-row" class="row board-row">
             <section class="zone" data-zone="board">
@@ -567,7 +572,7 @@ function populatedTableHarness(css, { boardCount = 3, handCount = 5 } = {}) {
               </div>
             </section>
             <section class="zone play-drop-zone" data-zone="play" aria-label="Play"></section>
-            <div id="pile-stack" class="pile-stack is-pair">
+            <div id="pile-stack" class="pile-stack">
               <button type="button" class="deck-nav" aria-label="Previous decks">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </button>
@@ -1206,7 +1211,7 @@ describe("hand zone stays at the bottom of the table", () => {
     async () => {
       const css = fs.readFileSync(STYLE_PATH, "utf8");
       const diceToolbarMarkup = `
-            <section id="dice-toolbar" class="row dice-toolbar" aria-labelledby="dice-heading">
+            <section id="dice-toolbar" class="row zone dice-toolbar" aria-labelledby="dice-heading">
               <div class="dice-header">
                 <h2 id="dice-heading">Dice</h2>
                 <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
@@ -1253,7 +1258,7 @@ describe("hand zone stays at the bottom of the table", () => {
       <div id="table">
         <div id="table-main">
           <div class="table-top-row">
-            <section id="other-players" class="row players-row">
+            <section id="other-players" class="row zone players-row">
               <h2>Players</h2>
               ${playersBody}
             </section>
@@ -1397,5 +1402,204 @@ describe("hand zone stays at the bottom of the table", () => {
       expect(populated700.withError.overflowX).toBe(false);
     },
     30000
+  );
+
+  test.skipIf(!chrome)(
+    "QA: players and dice share zone treatment and column widths with board and fixed two-deck piles",
+    async () => {
+      const css = fs.readFileSync(STYLE_PATH, "utf8");
+      const deckTile = (name, count) =>
+        `<article class="deck-tile"><div class="card-face deck-face"><span class="deck-name pile-label">${name}</span><span class="deck-count pile-label">${count}</span></div></article>`;
+      const discardTile = (count) =>
+        `<article class="deck-tile discard-tile"><div class="card-face deck-face discard-face"><div class="discard-overlay"><span class="discard-title pile-label">Discard</span><span class="discard-count pile-label">${count}</span></div></div></article>`;
+
+      const buildAlignmentHtml = ({ deckCount, hidePlayers = false }) => {
+        const shown = Math.min(deckCount, 2);
+        const navHidden = deckCount > 2 ? "" : " hidden";
+        const decksMarkup = Array.from({ length: shown }, (_, i) =>
+          deckTile(`Deck ${i + 1}`, "20/40")
+        ).join("");
+        const discardsMarkup = Array.from({ length: shown }, () =>
+          discardTile("3 cards")
+        ).join("");
+        return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>${css}</style>
+  </head>
+  <body>
+    <div id="app" class="connected">
+      <aside id="side-panel"><p>status</p></aside>
+      <div id="table">
+        <div id="table-main">
+          <div class="table-top-row">
+            <section id="other-players" class="row zone players-row"${hidePlayers ? " hidden" : ""}>
+              <h2>Players</h2>
+              <div id="other-players-list" class="players-rail">
+                <div class="player-chip is-you">
+                  <div class="player-initials">QT</div>
+                  <div class="player-name">QA Tester</div>
+                  <div class="player-count">5 cards</div>
+                </div>
+                <div class="player-chip">
+                  <div class="player-initials">RI</div>
+                  <div class="player-name">Riley</div>
+                  <div class="player-count">1 card</div>
+                </div>
+              </div>
+            </section>
+            <section id="dice-toolbar" class="row zone dice-toolbar" aria-labelledby="dice-heading">
+              <div class="dice-header">
+                <h2 id="dice-heading">Dice</h2>
+                <span id="dice-result" class="dice-result" aria-live="polite" hidden></span>
+              </div>
+              <div class="dice-controls" role="toolbar" aria-label="Roll dice">
+                <div id="dice-buttons" class="dice-buttons">
+                  <input id="dice-multiplier-input" class="dice-multiplier-input" type="text" value="1" />
+                  <span class="dice-multiplier-sep" aria-hidden="true">x</span>
+                  <button type="button" class="die-btn" data-die-sides="4">4</button>
+                  <button type="button" class="die-btn" data-die-sides="6">6</button>
+                  <button type="button" class="die-btn" data-die-sides="8">8</button>
+                  <button type="button" class="die-btn" data-die-sides="10">10</button>
+                  <button type="button" class="die-btn" data-die-sides="12">12</button>
+                  <button type="button" class="die-btn" data-die-sides="20">20</button>
+                </div>
+                <form id="dice-custom-form" class="dice-custom-form">
+                  <input id="dice-expression-input" class="dice-expression-input" type="text" placeholder="4d6, d20+5…" />
+                  <button type="submit" id="dice-expression-submit" class="dice-roll-btn">Roll</button>
+                </form>
+              </div>
+              <p id="dice-error" class="dice-error" role="alert" hidden></p>
+            </section>
+          </div>
+          <section id="board-row" class="row board-row">
+            <section class="zone" data-zone="board">
+              <h2>Game Board</h2>
+              <div class="cards board-spread" id="board-cards">
+                ${namedTile("board-1", "Province")}
+              </div>
+            </section>
+            <section class="zone play-drop-zone" data-zone="play" aria-hidden="true"></section>
+            <div id="pile-stack" class="pile-stack">
+              <button type="button" id="deck-nav-prev" class="deck-nav" aria-label="Previous decks"${navHidden}></button>
+              <div class="pile-windows">
+                <section class="zone decks-zone" data-zone="decks">
+                  <h2>Decks</h2>
+                  <div id="decks" class="decks">${decksMarkup}</div>
+                </section>
+                <section class="zone discards-zone" data-zone="discards">
+                  <h2>Discard</h2>
+                  <div id="discards" class="decks">${discardsMarkup}</div>
+                </section>
+              </div>
+              <button type="button" id="deck-nav-next" class="deck-nav" aria-label="Next decks"${navHidden}></button>
+            </div>
+            <section class="zone" data-zone="play-area">
+              <h2>Play Area</h2>
+              <div class="cards board-spread" id="play-area-cards">
+                ${namedTile("play-1", "Village")}
+              </div>
+            </section>
+          </section>
+        </div>
+        <section class="zone hand-zone" data-zone="hand">
+          <h2>Hand</h2>
+          <div class="cards hand-fan" id="hand-cards">${namedTile("hand-1", "Ace")}</div>
+        </section>
+      </div>
+    </div>
+    <script type="module">
+      function frame() { return new Promise((r) => requestAnimationFrame(() => r())); }
+      const table = document.getElementById("table");
+      let last = "", stable = 0;
+      const started = performance.now();
+      while (stable < 6 && performance.now() - started < 4000) {
+        await frame();
+        const now = window.innerWidth + "x" + window.innerHeight + ":" + table.getBoundingClientRect().height;
+        stable = now === last ? stable + 1 : 0;
+        last = now;
+      }
+      const box = (el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const chromeStyle = (el) => {
+        const s = getComputedStyle(el);
+        return { bg: s.backgroundColor, border: s.borderTopColor, radius: s.borderTopLeftRadius };
+      };
+      const players = document.getElementById("other-players");
+      const dice = document.getElementById("dice-toolbar");
+      const board = document.querySelector('[data-zone="board"]');
+      const playArea = document.querySelector('[data-zone="play-area"]');
+      const pileStack = document.getElementById("pile-stack");
+      const decks = document.querySelector('[data-zone="decks"]');
+      const discards = document.querySelector('[data-zone="discards"]');
+      await fetch("/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          players: players.hidden ? null : box(players),
+          dice: box(dice),
+          board: box(board),
+          playArea: box(playArea),
+          pileStack: box(pileStack),
+          decks: box(decks),
+          discards: box(discards),
+          playersStyle: players.hidden ? null : chromeStyle(players),
+          diceStyle: chromeStyle(dice),
+          boardStyle: chromeStyle(board),
+          decksStyle: chromeStyle(decks),
+        }),
+      });
+    </script>
+  </body>
+</html>`;
+      };
+
+      const zero = await measureLayout(buildAlignmentHtml({ deckCount: 0 }), { width: 1280, height: 800 });
+      const one = await measureLayout(buildAlignmentHtml({ deckCount: 1 }), { width: 1280, height: 800 });
+      const two = await measureLayout(buildAlignmentHtml({ deckCount: 2 }), { width: 1280, height: 800 });
+      const three = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), { width: 1280, height: 800 });
+      const noPlayers = await measureLayout(
+        buildAlignmentHtml({ deckCount: 1, hidePlayers: true }),
+        { width: 1280, height: 800 }
+      );
+
+      // Players and Dice share the .zone panel treatment with Game Board and Decks.
+      expect(one.playersStyle).toEqual(one.boardStyle);
+      expect(one.diceStyle).toEqual(one.boardStyle);
+      expect(one.decksStyle).toEqual(one.boardStyle);
+
+      // Decks and Discard always stay at the two-deck width across 0, 1, 2, and 3+ decks.
+      for (const sample of [zero, one, two, three]) {
+        expect(Math.abs(sample.decks.width - sample.discards.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.decks.width - two.decks.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.discards.width - two.discards.width)).toBeLessThanOrEqual(1);
+
+        // Players aligns with Game Board and Play Area below; Dice aligns with the pile column.
+        expect(Math.abs(sample.players.left - sample.board.left)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.players.right - sample.board.right)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.players.width - sample.board.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.players.width - sample.playArea.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.dice.left - sample.pileStack.left)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.dice.right - sample.pileStack.right)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.dice.width - sample.pileStack.width)).toBeLessThanOrEqual(1);
+      }
+
+      // Without nav arrows (0, 1, 2 decks), Dice directly matches Decks and Discard edges.
+      for (const sample of [zero, one, two]) {
+        expect(Math.abs(sample.dice.left - sample.decks.left)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.dice.right - sample.decks.right)).toBeLessThanOrEqual(1);
+      }
+
+      // Even when Players is hidden, Dice stays in the right column above Decks/Discard.
+      expect(noPlayers.players).toBeNull();
+      expect(Math.abs(noPlayers.dice.left - noPlayers.pileStack.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(noPlayers.dice.right - noPlayers.pileStack.right)).toBeLessThanOrEqual(1);
+    },
+    60000
   );
 });

@@ -243,11 +243,6 @@ export function deckNavDirectionFromDataset(
   return value === "prev" || value === "next" ? value : null;
 }
 
-export function pileColumnWidthClass(total: unknown): "is-single" | "is-pair" {
-  const n = Number.isFinite(Number(total)) ? Math.trunc(Number(total)) : 0;
-  return n >= 2 ? "is-pair" : "is-single";
-}
-
 export function deckCountLabel(
   remaining: unknown,
   total: unknown

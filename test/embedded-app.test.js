@@ -514,8 +514,11 @@ describe("embedded HTTP origin", () => {
     expect(css).toContain(".discard-count");
     expect(css).not.toContain(".discard-tile.is-empty");
     expect(css).toContain(".deck-nav[hidden]");
-    expect(css).toContain(".pile-stack.is-pair .decks-zone");
-    expect(css).toContain(".pile-stack.is-pair .discards-zone");
+    expect(css).not.toContain(".pile-stack.is-pair");
+    expect(css).not.toContain(".pile-stack.is-single");
+    expect(css).toMatch(
+      /\.decks-zone,\s*\.discards-zone\s*\{[^}]*min-width:\s*calc\(var\(--card-width\)\s*\*\s*2\s*\+\s*0\.65rem\s*\+\s*1\.2rem\)/
+    );
     expect(css).toContain("grid-row: 1 / span 2");
     expect(css).toContain('.board-row > [data-zone="play-area"]');
     expect(css).toContain('.board-row > [data-zone="play"]');
@@ -696,26 +699,32 @@ describe("embedded HTTP origin", () => {
     };
 
     expect(html).toMatch(
-      /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players"[\s\S]*id="dice-toolbar"[\s\S]*id="board-row"/
+      /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players" class="row zone players-row"[\s\S]*id="dice-toolbar" class="row zone dice-toolbar"[\s\S]*id="board-row"/
     );
     expect(html).toMatch(
       /id="dice-toolbar"[\s\S]*<h2[^>]*>Dice<\/h2>[\s\S]*id="dice-buttons"[\s\S]*id="dice-multiplier-input"[^>]*value="1"[^>]*aria-describedby="dice-error"[\s\S]*class="dice-multiplier-sep"[^>]*>x<\/span>[\s\S]*data-die-sides="4"[\s\S]*id="dice-custom-form"[\s\S]*id="dice-expression-input"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-expression-submit"[^>]*>\s*Roll\s*<\/button>[\s\S]*id="dice-custom-select"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-error"[^>]*role="alert"[^>]*hidden/
     );
     expect(html).not.toMatch(/id="dice-toolbar"[\s\S]*id="table-stage"/);
 
-    expect(ruleBody(".table-top-row")).toMatch(/display:\s*flex/);
-    expect(ruleBody(".table-top-row")).toMatch(/align-items:\s*flex-start/);
-    expect(ruleBody(".table-top-row")).toMatch(/justify-content:\s*space-between/);
-    expect(ruleBody(".table-top-row")).toMatch(/flex-wrap:\s*wrap/);
+    expect(ruleBody("#table-main")).toMatch(/display:\s*grid/);
+    expect(ruleBody("#table-main")).toMatch(
+      /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/
+    );
+    expect(ruleBody(".table-top-row")).toMatch(/display:\s*grid/);
+    expect(ruleBody(".table-top-row")).toMatch(/grid-template-columns:\s*subgrid/);
+    expect(ruleBody(".table-top-row")).toMatch(/align-items:\s*stretch/);
     expect(ruleBody(".table-top-row")).not.toMatch(/z-index\s*:/);
     expect(ruleBody(".table-top-row")).not.toMatch(/transform\s*:/);
+    expect(ruleBody(".board-row")).toMatch(/grid-template-columns:\s*subgrid/);
 
-    expect(ruleBody(".table-top-row > .players-row")).toMatch(/flex:\s*1 1 12rem/);
+    expect(ruleBody(".table-top-row > .players-row")).toMatch(/grid-column:\s*1/);
     expect(ruleBody(".table-top-row > .players-row")).toMatch(/min-width:\s*0/);
+    expect(ruleBody(".table-top-row > .dice-toolbar")).toMatch(/grid-column:\s*2/);
+    expect(ruleBody(".table-top-row > .dice-toolbar")).toMatch(/min-width:\s*0/);
     expect(ruleBody(".players-row")).not.toMatch(/display\s*:/);
     expect(ruleBody(".players-row")).not.toMatch(/flex\s*:/);
 
-    expect(ruleBody(".dice-toolbar")).toMatch(/margin-left:\s*auto/);
+    expect(ruleBody(".dice-toolbar")).toMatch(/box-sizing:\s*border-box/);
     expect(ruleBody(".dice-controls")).toMatch(/flex-direction:\s*column/);
     expect(ruleBody(".dice-header")).toMatch(/width:\s*0/);
     expect(ruleBody(".dice-header")).toMatch(/min-width:\s*100%/);

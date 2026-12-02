@@ -423,9 +423,12 @@ body {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-rows: max-content;
+  align-content: start;
+  column-gap: 0.85rem;
+  row-gap: 0.45rem;
 }
 
 #table-main > * {
@@ -463,16 +466,20 @@ body {
 }
 
 .table-top-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.45rem 0.85rem;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: stretch;
   min-width: 0;
 }
 
 .table-top-row > .players-row {
-  flex: 1 1 12rem;
+  grid-column: 1;
+  min-width: 0;
+}
+
+.table-top-row > .dice-toolbar {
+  grid-column: 2;
   min-width: 0;
 }
 
@@ -570,10 +577,10 @@ body {
 
 .board-row {
   position: relative;
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: subgrid;
   grid-template-rows: auto auto;
-  column-gap: 0.85rem;
   row-gap: 0.45rem;
   align-items: stretch;
 }
@@ -629,7 +636,7 @@ body {
 
 .pile-stack {
   display: grid;
-  grid-template-columns: minmax(0, auto);
+  grid-template-columns: minmax(0, 1fr);
   column-gap: 0.35rem;
   row-gap: 0.45rem;
   align-items: stretch;
@@ -639,7 +646,7 @@ body {
 /* Hidden nav buttons are display:none; keep one column so empty tracks
    do not still insert column-gap on both sides of the pile windows. */
 .pile-stack:has(> .deck-nav:not([hidden])) {
-  grid-template-columns: auto minmax(0, auto) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .pile-windows {
@@ -657,7 +664,7 @@ body {
 
 .decks-zone,
 .discards-zone {
-  min-width: calc(var(--card-width) + 1.2rem);
+  min-width: calc(var(--card-width) * 2 + 0.65rem + 1.2rem);
 }
 
 .decks-zone {
@@ -666,11 +673,6 @@ body {
 
 .discards-zone {
   grid-row: 2;
-}
-
-.pile-stack.is-pair .decks-zone,
-.pile-stack.is-pair .discards-zone {
-  min-width: calc(var(--card-width) * 2 + 0.65rem + 1.2rem);
 }
 
 .decks {
@@ -1091,7 +1093,7 @@ body {
      so two piles plus play stay side-by-side instead of stacking play under
      the deck window. Default play overlays the board-row; it is not a row. */
   .board-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: subgrid;
     grid-template-rows: auto auto;
   }
 
@@ -1445,8 +1447,7 @@ body {
 }
 
 .dice-toolbar {
-  flex: 0 0 auto;
-  margin-left: auto;
+  box-sizing: border-box;
   max-width: 100%;
   display: flex;
   flex-direction: column;
