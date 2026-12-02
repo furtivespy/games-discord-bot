@@ -51,6 +51,7 @@ import {
   dieSidesFromDataset,
   formatVisualRollSummary,
   gameChannelUrl,
+  invalidDiceControlForError,
   newActionRequestId,
   parseActionCount,
   parseDiceMultiplier,
@@ -63,6 +64,7 @@ import {
   visualRollActionBody,
   visualRollDiceRequests,
   type DeckActionKind,
+  type DiceRollSource,
   type HandActionKind,
   type StandardDieSides,
 } from "./visualActions";
@@ -310,6 +312,8 @@ function setTableVisible(visible: boolean) {
     stopSnapshotPolling();
     pendingSnapshot = null;
     resetHistoryHighlightState();
+    setDiceResult(null);
+    setDiceError(null);
     const status = document.getElementById("game-status");
     if (status) {
       status.hidden = true;
@@ -1563,6 +1567,7 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
     lastCustomDiceSignature = "";
     diceRollSeq += 1;
     setDiceResult(null);
+    setDiceError(null);
     diceScene?.clear();
   }
   appliedChannelId = channelId;
@@ -1622,6 +1627,32 @@ function setDiceButtonsDisabled(disabled: boolean) {
   }
 }
 
+function setDiceError(
+  text: string | null,
+  invalidControl?: HTMLElement | null
+) {
+  const el = document.getElementById("dice-error");
+  const value = typeof text === "string" ? text.trim() : "";
+  if (el) {
+    el.textContent = value;
+    el.hidden = !value;
+  }
+  const controls = document.querySelectorAll<HTMLElement>(
+    "#dice-expression-input, #dice-multiplier-input, #dice-custom-select"
+  );
+  for (const control of controls) {
+    if (value && control === invalidControl) {
+      control.setAttribute("aria-invalid", "true");
+    } else {
+      control.removeAttribute("aria-invalid");
+    }
+  }
+  if (value) {
+    diceRollSeq += 1;
+    setDiceResult(null);
+  }
+}
+
 function setDiceResult(text: string | null) {
   const el = document.getElementById("dice-result");
   if (!el) return;
@@ -1635,6 +1666,7 @@ function setDiceResult(text: string | null) {
     el.hidden = true;
     return;
   }
+  setDiceError(null);
   el.textContent = value;
   el.hidden = false;
   diceResultTimer = window.setTimeout(() => {
@@ -1672,17 +1704,19 @@ async function submitDiceRoll(
   request:
     | { sides: StandardDieSides }
     | { expression: string }
-    | { customDie: string }
+    | { customDie: string },
+  source: DiceRollSource
 ) {
   if (diceRollInFlight || !activeSession) return;
   const session = activeSession;
   const channelId = liveSelectedChannelId(session.config.channelId);
   const guildId = session.guildId || session.config.guildId;
   if (!channelId || !guildId) {
-    setActionNotice(ACTION_ERROR_MESSAGES.missing_channel);
+    setDiceError(ACTION_ERROR_MESSAGES.missing_channel);
     return;
   }
 
+  setDiceError(null);
   diceRollInFlight = true;
   setDiceButtonsDisabled(true);
   const rollToken = ++diceRollSeq;
@@ -1710,16 +1744,18 @@ async function submitDiceRoll(
     const parsed = await readVisualRollResponse(response);
     if (rollToken !== diceRollSeq) return;
     if (parsed.kind === "http_error") {
-      setActionNotice(
+      const invalidId = invalidDiceControlForError(source, parsed.payload.error);
+      setDiceError(
         visualActionErrorMessage(
           parsed.payload.error,
           typeof parsed.payload.message === "string" ? parsed.payload.message : null
-        )
+        ),
+        invalidId ? document.getElementById(invalidId) : null
       );
       return;
     }
     if (parsed.kind === "invalid_body") {
-      setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+      setDiceError(ACTION_ERROR_MESSAGES.action_failed);
       return;
     }
 
@@ -1746,7 +1782,7 @@ async function submitDiceRoll(
     setDiceResult(summary);
   } catch {
     if (rollToken === diceRollSeq) {
-      setActionNotice(ACTION_ERROR_MESSAGES.action_failed);
+      setDiceError(ACTION_ERROR_MESSAGES.action_failed);
     }
   } finally {
     diceRollInFlight = false;
@@ -1764,6 +1800,7 @@ function bindDiceToolbar() {
     "dice-multiplier-input"
   ) as HTMLInputElement | null;
   multiplierInput?.addEventListener("input", () => {
+    setDiceError(null);
     const sanitized = sanitizeDiceMultiplierInput(multiplierInput.value);
     if (multiplierInput.value !== sanitized) {
       multiplierInput.value = sanitized;
@@ -1775,6 +1812,7 @@ function bindDiceToolbar() {
   });
 
   root.addEventListener("click", (event) => {
+    if (diceRollInFlight) return;
     const target = event.target as HTMLElement | null;
     const btn = target?.closest<HTMLButtonElement>("button.die-btn");
     if (!btn) return;
@@ -1788,7 +1826,7 @@ function bindDiceToolbar() {
       } else {
         const parsed = parseDiceMultiplier(raw);
         if (parsed == null) {
-          setActionNotice(ACTION_ERROR_MESSAGES.invalid_dice_multiplier);
+          setDiceError(ACTION_ERROR_MESSAGES.invalid_dice_multiplier, multiplierInput);
           multiplierInput.focus();
           return;
         }
@@ -1796,37 +1834,45 @@ function bindDiceToolbar() {
         multiplierInput.value = String(parsed);
       }
     }
-    void submitDiceRoll(dieButtonRollRequest(sides, multiplier));
+    void submitDiceRoll(dieButtonRollRequest(sides, multiplier), "die_button");
   });
 
   const form = document.getElementById("dice-custom-form");
   const input = document.getElementById(
     "dice-expression-input"
   ) as HTMLInputElement | null;
+  input?.addEventListener("input", () => {
+    setDiceError(null);
+  });
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (diceRollInFlight) return;
     const expression = input?.value.trim() ?? "";
     if (!expression) {
-      setActionNotice(ACTION_ERROR_MESSAGES.invalid_roll_expression);
+      setDiceError(ACTION_ERROR_MESSAGES.invalid_roll_expression, input);
       input?.focus();
       return;
     }
-    void submitDiceRoll({ expression });
+    void submitDiceRoll({ expression }, "expression");
   });
 
   const customDieForm = document.getElementById("dice-custom-die-form");
   const customDieSelect = document.getElementById(
     "dice-custom-select"
   ) as HTMLSelectElement | null;
+  customDieSelect?.addEventListener("change", () => {
+    setDiceError(null);
+  });
   customDieForm?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (diceRollInFlight) return;
     const customDie = customDieSelect?.value.trim() ?? "";
     if (!customDie) {
-      setActionNotice(ACTION_ERROR_MESSAGES.invalid_custom_die);
+      setDiceError(ACTION_ERROR_MESSAGES.invalid_custom_die, customDieSelect);
       customDieSelect?.focus();
       return;
     }
-    void submitDiceRoll({ customDie });
+    void submitDiceRoll({ customDie }, "custom_die");
   });
 }
 

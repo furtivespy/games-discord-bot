@@ -278,6 +278,29 @@ export function dieButtonRollRequest(
   return { expression: `${safeMultiplier}d${sides}` };
 }
 
+export type DiceRollSource = "die_button" | "expression" | "custom_die";
+export type DiceControlId =
+  | "dice-multiplier-input"
+  | "dice-expression-input"
+  | "dice-custom-select";
+
+export function invalidDiceControlForError(
+  source: DiceRollSource,
+  errorCode: unknown
+): DiceControlId | null {
+  const code = String(errorCode || "").trim();
+  if (source === "expression" && code === "invalid_roll_expression") {
+    return "dice-expression-input";
+  }
+  if (source === "custom_die" && code === "invalid_custom_die") {
+    return "dice-custom-select";
+  }
+  if (source === "die_button" && code === "invalid_dice_multiplier") {
+    return "dice-multiplier-input";
+  }
+  return null;
+}
+
 export type VisualRollDie = {
   sides: StandardDieSides;
   landedFaceIndex: number;
