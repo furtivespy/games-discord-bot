@@ -708,7 +708,7 @@ describe("embedded HTTP origin", () => {
 
     expect(ruleBody("#table-main")).toMatch(/display:\s*grid/);
     expect(ruleBody("#table-main")).toMatch(
-      /grid-template-columns:\s*minmax\(calc\(var\(--card-width\)\s*\+\s*1\.8rem\),\s*1fr\)\s+auto/
+      /grid-template-columns:\s*minmax\(calc\(var\(--card-width\)\s*\+\s*1\.8rem\),\s*1fr\)\s+max-content/
     );
     expect(ruleBody(".table-top-row")).toMatch(/display:\s*grid/);
     expect(ruleBody(".table-top-row")).toMatch(/grid-template-columns:\s*subgrid/);

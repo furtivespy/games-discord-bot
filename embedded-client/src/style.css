@@ -424,7 +424,7 @@ body {
   min-height: 0;
   overflow: auto;
   display: grid;
-  grid-template-columns: minmax(calc(var(--card-width) + 1.8rem), 1fr) auto;
+  grid-template-columns: minmax(calc(var(--card-width) + 1.8rem), 1fr) max-content;
   grid-auto-rows: max-content;
   align-content: start;
   column-gap: 0.85rem;
