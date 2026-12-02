@@ -51,6 +51,7 @@ import {
   dieSidesFromDataset,
   formatVisualRollSummary,
   gameChannelUrl,
+  invalidDiceControlForError,
   newActionRequestId,
   parseActionCount,
   parseDiceMultiplier,
@@ -63,6 +64,7 @@ import {
   visualRollActionBody,
   visualRollDiceRequests,
   type DeckActionKind,
+  type DiceRollSource,
   type HandActionKind,
   type StandardDieSides,
 } from "./visualActions";
@@ -1646,6 +1648,7 @@ function setDiceError(
     }
   }
   if (value) {
+    diceRollSeq += 1;
     setDiceResult(null);
   }
 }
@@ -1701,7 +1704,8 @@ async function submitDiceRoll(
   request:
     | { sides: StandardDieSides }
     | { expression: string }
-    | { customDie: string }
+    | { customDie: string },
+  source: DiceRollSource
 ) {
   if (diceRollInFlight || !activeSession) return;
   const session = activeSession;
@@ -1740,18 +1744,13 @@ async function submitDiceRoll(
     const parsed = await readVisualRollResponse(response);
     if (rollToken !== diceRollSeq) return;
     if (parsed.kind === "http_error") {
-      const invalidControl =
-        "expression" in request
-          ? document.getElementById("dice-expression-input")
-          : "customDie" in request
-            ? document.getElementById("dice-custom-select")
-            : null;
+      const invalidId = invalidDiceControlForError(source, parsed.payload.error);
       setDiceError(
         visualActionErrorMessage(
           parsed.payload.error,
           typeof parsed.payload.message === "string" ? parsed.payload.message : null
         ),
-        invalidControl
+        invalidId ? document.getElementById(invalidId) : null
       );
       return;
     }
@@ -1813,6 +1812,7 @@ function bindDiceToolbar() {
   });
 
   root.addEventListener("click", (event) => {
+    if (diceRollInFlight) return;
     const target = event.target as HTMLElement | null;
     const btn = target?.closest<HTMLButtonElement>("button.die-btn");
     if (!btn) return;
@@ -1834,7 +1834,7 @@ function bindDiceToolbar() {
         multiplierInput.value = String(parsed);
       }
     }
-    void submitDiceRoll(dieButtonRollRequest(sides, multiplier));
+    void submitDiceRoll(dieButtonRollRequest(sides, multiplier), "die_button");
   });
 
   const form = document.getElementById("dice-custom-form");
@@ -1846,13 +1846,14 @@ function bindDiceToolbar() {
   });
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (diceRollInFlight) return;
     const expression = input?.value.trim() ?? "";
     if (!expression) {
       setDiceError(ACTION_ERROR_MESSAGES.invalid_roll_expression, input);
       input?.focus();
       return;
     }
-    void submitDiceRoll({ expression });
+    void submitDiceRoll({ expression }, "expression");
   });
 
   const customDieForm = document.getElementById("dice-custom-die-form");
@@ -1864,13 +1865,14 @@ function bindDiceToolbar() {
   });
   customDieForm?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (diceRollInFlight) return;
     const customDie = customDieSelect?.value.trim() ?? "";
     if (!customDie) {
       setDiceError(ACTION_ERROR_MESSAGES.invalid_custom_die, customDieSelect);
       customDieSelect?.focus();
       return;
     }
-    void submitDiceRoll({ customDie });
+    void submitDiceRoll({ customDie }, "custom_die");
   });
 }
 

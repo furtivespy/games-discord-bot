@@ -1241,7 +1241,7 @@ describe("hand zone stays at the bottom of the table", () => {
           <div class="player-count">${count}</div>
         </div>`;
 
-      const buildHtml = (playersBody) => `<!doctype html>
+      const buildHtml = (playersBody, { tallSidePanel = false } = {}) => `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -1249,7 +1249,7 @@ describe("hand zone stays at the bottom of the table", () => {
   </head>
   <body>
     <div id="app" class="connected">
-      <aside id="side-panel"><p>status</p></aside>
+      <aside id="side-panel">${tallSidePanel ? '<div style="height: 360px">status</div>' : "<p>status</p>"}</aside>
       <div id="table">
         <div id="table-main">
           <div class="table-top-row">
@@ -1332,7 +1332,7 @@ describe("hand zone stays at the bottom of the table", () => {
   </body>
 </html>`;
 
-      const teamHtml = buildHtml(`
+      const teamPlayersBody = `
         <div id="other-players-list" class="players-rail has-teams">
           <div class="player-team-group">
             <p class="player-team-label">Team A</p>
@@ -1350,9 +1350,9 @@ describe("hand zone stays at the bottom of the table", () => {
               ${chip("CA", "Casey", "0 cards")}
             </div>
           </div>
-        </div>`);
+        </div>`;
 
-      const team1280 = await measureLayout(teamHtml, { width: 1280, height: 800 });
+      const team1280 = await measureLayout(buildHtml(teamPlayersBody), { width: 1280, height: 800 });
       expect(team1280.idle.teamsSameRow).toBe(true);
       expect(Math.abs(team1280.idle.diceTop - team1280.idle.playersTop)).toBeLessThanOrEqual(2);
       expect(Math.abs(team1280.withLongResult.diceWidth - team1280.idle.diceWidth)).toBeLessThanOrEqual(1);
@@ -1360,20 +1360,41 @@ describe("hand zone stays at the bottom of the table", () => {
       expect(team1280.withLongResult.teamsSameRow).toBe(true);
       expect(team1280.withError.teamsSameRow).toBe(true);
       expect(team1280.withLongResult.overflowX).toBe(false);
+      expect(team1280.withError.overflowX).toBe(false);
 
-      const populatedHtml = buildHtml(`
+      const team700 = await measureLayout(
+        buildHtml(teamPlayersBody, { tallSidePanel: true }),
+        { width: 700, height: 800 }
+      );
+      expect(team700.idle.boardTop).toBeLessThan(800);
+      expect(Math.abs(team700.idle.diceTop - team700.idle.playersTop)).toBeLessThanOrEqual(2);
+      expect(Math.abs(team700.withLongResult.diceWidth - team700.idle.diceWidth)).toBeLessThanOrEqual(1);
+      expect(Math.abs(team700.withLongResult.diceTop - team700.idle.playersTop)).toBeLessThanOrEqual(2);
+      expect(team700.withLongResult.boardTop).toBeLessThan(800);
+      expect(Math.abs(team700.withError.diceWidth - team700.idle.diceWidth)).toBeLessThanOrEqual(1);
+      expect(Math.abs(team700.withError.diceTop - team700.idle.playersTop)).toBeLessThanOrEqual(2);
+      expect(team700.withLongResult.overflowX).toBe(false);
+      expect(team700.withError.overflowX).toBe(false);
+
+      const populatedHtml = buildHtml(
+        `
         <div id="other-players-list" class="players-rail">
           ${chip("QT", "QA Tester", "5 cards", true)}
           ${chip("RI", "Riley", "1 card")}
           ${chip("SA", "Sam", "4 cards")}
-        </div>`);
+        </div>`,
+        { tallSidePanel: true }
+      );
 
       const populated700 = await measureLayout(populatedHtml, { width: 700, height: 800 });
       expect(populated700.idle.chipRows).toBe(1);
       expect(Math.abs(populated700.idle.diceTop - populated700.idle.playersTop)).toBeLessThanOrEqual(2);
       expect(Math.abs(populated700.withLongResult.diceWidth - populated700.idle.diceWidth)).toBeLessThanOrEqual(1);
       expect(Math.abs(populated700.withLongResult.diceTop - populated700.idle.playersTop)).toBeLessThanOrEqual(2);
+      expect(Math.abs(populated700.withError.diceWidth - populated700.idle.diceWidth)).toBeLessThanOrEqual(1);
+      expect(Math.abs(populated700.withError.diceTop - populated700.idle.playersTop)).toBeLessThanOrEqual(2);
       expect(populated700.withLongResult.overflowX).toBe(false);
+      expect(populated700.withError.overflowX).toBe(false);
     },
     30000
   );

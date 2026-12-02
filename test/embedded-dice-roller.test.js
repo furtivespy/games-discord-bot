@@ -33,6 +33,7 @@ const {
   dieButtonRollRequest,
   dieSidesFromDataset,
   formatVisualRollSummary,
+  invalidDiceControlForError,
   parseDiceMultiplier,
   readVisualRollResponse,
   sanitizeDiceMultiplierInput,
@@ -755,6 +756,26 @@ describe("embedded-client visual roll helpers", () => {
       guildId: "g1",
       requestId: "req_expr_1234",
     });
+  });
+
+  test("invalidDiceControlForError marks only matching validation errors for the originating control", () => {
+    expect(invalidDiceControlForError("expression", "invalid_roll_expression")).toBe(
+      "dice-expression-input"
+    );
+    expect(invalidDiceControlForError("custom_die", "invalid_custom_die")).toBe(
+      "dice-custom-select"
+    );
+    expect(invalidDiceControlForError("die_button", "invalid_dice_multiplier")).toBe(
+      "dice-multiplier-input"
+    );
+    // Multiplier die-button rolls send `{ expression: "2d6" }` — never blame the expression textbox.
+    expect(invalidDiceControlForError("die_button", "invalid_roll_expression")).toBeNull();
+    // Non-validation HTTP errors must not mark inputs invalid.
+    for (const err of ["unauthorized", "not_a_player", "no_game", "try_again", "action_failed", null]) {
+      expect(invalidDiceControlForError("expression", err)).toBeNull();
+      expect(invalidDiceControlForError("custom_die", err)).toBeNull();
+      expect(invalidDiceControlForError("die_button", err)).toBeNull();
+    }
   });
 
   test("parseDiceMultiplier, sanitizeDiceMultiplierInput, and dieButtonRollRequest enforce 1..20 whole numbers", () => {

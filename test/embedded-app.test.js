@@ -699,7 +699,7 @@ describe("embedded HTTP origin", () => {
       /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players"[\s\S]*id="dice-toolbar"[\s\S]*id="board-row"/
     );
     expect(html).toMatch(
-      /id="dice-toolbar"[\s\S]*<h2[^>]*>Dice<\/h2>[\s\S]*id="dice-buttons"[\s\S]*id="dice-multiplier-input"[^>]*value="1"[\s\S]*class="dice-multiplier-sep"[^>]*>x<\/span>[\s\S]*data-die-sides="4"[\s\S]*id="dice-custom-form"[\s\S]*id="dice-expression-input"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-expression-submit"[^>]*>\s*Roll\s*<\/button>[\s\S]*id="dice-error"[^>]*role="alert"[^>]*hidden/
+      /id="dice-toolbar"[\s\S]*<h2[^>]*>Dice<\/h2>[\s\S]*id="dice-buttons"[\s\S]*id="dice-multiplier-input"[^>]*value="1"[^>]*aria-describedby="dice-error"[\s\S]*class="dice-multiplier-sep"[^>]*>x<\/span>[\s\S]*data-die-sides="4"[\s\S]*id="dice-custom-form"[\s\S]*id="dice-expression-input"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-expression-submit"[^>]*>\s*Roll\s*<\/button>[\s\S]*id="dice-custom-select"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-error"[^>]*role="alert"[^>]*hidden/
     );
     expect(html).not.toMatch(/id="dice-toolbar"[\s\S]*id="table-stage"/);
 
