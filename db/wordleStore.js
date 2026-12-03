@@ -18,6 +18,7 @@ function openWordleDatabase(dbPath) {
       enabled INTEGER NOT NULL DEFAULT 1,
       last_prompt_date TEXT,
       last_picker_id TEXT,
+      all_time_backfill_at TEXT,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -31,6 +32,7 @@ function openWordleDatabase(dbPath) {
       start_word TEXT,
       remaining_counts TEXT,
       after_guess_1 INTEGER,
+      after_guess_2 INTEGER,
       message_id TEXT NOT NULL,
       source TEXT NOT NULL,
       created_at INTEGER NOT NULL,
@@ -44,12 +46,23 @@ function openWordleDatabase(dbPath) {
       ON wordle_results (guild_id, message_id);
   `);
 
+  const configColumns = db
+    .query("PRAGMA table_info(wordle_config)")
+    .all()
+    .map((c) => c.name);
+  if (!configColumns.includes("all_time_backfill_at")) {
+    db.exec("ALTER TABLE wordle_config ADD COLUMN all_time_backfill_at TEXT");
+  }
+
   const columns = db
     .query("PRAGMA table_info(wordle_results)")
     .all()
     .map((c) => c.name);
   if (!columns.includes("after_guess_1")) {
     db.exec("ALTER TABLE wordle_results ADD COLUMN after_guess_1 INTEGER");
+  }
+  if (!columns.includes("after_guess_2")) {
+    db.exec("ALTER TABLE wordle_results ADD COLUMN after_guess_2 INTEGER");
   }
   return db;
 }
@@ -64,6 +77,7 @@ function mapConfigRow(row) {
     enabled: Boolean(row.enabled),
     lastPromptDate: row.last_prompt_date ?? null,
     lastPickerId: row.last_picker_id ?? null,
+    allTimeBackfillAt: row.all_time_backfill_at ?? null,
     updatedAt: row.updated_at ?? null,
   };
 }
@@ -96,6 +110,7 @@ function mapResultRow(row) {
     startWord: row.start_word ?? null,
     remaining,
     afterGuess1: row.after_guess_1 ?? null,
+    afterGuess2: row.after_guess_2 ?? null,
     messageId: row.message_id,
     source: row.source,
     createdAt: row.created_at,
@@ -122,7 +137,7 @@ class WordleStore {
     const row = this.db
       .query(
         `SELECT guild_id, channel_id, prompt_time, timezone, enabled,
-                last_prompt_date, last_picker_id, updated_at
+                last_prompt_date, last_picker_id, all_time_backfill_at, updated_at
          FROM wordle_config
          WHERE guild_id = ?`
       )
@@ -134,7 +149,7 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, channel_id, prompt_time, timezone, enabled,
-                last_prompt_date, last_picker_id, updated_at
+                last_prompt_date, last_picker_id, all_time_backfill_at, updated_at
          FROM wordle_config
          WHERE enabled = 1`
       )
@@ -152,19 +167,25 @@ class WordleStore {
     const existing = this.getConfig(guildId);
     const lastPromptDate = existing?.lastPromptDate ?? null;
     const lastPickerId = existing?.lastPickerId ?? null;
+    const channelChanged =
+      existing != null && existing.channelId !== String(channelId);
+    const allTimeBackfillAt = channelChanged
+      ? null
+      : (existing?.allTimeBackfillAt ?? null);
 
     this.db
       .query(
         `INSERT INTO wordle_config (
            guild_id, channel_id, prompt_time, timezone, enabled,
-           last_prompt_date, last_picker_id, updated_at
+           last_prompt_date, last_picker_id, all_time_backfill_at, updated_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (guild_id) DO UPDATE SET
            channel_id = excluded.channel_id,
            prompt_time = excluded.prompt_time,
            timezone = excluded.timezone,
            enabled = excluded.enabled,
+           all_time_backfill_at = excluded.all_time_backfill_at,
            updated_at = datetime('now')`
       )
       .run(
@@ -174,9 +195,22 @@ class WordleStore {
         String(timezone),
         enabled ? 1 : 0,
         lastPromptDate,
-        lastPickerId
+        lastPickerId,
+        allTimeBackfillAt
       );
 
+    return this.getConfig(guildId);
+  }
+
+  recordAllTimeBackfill(guildId, timestamp = new Date().toISOString()) {
+    this.db
+      .query(
+        `UPDATE wordle_config
+         SET all_time_backfill_at = ?,
+             updated_at = datetime('now')
+         WHERE guild_id = ?`
+      )
+      .run(String(timestamp), String(guildId));
     return this.getConfig(guildId);
   }
 
@@ -219,9 +253,9 @@ class WordleStore {
       .query(
         `INSERT INTO wordle_results (
            guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-           start_word, remaining_counts, after_guess_1, message_id, source, created_at
+           start_word, remaining_counts, after_guess_1, after_guess_2, message_id, source, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (guild_id, user_id, puzzle_date) DO UPDATE SET
            nyt_number = excluded.nyt_number,
            score = excluded.score,
@@ -229,6 +263,7 @@ class WordleStore {
            start_word = excluded.start_word,
            remaining_counts = excluded.remaining_counts,
            after_guess_1 = excluded.after_guess_1,
+           after_guess_2 = excluded.after_guess_2,
            message_id = excluded.message_id,
            source = excluded.source,
            created_at = excluded.created_at`
@@ -243,6 +278,7 @@ class WordleStore {
         entry.startWord ?? null,
         remainingJson,
         entry.afterGuess1 ?? null,
+        entry.afterGuess2 ?? null,
         String(entry.messageId),
         String(entry.source),
         Number(entry.createdAt ?? Date.now())
@@ -259,9 +295,9 @@ class WordleStore {
       .query(
         `INSERT OR IGNORE INTO wordle_results (
            guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-           start_word, remaining_counts, after_guess_1, message_id, source, created_at
+           start_word, remaining_counts, after_guess_1, after_guess_2, message_id, source, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         String(entry.guildId),
@@ -273,6 +309,7 @@ class WordleStore {
         entry.startWord ?? null,
         remainingJson,
         entry.afterGuess1 ?? null,
+        entry.afterGuess2 ?? null,
         String(entry.messageId),
         String(entry.source),
         Number(entry.createdAt ?? Date.now())
@@ -295,7 +332,7 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                start_word, remaining_counts, after_guess_1, message_id, source, created_at
+                start_word, remaining_counts, after_guess_1, after_guess_2, message_id, source, created_at
          FROM wordle_results
          WHERE guild_id = ? AND puzzle_date = ?
          ORDER BY created_at ASC`
@@ -308,7 +345,7 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                start_word, remaining_counts, after_guess_1, message_id, source, created_at
+                start_word, remaining_counts, after_guess_1, after_guess_2, message_id, source, created_at
          FROM wordle_results
          WHERE guild_id = ? AND user_id = ?
          ORDER BY puzzle_date ASC`
@@ -322,7 +359,7 @@ class WordleStore {
       const rows = this.db
         .query(
           `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                  start_word, remaining_counts, after_guess_1, message_id, source, created_at
+                  start_word, remaining_counts, after_guess_1, after_guess_2, message_id, source, created_at
            FROM wordle_results
            WHERE guild_id = ? AND puzzle_date >= ?
            ORDER BY puzzle_date ASC`
@@ -334,7 +371,7 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                start_word, remaining_counts, after_guess_1, message_id, source, created_at
+                start_word, remaining_counts, after_guess_1, after_guess_2, message_id, source, created_at
          FROM wordle_results
          WHERE guild_id = ?
          ORDER BY puzzle_date ASC`

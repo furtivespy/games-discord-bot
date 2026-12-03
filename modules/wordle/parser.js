@@ -121,10 +121,17 @@ function parseScoredle(lines, headerIndex, match) {
 
   const afterGuess1 =
     score === 1 ? null : typeof rows[0].count === "number" ? rows[0].count : null;
+  const afterGuess2 =
+    score === 1 || score === 2
+      ? null
+      : typeof rows[1]?.count === "number"
+        ? rows[1].count
+        : null;
 
   return {
     ok: true,
     afterGuess1,
+    afterGuess2,
     result: {
       source: "scoredle",
       score,

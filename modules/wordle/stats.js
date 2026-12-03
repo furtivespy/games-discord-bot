@@ -94,6 +94,54 @@ function extractAfterGuess1(result) {
   return remaining[0] ?? null;
 }
 
+function extractAfterGuess2(result) {
+  if (!result || result.source !== "scoredle") return null;
+  if (
+    result.score === 1 ||
+    result.score === "1" ||
+    result.score === 2 ||
+    result.score === "2"
+  ) {
+    return null;
+  }
+  if (
+    typeof result.afterGuess2 === "number" &&
+    Number.isFinite(result.afterGuess2)
+  ) {
+    return result.afterGuess2;
+  }
+
+  const remaining = result.remaining;
+  if (!Array.isArray(remaining) || remaining.length < 2) return null;
+
+  if (result.score === "X" || result.score === "x") {
+    // All 6 rows have counts: with starting count -> length >= 7; without -> length <= 6.
+    if (remaining.length >= 7) return remaining[2] ?? null;
+    if (remaining.length === 2 && remaining[0] >= 2000) return null;
+    return remaining[1] ?? null;
+  }
+
+  const numericScore = Number(result.score);
+  if (!Number.isInteger(numericScore) || numericScore <= 2) {
+    return null;
+  }
+
+  if (remaining.length > numericScore) {
+    return remaining[2] ?? null;
+  }
+  if (remaining.length === numericScore) {
+    const looksLikeNoStartWithSolvedCount =
+      remaining[remaining.length - 1] === 1 && remaining[0] < 2000;
+    return looksLikeNoStartWithSolvedCount
+      ? (remaining[1] ?? null)
+      : (remaining[2] ?? null);
+  }
+  if (remaining.length === 2 && remaining[0] >= 2000) {
+    return null;
+  }
+  return remaining[1] ?? null;
+}
+
 function computePlayerStats(results, { today } = {}) {
   const sorted = [...results].sort((a, b) =>
     String(a.puzzleDate).localeCompare(String(b.puzzleDate))
@@ -114,6 +162,8 @@ function computePlayerStats(results, { today } = {}) {
   let hardModeCount = 0;
   let remainingSum = 0;
   let remainingCount = 0;
+  let remaining2Sum = 0;
+  let remaining2Count = 0;
 
   let bestStreak = 0;
   let runningStreak = 0;
@@ -133,6 +183,12 @@ function computePlayerStats(results, { today } = {}) {
     if (typeof after1 === "number" && Number.isFinite(after1)) {
       remainingSum += after1;
       remainingCount += 1;
+    }
+
+    const after2 = extractAfterGuess2(entry);
+    if (typeof after2 === "number" && Number.isFinite(after2)) {
+      remaining2Sum += after2;
+      remaining2Count += 1;
     }
 
     if (isLoss) {
@@ -185,6 +241,9 @@ function computePlayerStats(results, { today } = {}) {
     avgRemainingAfterGuess1:
       remainingCount > 0 ? remainingSum / remainingCount : null,
     scoredleRemainingCount: remainingCount,
+    avgRemainingAfterGuess2:
+      remaining2Count > 0 ? remaining2Sum / remaining2Count : null,
+    scoredleRemainingGuess2Count: remaining2Count,
   };
 }
 
@@ -353,6 +412,7 @@ module.exports = {
   getPeriodCutoffDate,
   scoreToNumeric,
   extractAfterGuess1,
+  extractAfterGuess2,
   computePlayerStats,
   computeLeaderboard,
   pickNextPlayer,

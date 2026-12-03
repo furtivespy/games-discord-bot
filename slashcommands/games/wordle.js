@@ -15,10 +15,10 @@ const { isQaUnlockAdminCommands } = require("../../modules/qaUnlock");
 const {
   ACTIVE_POOL_DAYS,
   LEADERBOARD_PERIODS,
+  buildDailyRecap,
   computeLeaderboard,
   computeNextPromptMoment,
   computePlayerStats,
-  formatPickerLine,
   formatPuzzleDate,
   getActivePoolCutoffDate,
   getPeriodCutoffDate,
@@ -120,7 +120,7 @@ class Wordle extends SlashCommand {
       .addSubcommand((sub) =>
         sub
           .setName("pick")
-          .setDescription("Pick tomorrow's starting-word player right now (admin)")
+          .setDescription("Post today's recap and pick tomorrow's starting-word player right now")
       )
       .addSubcommand((sub) =>
         sub
@@ -158,7 +158,7 @@ class Wordle extends SlashCommand {
       .addSubcommand((sub) =>
         sub
           .setName("backfill")
-          .setDescription("Import past Wordle/Scoredle results from channel history (admin)")
+          .setDescription("Import past Wordle/Scoredle results from channel history")
           .addIntegerOption((opt) =>
             opt
               .setName("days")
@@ -350,14 +350,6 @@ class Wordle extends SlashCommand {
   }
 
   async handlePick(interaction) {
-    if (!hasWordleAdminPermission(interaction)) {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      await interaction.editReply({
-        content: "You need Manage Server or Administrator permission to run `/wordle pick`.",
-      });
-      return;
-    }
-
     const config = this.client.wordleStore.getConfig(interaction.guildId);
     if (!config) {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -367,7 +359,8 @@ class Wordle extends SlashCommand {
       return;
     }
 
-    const cutoff = getActivePoolCutoffDate(Date.now(), config.timezone);
+    const nowMs = Date.now();
+    const cutoff = getActivePoolCutoffDate(nowMs, config.timezone);
     const activeIds = this.client.wordleStore.getActiveUserIds(
       interaction.guildId,
       cutoff
@@ -382,16 +375,19 @@ class Wordle extends SlashCommand {
       return;
     }
 
-    const line = formatPickerLine(pickerId);
-    const allowedMentions = { users: [pickerId] };
+    const today = formatPuzzleDate(nowMs, config.timezone);
+    const todayResults = this.client.wordleStore.getResultsForDate(
+      interaction.guildId,
+      today
+    );
+    const payload = buildDailyRecap(todayResults, pickerId, {
+      resolveName: (userId) => resolveMemberName(interaction, userId),
+    });
 
     if (interaction.channelId === config.channelId) {
       await interaction.deferReply();
       this.client.wordleStore.recordManualPick(interaction.guildId, pickerId);
-      await interaction.editReply({
-        content: line,
-        allowedMentions,
-      });
+      await interaction.editReply(payload);
       return;
     }
 
@@ -407,7 +403,7 @@ class Wordle extends SlashCommand {
     }
 
     try {
-      await targetChannel.send({ content: line, allowedMentions });
+      await targetChannel.send(payload);
     } catch (err) {
       this.client?.logger?.error?.(err);
       await interaction.editReply({
@@ -418,7 +414,7 @@ class Wordle extends SlashCommand {
 
     this.client.wordleStore.recordManualPick(interaction.guildId, pickerId);
     await interaction.editReply({
-      content: `Picked ${resolveMemberName(interaction, pickerId)} and posted to <#${config.channelId}>.`,
+      content: `Picked ${resolveMemberName(interaction, pickerId)} and posted today's recap to <#${config.channelId}>.`,
     });
   }
 
@@ -448,6 +444,10 @@ class Wordle extends SlashCommand {
     const avgRemainingText =
       stats.avgRemainingAfterGuess1 !== null
         ? `${stats.avgRemainingAfterGuess1.toFixed(1)} (${stats.scoredleRemainingCount} Scoredle)`
+        : "N/A";
+    const avgRemaining2Text =
+      stats.avgRemainingAfterGuess2 !== null
+        ? `${stats.avgRemainingAfterGuess2.toFixed(1)} (${stats.scoredleRemainingGuess2Count} Scoredle)`
         : "N/A";
 
     const embed = new EmbedBuilder()
@@ -479,6 +479,12 @@ class Wordle extends SlashCommand {
         {
           name: "Avg Words Left After Guess 1",
           value: avgRemainingText,
+          inline: true,
+        },
+        {
+          name: "Avg Words Left After Guess 2",
+          value: avgRemaining2Text,
+          inline: true,
         },
         {
           name: "Guess Distribution",
@@ -542,17 +548,17 @@ class Wordle extends SlashCommand {
   async handleBackfill(interaction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    if (!hasWordleAdminPermission(interaction)) {
-      await interaction.editReply({
-        content: "You need Manage Server or Administrator permission to run `/wordle backfill`.",
-      });
-      return;
-    }
-
     const config = this.client.wordleStore.getConfig(interaction.guildId);
     if (!config) {
       await interaction.editReply({
         content: "Wordle is not configured yet. Run `/wordle setup` first.",
+      });
+      return;
+    }
+
+    if (config.allTimeBackfillAt) {
+      await interaction.editReply({
+        content: `An all-time Wordle backfill has already been completed for <#${config.channelId}>, so it won't be run again. New results are tracked automatically.`,
       });
       return;
     }
@@ -595,6 +601,10 @@ class Wordle extends SlashCommand {
         content: "A Wordle backfill is already running for this server.",
       });
       return;
+    }
+
+    if (days === null) {
+      this.client.wordleStore.recordAllTimeBackfill(interaction.guildId);
     }
 
     const dateRange =

@@ -149,4 +149,118 @@ describe("WordleStore SQLite persistence (FUR-324)", () => {
       }
     });
   });
+
+  test("tracks allTimeBackfillAt across reopens, preserves on same channel, and resets on channel change", () => {
+    withTempStore(({ dbPath }) => {
+      const store1 = new WordleStore({ dbPath });
+      store1.upsertConfig({
+        guildId: "g1",
+        channelId: "c1",
+        time: "20:00",
+        timezone: "America/New_York",
+      });
+      expect(store1.getConfig("g1").allTimeBackfillAt).toBeNull();
+
+      store1.recordAllTimeBackfill("g1", "2026-12-03T12:00:00.000Z");
+      expect(store1.getConfig("g1").allTimeBackfillAt).toBe(
+        "2026-12-03T12:00:00.000Z"
+      );
+
+      // Updating schedule on the same channel preserves allTimeBackfillAt
+      store1.upsertConfig({
+        guildId: "g1",
+        channelId: "c1",
+        time: "21:00",
+        timezone: "America/New_York",
+      });
+      expect(store1.getConfig("g1").allTimeBackfillAt).toBe(
+        "2026-12-03T12:00:00.000Z"
+      );
+      store1.close();
+
+      // Persists across DB reopen
+      const store2 = new WordleStore({ dbPath });
+      expect(store2.getConfig("g1").allTimeBackfillAt).toBe(
+        "2026-12-03T12:00:00.000Z"
+      );
+
+      // Switching to a different channel resets allTimeBackfillAt
+      store2.upsertConfig({
+        guildId: "g1",
+        channelId: "c2",
+        time: "21:00",
+        timezone: "America/New_York",
+      });
+      expect(store2.getConfig("g1").allTimeBackfillAt).toBeNull();
+      store2.close();
+    });
+  });
+
+  test("persists afterGuess2 and migrates legacy DBs without new columns", () => {
+    withTempStore(({ dbPath }) => {
+      const { Database } = require("bun:sqlite");
+      const legacy = new Database(dbPath, { create: true });
+      legacy.exec(`
+        CREATE TABLE wordle_config (
+          guild_id TEXT NOT NULL PRIMARY KEY,
+          channel_id TEXT NOT NULL,
+          prompt_time TEXT NOT NULL DEFAULT '20:00',
+          timezone TEXT NOT NULL DEFAULT 'America/New_York',
+          enabled INTEGER NOT NULL DEFAULT 1,
+          last_prompt_date TEXT,
+          last_picker_id TEXT,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE wordle_results (
+          guild_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          puzzle_date TEXT NOT NULL,
+          nyt_number INTEGER,
+          score TEXT NOT NULL,
+          hard_mode INTEGER NOT NULL DEFAULT 0,
+          start_word TEXT,
+          remaining_counts TEXT,
+          after_guess_1 INTEGER,
+          message_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (guild_id, user_id, puzzle_date)
+        );
+        INSERT INTO wordle_config (guild_id, channel_id) VALUES ('g1', 'c1');
+        INSERT INTO wordle_results (guild_id, user_id, puzzle_date, score, remaining_counts, after_guess_1, message_id, source, created_at)
+        VALUES ('g1', 'u1', '2026-12-01', '5', '[14855,233,21,9,2]', 233, 'm-legacy', 'scoredle', 1000);
+      `);
+      legacy.close();
+
+      const store = new WordleStore({ dbPath });
+      try {
+        expect(store.getConfig("g1").allTimeBackfillAt).toBeNull();
+        const existing = store.getResultsForUser("g1", "u1");
+        expect(existing).toHaveLength(1);
+        expect(existing[0].afterGuess1).toBe(233);
+        expect(existing[0].afterGuess2).toBeNull();
+
+        store.upsertResult({
+          guildId: "g1",
+          userId: "u1",
+          puzzleDate: "2026-12-02",
+          score: 5,
+          hardMode: false,
+          startWord: "DEVIL",
+          remaining: [14855, 233, 21, 9, 2],
+          afterGuess1: 233,
+          afterGuess2: 21,
+          messageId: "m-new",
+          source: "scoredle",
+          createdAt: 2000,
+        });
+
+        const rows = store.getResultsForUser("g1", "u1");
+        expect(rows).toHaveLength(2);
+        expect(rows[1].afterGuess2).toBe(21);
+      } finally {
+        store.close();
+      }
+    });
+  });
 });
