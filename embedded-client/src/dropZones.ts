@@ -153,6 +153,19 @@ export function centralPlayRect(root: ZoneRoot): ClientRect | null {
   const rowRect = clientRectOf(row);
   const pileRect = clientRectOf(piles);
   if (rowRect && pileRect) {
+    const playAreaRect = clientRectOf(asElement(queryOne(root, '[data-zone="play-area"]')));
+    if (pileRect.left <= rowRect.left + 1) {
+      const targetRect = playAreaRect || rowRect;
+      if (targetRect.width > 8 && targetRect.height > 8) {
+        const width = targetRect.width / 2;
+        return {
+          left: targetRect.left + width,
+          top: targetRect.top,
+          width,
+          height: targetRect.height,
+        };
+      }
+    }
     const spanRight = playColumnRightEdge(root, pileRect.left);
     const available = spanRight - rowRect.left;
     if (available > 8) {
@@ -163,7 +176,6 @@ export function centralPlayRect(root: ZoneRoot): ClientRect | null {
         boardRect && boardRect.left + boardRect.width > pileRect.left + 1
       );
       if (boardSpansAbovePiles) {
-        const playAreaRect = clientRectOf(asElement(queryOne(root, '[data-zone="play-area"]')));
         const top = playAreaRect ? playAreaRect.top : pileRect.top;
         const height = rowRect.top + rowRect.height - top;
         if (height > 8) {

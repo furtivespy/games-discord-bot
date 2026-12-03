@@ -307,6 +307,42 @@ describe("hand-card drop zones", () => {
     expect(dropZoneAtPoint(zones, { x: 100, y: 400 }).id).toBe("play:playarea");
     expect(dropZoneAtPoint(zones, { x: 350, y: 400 }).id).toBe("play:default");
   });
+
+  test("stacked phone layout (<= 600px) keeps Game Board full-width and splits Play Area above stacked piles", () => {
+    const root = new FakeNode("DIV", "table");
+    const row = new FakeNode("SECTION", "board-row");
+    row.classList.add("board-row");
+    row.boundingRect = { left: 12, top: 100, width: 376, height: 820 };
+    const piles = new FakeNode("DIV", "pile-stack");
+    piles.classList.add("pile-stack");
+    piles.boundingRect = { left: 12, top: 516, width: 376, height: 404 };
+    piles.append(
+      zone("decks", { left: 12, top: 516, width: 376, height: 198 }),
+      zone("discards", { left: 12, top: 722, width: 376, height: 198 })
+    );
+    row.append(
+      zone("board", { left: 12, top: 100, width: 376, height: 200 }),
+      zone("play", { left: 12, top: 100, width: 376, height: 820 }, "play-drop-zone"),
+      zone("play-area", { left: 12, top: 308, width: 376, height: 200 }),
+      piles
+    );
+    root.append(row);
+
+    const zones = collectDropZones(root);
+    const playDefault = zones.find((item) => item.id === "play:default");
+    const gameboard = zones.find((item) => item.id === "play:gameboard");
+    const playarea = zones.find((item) => item.id === "play:playarea");
+
+    expect(gameboard.rect).toEqual({ left: 12, top: 100, width: 376, height: 200 });
+    expect(playarea.rect).toEqual({ left: 12, top: 308, width: 188, height: 200 });
+    expect(playDefault.rect).toEqual({ left: 200, top: 308, width: 188, height: 200 });
+
+    expect(dropZoneAtPoint(zones, { x: 300, y: 180 }).id).toBe("play:gameboard");
+    expect(dropZoneAtPoint(zones, { x: 100, y: 400 }).id).toBe("play:playarea");
+    expect(dropZoneAtPoint(zones, { x: 300, y: 400 }).id).toBe("play:default");
+    expect(dropZoneAtPoint(zones, { x: 200, y: 600 }).id).toBe("return");
+    expect(dropZoneAtPoint(zones, { x: 200, y: 800 }).id).toBe("discard");
+  });
 });
 
 function createFakeTile() {

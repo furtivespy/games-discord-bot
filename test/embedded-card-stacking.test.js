@@ -1630,16 +1630,24 @@ describe("hand zone stays at the bottom of the table", () => {
       expect(Math.abs(noPlayers.dice.left - noPlayers.pileStack.left)).toBeLessThanOrEqual(1);
       expect(Math.abs(noPlayers.dice.right - noPlayers.pileStack.right)).toBeLessThanOrEqual(1);
 
-      // Narrow and tight-desktop viewports keep a non-collapsing Column 1 floor and
-      // max-content Column 2 so Players/Board/Play Area never overlap Dice or Decks/Discard,
-      // deck nav arrows never collide with Decks/Discard, and tight desktop (850px stacked,
-      // 921px two-pane) fits with zero horizontal overflow or clipped Roll / > controls.
-      const narrow480 = await measureLayout(buildAlignmentHtml({ deckCount: 2 }), {
-        width: 480,
+      // Narrow phone widths (<= 600px) stack #table-main into a single full-width column
+      // (with deck nav buttons in a top row above Decks/Discard) so Roll and > never clip
+      // and #table-main never scrolls horizontally; 601px, 850px, and 921px keep the
+      // two-column subgrid with zero horizontal overflow and aligned columns.
+      const narrow400TwoDecks = await measureLayout(buildAlignmentHtml({ deckCount: 2 }), {
+        width: 400,
         height: 800,
       });
-      const narrow480ThreeDecks = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), {
-        width: 480,
+      const narrow400ThreeDecks = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), {
+        width: 400,
+        height: 800,
+      });
+      const narrow580ThreeDecks = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), {
+        width: 580,
+        height: 800,
+      });
+      const twoColBoundary620 = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), {
+        width: 620,
         height: 800,
       });
       const tightDesktop850 = await measureLayout(buildAlignmentHtml({ deckCount: 3 }), {
@@ -1651,7 +1659,34 @@ describe("hand zone stays at the bottom of the table", () => {
         height: 800,
       });
 
-      for (const sample of [narrow480, narrow480ThreeDecks, tightDesktop850, desktopBoundary921]) {
+      for (const sample of [narrow400TwoDecks, narrow400ThreeDecks, narrow580ThreeDecks]) {
+        expect(sample.tableMain.scrollWidth).toBeLessThanOrEqual(sample.tableMain.clientWidth + 1);
+        expect(sample.rollButton.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
+        expect(sample.players.bottom).toBeLessThanOrEqual(sample.dice.top + 1);
+        expect(sample.playArea.bottom).toBeLessThanOrEqual(sample.pileStack.top + 1);
+        expect(Math.abs(sample.players.width - sample.board.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.players.width - sample.playArea.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.dice.width - sample.pileStack.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.dice.width - sample.players.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.decks.width - sample.discards.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(sample.decks.width - sample.pileStack.width)).toBeLessThanOrEqual(1);
+        expect(sample.decks.width).toBeGreaterThanOrEqual(two.decks.width - 1);
+      }
+      for (const sample of [narrow400ThreeDecks, narrow580ThreeDecks]) {
+        expect(sample.navPrev).not.toBeNull();
+        expect(sample.navNext).not.toBeNull();
+        expect(sample.navPrev.left).toBeGreaterThanOrEqual(sample.tableMain.left - 1);
+        expect(sample.navNext.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
+        expect(sample.navPrev.right).toBeLessThanOrEqual(sample.navNext.left + 1);
+        expect(sample.navPrev.bottom).toBeLessThanOrEqual(sample.decks.top + 1);
+        expect(sample.navNext.bottom).toBeLessThanOrEqual(sample.decks.top + 1);
+      }
+
+      for (const sample of [twoColBoundary620, tightDesktop850, desktopBoundary921]) {
+        expect(sample.tableMain.scrollWidth).toBeLessThanOrEqual(sample.tableMain.clientWidth + 1);
+        expect(sample.rollButton.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
+        expect(sample.navNext.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
+        expect(sample.board.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
         expect(sample.players.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
         expect(sample.playArea.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
         expect(sample.players.right).toBeLessThanOrEqual(sample.dice.left + 1);
@@ -1661,24 +1696,13 @@ describe("hand zone stays at the bottom of the table", () => {
         expect(sample.discards.right).toBeLessThanOrEqual(sample.pileStack.right + 1);
         expect(Math.abs(sample.decks.width - two.decks.width)).toBeLessThanOrEqual(1);
         expect(Math.abs(sample.discards.width - two.discards.width)).toBeLessThanOrEqual(1);
-      }
-      expect(Math.abs(narrow480.dice.left - narrow480.decks.left)).toBeLessThanOrEqual(1);
-      expect(Math.abs(narrow480.dice.right - narrow480.decks.right)).toBeLessThanOrEqual(1);
-      for (const sample of [narrow480ThreeDecks, tightDesktop850, desktopBoundary921]) {
         expect(sample.navPrev).not.toBeNull();
         expect(sample.navNext).not.toBeNull();
         expect(sample.navPrev.right).toBeLessThanOrEqual(sample.decks.left + 1);
         expect(sample.decks.right).toBeLessThanOrEqual(sample.navNext.left + 1);
         expect(sample.discards.right).toBeLessThanOrEqual(sample.navNext.left + 1);
       }
-      // At 850px (stacked side-panel) and 921px (just above the desktop breakpoint),
-      // #table-main fits 3 decks without horizontal scroll or clipping Roll / > nav.
-      for (const sample of [tightDesktop850, desktopBoundary921]) {
-        expect(sample.tableMain.scrollWidth).toBeLessThanOrEqual(sample.tableMain.clientWidth + 1);
-        expect(sample.rollButton.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
-        expect(sample.navNext.right).toBeLessThanOrEqual(sample.tableMain.right + 1);
-        expect(sample.board.width).toBeGreaterThanOrEqual(REST_WIDTH_PX);
-      }
+      expect(Math.abs(twoColBoundary620.players.width - twoColBoundary620.playArea.width)).toBeLessThanOrEqual(1);
       expect(Math.abs(tightDesktop850.players.width - tightDesktop850.playArea.width)).toBeLessThanOrEqual(1);
       expect(desktopBoundary921.board.right).toBeLessThanOrEqual(desktopBoundary921.pileStack.left + 1);
       expect(Math.abs(desktopBoundary921.players.width - desktopBoundary921.board.width)).toBeLessThanOrEqual(1);
