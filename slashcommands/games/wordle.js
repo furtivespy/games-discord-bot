@@ -49,6 +49,16 @@ function resolveMemberName(interaction, userId) {
   return `User ${userId}`;
 }
 
+function resolveRecapName(interaction, userId) {
+  const member = interaction.guild?.members?.cache?.get?.(userId);
+  if (member?.displayName) return member.displayName;
+  if (member?.user?.username) return member.user.username;
+  if (interaction.user?.id === userId) {
+    return interaction.member?.displayName || interaction.user.username;
+  }
+  return `<@${userId}>`;
+}
+
 function formatDistribution(distribution, played) {
   const keys = ["1", "2", "3", "4", "5", "6", "X"];
   const maxCount = Math.max(1, ...keys.map((k) => distribution[k] || 0));
@@ -381,13 +391,13 @@ class Wordle extends SlashCommand {
       today
     );
     const payload = buildDailyRecap(todayResults, pickerId, {
-      resolveName: (userId) => resolveMemberName(interaction, userId),
+      resolveName: (userId) => resolveRecapName(interaction, userId),
     });
 
     if (interaction.channelId === config.channelId) {
       await interaction.deferReply();
-      this.client.wordleStore.recordManualPick(interaction.guildId, pickerId);
       await interaction.editReply(payload);
+      this.client.wordleStore.recordManualPick(interaction.guildId, pickerId);
       return;
     }
 
@@ -580,17 +590,31 @@ class Wordle extends SlashCommand {
       return;
     }
 
+    const freshConfig = this.client.wordleStore.getConfig(interaction.guildId);
+    if (!freshConfig || freshConfig.channelId !== config.channelId) {
+      await interaction.editReply({
+        content: "Wordle channel configuration changed before backfill started. Please try again.",
+      });
+      return;
+    }
+    if (freshConfig.allTimeBackfillAt) {
+      await interaction.editReply({
+        content: `An all-time Wordle backfill has already been completed for <#${freshConfig.channelId}>, so it won't be run again. New results are tracked automatically.`,
+      });
+      return;
+    }
+
     const days = interaction.options.getInteger("days");
     const summary = await runBackfill({
       store: this.client.wordleStore,
       guildId: interaction.guildId,
       channel,
-      config,
+      config: freshConfig,
       days,
       onProgress: async (progress) => {
         await interaction
           .editReply({
-            content: `Backfilling <#${config.channelId}>… scanned ${progress.scanned} messages (${progress.imported} imported so far).`,
+            content: `Backfilling <#${freshConfig.channelId}>… scanned ${progress.scanned} messages (${progress.imported} imported so far).`,
           })
           .catch(() => {});
       },
@@ -604,7 +628,11 @@ class Wordle extends SlashCommand {
     }
 
     if (days === null) {
-      this.client.wordleStore.recordAllTimeBackfill(interaction.guildId);
+      this.client.wordleStore.recordAllTimeBackfill(
+        interaction.guildId,
+        new Date().toISOString(),
+        freshConfig.channelId
+      );
     }
 
     const dateRange =

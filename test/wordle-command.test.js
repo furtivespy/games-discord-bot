@@ -298,7 +298,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
           expect(content).toContain("**Today's Wordle Recap:** 1 player");
           expect(content).toContain("Avg: **4.00**");
           expect(content).toContain("Starting word: **DEVIL**");
-          expect(content).toContain("Best: **4/6**");
+          expect(content).toContain("Best: **4/6** (<@user-2>)");
           expect(content).toContain(
             "🎲 <@user-2>, you're up to pick tomorrow's starting word!"
           );
@@ -497,6 +497,148 @@ describe("/wordle command & passive listener (FUR-324)", () => {
           expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
           expect(collectedReplyText(harness)).toContain("already been completed");
           expect(fetchCalls).toBe(callsAfterAllTime);
+        }
+      );
+    });
+  });
+
+  test("/wordle backfill failure leaves allTimeBackfillAt null, and channel switch mid-backfill does not lock the new channel", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch-1",
+        timezone: "America/New_York",
+      });
+
+      const failingChannel = {
+        id: "wordle-ch-1",
+        messages: {
+          fetch: async () => {
+            throw new Error("Discord API 500");
+          },
+        },
+      };
+
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => failingChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(wordleStore.getConfig("guild-1").allTimeBackfillAt).toBeNull();
+        }
+      );
+
+      // Channel switches during backfill -> finishing old backfill must NOT lock wordle-ch-2
+      const switchingChannel = {
+        id: "wordle-ch-1",
+        messages: {
+          fetch: async () => {
+            wordleStore.upsertConfig({
+              guildId: "guild-1",
+              channelId: "wordle-ch-2",
+              timezone: "America/New_York",
+            });
+            return [];
+          },
+        },
+      };
+
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => switchingChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(wordleStore.getConfig("guild-1").channelId).toBe("wordle-ch-2");
+          expect(wordleStore.getConfig("guild-1").allTimeBackfillAt).toBeNull();
+        }
+      );
+    });
+  });
+
+  test("/wordle stats reads legacy rows without afterGuess2 and shows N/A for 1/6-2/6-only players", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch",
+        timezone: "America/New_York",
+      });
+
+      // Legacy row: afterGuess2 is null, but remaining has [14855, 233, 21, 9, 2]
+      wordleStore.upsertResult({
+        guildId: "guild-1",
+        userId: "user-1",
+        puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
+        score: 5,
+        hardMode: false,
+        startWord: "DEVIL",
+        remaining: [14855, 233, 21, 9, 2],
+        afterGuess1: 233,
+        afterGuess2: null,
+        messageId: "m-legacy",
+        source: "scoredle",
+        createdAt: Date.now(),
+      });
+
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: { subcommand: "stats" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          const text = collectedReplyText(harness);
+          expect(text).toContain("233.0 (1 Scoredle)");
+          expect(text).toContain("21.0 (1 Scoredle)");
+        }
+      );
+
+      // Player with only a 2/6 solve -> Guess 1 has value, Guess 2 is N/A
+      wordleStore.upsertResult({
+        guildId: "guild-1",
+        userId: "user-2",
+        puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
+        score: 2,
+        hardMode: false,
+        startWord: "DEVIL",
+        remaining: [14855, 233],
+        afterGuess1: 233,
+        afterGuess2: null,
+        messageId: "m-solve2",
+        source: "scoredle",
+        createdAt: Date.now(),
+      });
+
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "stats",
+            users: { user: { id: "user-2", username: "Bob" } },
+          },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          const embedFields = harness.calls.editReply[0].embeds[0].data.fields;
+          const g1 = embedFields.find(
+            (f) => f.name === "Avg Words Left After Guess 1"
+          );
+          const g2 = embedFields.find(
+            (f) => f.name === "Avg Words Left After Guess 2"
+          );
+          expect(g1.value).toBe("233.0 (1 Scoredle)");
+          expect(g2.value).toBe("N/A");
         }
       );
     });

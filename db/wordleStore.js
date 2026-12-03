@@ -202,15 +202,30 @@ class WordleStore {
     return this.getConfig(guildId);
   }
 
-  recordAllTimeBackfill(guildId, timestamp = new Date().toISOString()) {
-    this.db
-      .query(
-        `UPDATE wordle_config
-         SET all_time_backfill_at = ?,
-             updated_at = datetime('now')
-         WHERE guild_id = ?`
-      )
-      .run(String(timestamp), String(guildId));
+  recordAllTimeBackfill(
+    guildId,
+    timestamp = new Date().toISOString(),
+    expectedChannelId = null
+  ) {
+    if (expectedChannelId != null) {
+      this.db
+        .query(
+          `UPDATE wordle_config
+           SET all_time_backfill_at = ?,
+               updated_at = datetime('now')
+           WHERE guild_id = ? AND channel_id = ?`
+        )
+        .run(String(timestamp), String(guildId), String(expectedChannelId));
+    } else {
+      this.db
+        .query(
+          `UPDATE wordle_config
+           SET all_time_backfill_at = ?,
+               updated_at = datetime('now')
+           WHERE guild_id = ?`
+        )
+        .run(String(timestamp), String(guildId));
+    }
     return this.getConfig(guildId);
   }
 

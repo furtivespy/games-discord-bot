@@ -50,96 +50,53 @@ function scoreToNumeric(score) {
   return 7;
 }
 
-function extractAfterGuess1(result) {
+function hasStartingCountPrefix(remaining, score) {
+  if (score === "X" || score === "x") {
+    return remaining.length >= 7 || remaining[0] >= 2000;
+  }
+
+  const numericScore = Number(score);
+  if (remaining.length > numericScore) {
+    return true;
+  }
+  if (remaining.length === numericScore) {
+    const looksLikeNoStartWithSolvedCount =
+      remaining[remaining.length - 1] === 1 && remaining[0] < 2000;
+    return !looksLikeNoStartWithSolvedCount;
+  }
+  return remaining[0] >= 2000;
+}
+
+function extractAfterGuess(result, guessNumber) {
   if (!result || result.source !== "scoredle") return null;
-  if (result.score === 1 || result.score === "1") return null;
-  if (typeof result.afterGuess1 === "number" && Number.isFinite(result.afterGuess1)) {
-    return result.afterGuess1;
+
+  const isLoss = result.score === "X" || result.score === "x";
+  const numericScore = isLoss ? null : Number(result.score);
+  if (!isLoss && (!Number.isInteger(numericScore) || numericScore <= guessNumber)) {
+    return null;
+  }
+
+  const explicitField = guessNumber === 1 ? result.afterGuess1 : result.afterGuess2;
+  if (typeof explicitField === "number" && Number.isFinite(explicitField)) {
+    return explicitField;
   }
 
   const remaining = result.remaining;
   if (!Array.isArray(remaining) || remaining.length === 0) return null;
+  if (isLoss && remaining.length === 1) return null;
 
-  if (result.score === "X" || result.score === "x") {
-    // All 6 rows have counts: with starting count -> length >= 7; without -> length <= 6.
-    if (remaining.length >= 7) return remaining[1];
-    if (remaining.length === 1) return null;
-    return remaining[0];
-  }
+  const hasStart = hasStartingCountPrefix(remaining, result.score);
+  const idx = hasStart ? guessNumber : guessNumber - 1;
+  const value = remaining[idx];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
 
-  const numericScore = Number(result.score);
-  if (!Number.isInteger(numericScore) || numericScore <= 1) {
-    // Solved on guess 1: no remaining count after guess 1.
-    return null;
-  }
-
-  // Starting count alone (no row counts) has length 1 when score > 2, or is >= 2000 for score 2.
-  if (remaining.length === 1) {
-    if (numericScore === 2 && remaining[0] < 2000) return remaining[0];
-    return null;
-  }
-
-  // Solved on guess N (2..6):
-  // - length > N: starting count + all N rows (including solved row count) -> index 1.
-  // - length === N: either starting count + (N-1) unsolved rows (index 1) OR
-  //   no starting count + N rows including `(1)` on the solved row (index 0).
-  if (remaining.length > numericScore) {
-    return remaining[1] ?? null;
-  }
-  if (remaining.length === numericScore) {
-    const looksLikeNoStartWithSolvedCount =
-      remaining[remaining.length - 1] === 1 && remaining[0] < 2000;
-    return looksLikeNoStartWithSolvedCount ? remaining[0] : (remaining[1] ?? null);
-  }
-  return remaining[0] ?? null;
+function extractAfterGuess1(result) {
+  return extractAfterGuess(result, 1);
 }
 
 function extractAfterGuess2(result) {
-  if (!result || result.source !== "scoredle") return null;
-  if (
-    result.score === 1 ||
-    result.score === "1" ||
-    result.score === 2 ||
-    result.score === "2"
-  ) {
-    return null;
-  }
-  if (
-    typeof result.afterGuess2 === "number" &&
-    Number.isFinite(result.afterGuess2)
-  ) {
-    return result.afterGuess2;
-  }
-
-  const remaining = result.remaining;
-  if (!Array.isArray(remaining) || remaining.length < 2) return null;
-
-  if (result.score === "X" || result.score === "x") {
-    // All 6 rows have counts: with starting count -> length >= 7; without -> length <= 6.
-    if (remaining.length >= 7) return remaining[2] ?? null;
-    if (remaining.length === 2 && remaining[0] >= 2000) return null;
-    return remaining[1] ?? null;
-  }
-
-  const numericScore = Number(result.score);
-  if (!Number.isInteger(numericScore) || numericScore <= 2) {
-    return null;
-  }
-
-  if (remaining.length > numericScore) {
-    return remaining[2] ?? null;
-  }
-  if (remaining.length === numericScore) {
-    const looksLikeNoStartWithSolvedCount =
-      remaining[remaining.length - 1] === 1 && remaining[0] < 2000;
-    return looksLikeNoStartWithSolvedCount
-      ? (remaining[1] ?? null)
-      : (remaining[2] ?? null);
-  }
-  if (remaining.length === 2 && remaining[0] >= 2000) {
-    return null;
-  }
-  return remaining[1] ?? null;
+  return extractAfterGuess(result, 2);
 }
 
 function computePlayerStats(results, { today } = {}) {

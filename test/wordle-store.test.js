@@ -192,6 +192,16 @@ describe("WordleStore SQLite persistence (FUR-324)", () => {
         timezone: "America/New_York",
       });
       expect(store2.getConfig("g1").allTimeBackfillAt).toBeNull();
+
+      // Recording backfill for the old channel ID does NOT lock the new channel
+      store2.recordAllTimeBackfill("g1", "2026-12-03T13:00:00.000Z", "c1");
+      expect(store2.getConfig("g1").allTimeBackfillAt).toBeNull();
+
+      // Recording backfill for the current channel ID succeeds
+      store2.recordAllTimeBackfill("g1", "2026-12-03T13:05:00.000Z", "c2");
+      expect(store2.getConfig("g1").allTimeBackfillAt).toBe(
+        "2026-12-03T13:05:00.000Z"
+      );
       store2.close();
     });
   });

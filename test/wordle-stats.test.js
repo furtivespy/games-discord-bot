@@ -212,6 +212,34 @@ describe("Wordle stats, leaderboard, picker, and recap (FUR-324)", () => {
     expect(
       extractAfterGuess2({
         source: "scoredle",
+        score: 5,
+        remaining: [14855, 233, 21],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 5,
+        remaining: [14855, 233],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: "X",
+        remaining: [14855, 233, 21],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: "X",
+        remaining: [14855, 233],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
         score: 4,
         afterGuess2: 17,
         remaining: [14855, 99, 17, 1],
