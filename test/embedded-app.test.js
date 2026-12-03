@@ -514,14 +514,17 @@ describe("embedded HTTP origin", () => {
     expect(css).toContain(".discard-count");
     expect(css).not.toContain(".discard-tile.is-empty");
     expect(css).toContain(".deck-nav[hidden]");
-    expect(css).toContain(".pile-stack.is-pair .decks-zone");
-    expect(css).toContain(".pile-stack.is-pair .discards-zone");
+    expect(css).not.toContain(".pile-stack.is-pair");
+    expect(css).not.toContain(".pile-stack.is-single");
+    expect(css).toMatch(
+      /\.decks-zone,\s*\.discards-zone\s*\{[^}]*min-width:\s*calc\(var\(--card-width\)\s*\*\s*2\s*\+\s*0\.65rem\s*\+\s*1\.2rem\)/
+    );
     expect(css).toContain("grid-row: 1 / span 2");
     expect(css).toContain('.board-row > [data-zone="play-area"]');
     expect(css).toContain('.board-row > [data-zone="play"]');
     expect(css).toContain("#card-drop-layer");
     expect(css).toContain(".card-drop-zone.is-over");
-    const narrow = css.slice(css.indexOf("@media (max-width: 820px)"));
+    const narrow = css.slice(css.indexOf("@media (max-width: 920px)"));
     expect(narrow).toContain(".board-row > [data-zone=\"play-area\"]");
     expect(narrow).toContain(".board-row > .pile-stack");
     expect(narrow).toMatch(
@@ -630,13 +633,13 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody("#table-main")).toMatch(/flex:\s*1 1 auto/);
     expect(ruleBody("#table-main")).toMatch(/min-height:\s*0/);
     expect(ruleBody("#table-main")).toMatch(/overflow:\s*auto/);
-    expect(ruleBody("#table-main > *")).toMatch(/flex-shrink:\s*0/);
+    expect(ruleBody("#table-main")).toMatch(/grid-auto-rows:\s*max-content/);
     expect(ruleBody(".hand-zone")).toMatch(/flex:\s*0 0 auto/);
     expect(ruleBody(".hand-zone")).not.toMatch(/margin-top:\s*auto/);
     expect(ruleBody(".hand-zone")).not.toMatch(/z-index\s*:/);
     expect(ruleBody(".hand-zone")).not.toMatch(/transform\s*:/);
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*820px\)\s*\{[^}]*#app\.connected\s*\{[^}]*grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)/
+      /@media\s*\(max-width:\s*920px\)\s*\{[^}]*#app\.connected\s*\{[^}]*grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)/
     );
   });
 
@@ -669,7 +672,7 @@ describe("embedded HTTP origin", () => {
     expect(css).toContain("scale(var(--card-hover-scale))");
     expect(css).toContain("translate(var(--hover-shift-x, 0px), var(--hover-shift-y, 0px))");
     expect(css).toContain("margin-left: calc(-1 * var(--hand-overlap))");
-    expect(css).toMatch(/#table-main\s*>\s*\*\s*\{[^}]*flex-shrink:\s*0/);
+    expect(css).toMatch(/#table-main\s*\{[^}]*grid-auto-rows:\s*max-content/);
     expect(css).toMatch(/\.hand-zone\s*\{[^}]*flex:\s*0 0 auto/);
     expect(css).not.toMatch(/\.card-tile,\s*\.deck-tile\s*\{[^}]*width:\s*5\.4rem/);
     expect(css).not.toMatch(/\.card-tile,\s*\.deck-tile\s*\{[^}]*height:\s*7\.55rem/);
@@ -696,31 +699,42 @@ describe("embedded HTTP origin", () => {
     };
 
     expect(html).toMatch(
-      /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players"[\s\S]*id="dice-toolbar"[\s\S]*id="board-row"/
+      /id="table-main"[\s\S]*class="table-top-row"[\s\S]*id="other-players" class="row zone players-row"[\s\S]*id="dice-toolbar" class="row zone dice-toolbar"[\s\S]*id="board-row"/
     );
     expect(html).toMatch(
       /id="dice-toolbar"[\s\S]*<h2[^>]*>Dice<\/h2>[\s\S]*id="dice-buttons"[\s\S]*id="dice-multiplier-input"[^>]*value="1"[^>]*aria-describedby="dice-error"[\s\S]*class="dice-multiplier-sep"[^>]*>x<\/span>[\s\S]*data-die-sides="4"[\s\S]*id="dice-custom-form"[\s\S]*id="dice-expression-input"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-expression-submit"[^>]*>\s*Roll\s*<\/button>[\s\S]*id="dice-custom-select"[^>]*aria-describedby="dice-error"[\s\S]*id="dice-error"[^>]*role="alert"[^>]*hidden/
     );
     expect(html).not.toMatch(/id="dice-toolbar"[\s\S]*id="table-stage"/);
 
-    expect(ruleBody(".table-top-row")).toMatch(/display:\s*flex/);
-    expect(ruleBody(".table-top-row")).toMatch(/align-items:\s*flex-start/);
-    expect(ruleBody(".table-top-row")).toMatch(/justify-content:\s*space-between/);
-    expect(ruleBody(".table-top-row")).toMatch(/flex-wrap:\s*wrap/);
+    expect(ruleBody("#table-main")).toMatch(/display:\s*grid/);
+    expect(ruleBody("#table-main")).toMatch(
+      /grid-template-columns:\s*minmax\(calc\(var\(--card-width\)\s*\+\s*1\.8rem\),\s*1fr\)\s+max-content/
+    );
+    expect(ruleBody(".table-top-row")).toMatch(/display:\s*grid/);
+    expect(ruleBody(".table-top-row")).toMatch(/grid-template-columns:\s*subgrid/);
+    expect(ruleBody(".table-top-row")).toMatch(/align-items:\s*stretch/);
     expect(ruleBody(".table-top-row")).not.toMatch(/z-index\s*:/);
     expect(ruleBody(".table-top-row")).not.toMatch(/transform\s*:/);
+    expect(ruleBody(".board-row")).toMatch(/grid-template-columns:\s*subgrid/);
 
-    expect(ruleBody(".table-top-row > .players-row")).toMatch(/flex:\s*1 1 12rem/);
+    expect(ruleBody(".table-top-row > .players-row")).toMatch(/grid-column:\s*1/);
     expect(ruleBody(".table-top-row > .players-row")).toMatch(/min-width:\s*0/);
+    expect(ruleBody(".table-top-row > .dice-toolbar")).toMatch(/grid-column:\s*2/);
+    expect(ruleBody(".table-top-row > .dice-toolbar")).toMatch(/min-width:\s*0/);
     expect(ruleBody(".players-row")).not.toMatch(/display\s*:/);
     expect(ruleBody(".players-row")).not.toMatch(/flex\s*:/);
 
-    expect(ruleBody(".dice-toolbar")).toMatch(/margin-left:\s*auto/);
+    expect(ruleBody(".dice-toolbar")).toMatch(/box-sizing:\s*border-box/);
+    expect(ruleBody(".dice-toolbar")).not.toMatch(/z-index\s*:/);
+    expect(ruleBody(".dice-toolbar")).not.toMatch(/transform\s*:/);
     expect(ruleBody(".dice-controls")).toMatch(/flex-direction:\s*column/);
     expect(ruleBody(".dice-header")).toMatch(/width:\s*0/);
     expect(ruleBody(".dice-header")).toMatch(/min-width:\s*100%/);
     expect(ruleBody(".dice-error")).toMatch(/width:\s*0/);
     expect(ruleBody(".dice-error")).toMatch(/min-width:\s*100%/);
+    expect(css).toMatch(
+      /\.dice-buttons,\s*\.dice-custom-form,\s*\.dice-custom-die-form\s*\{[^}]*width:\s*0;[^}]*min-width:\s*100%/
+    );
 
     const mainTs = fs.readFileSync(
       path.join(import.meta.dir, "..", "embedded-client", "src", "main.ts"),
