@@ -19,6 +19,9 @@ const modalSubmission = require('./events/modalSubmission.js');
 const GatherInterest = require("./modules/GatherInterest.js");
 const DeckEditCardModal = require("./modules/DeckEditCardModal");
 const ReminderSystem = require("./modules/ReminderSystem.js");
+const { WordleStore } = require("./db/wordleStore.js");
+const WordleListener = require("./modules/wordle/listener.js");
+const WordleScheduler = require("./modules/wordle/scheduler.js");
 const GameStatusHelper = require("./modules/GameStatusHelper");
 const gameDataMethods = require("./modules/gameDataMethods");
 const { startEmbeddedAppServer } = require("./modules/embeddedApp");
@@ -81,6 +84,7 @@ class DiscordBot extends Client {
     });
 
     this.db = new GameStore({ logger: this.logger });
+    this.wordleStore = new WordleStore();
     
     this.googleClient = new GoogleSearch({
       key: this.config.google_key,
@@ -449,6 +453,7 @@ const init = async () => {
     await client.wait(1000);
 
     ReminderSystem.start(client);
+    WordleScheduler.start(client);
 
     client.user.setActivity(client.config.activity, {
       type: client.config.activityType,
@@ -541,6 +546,31 @@ const init = async () => {
   console.log("Logging in...");
   client.login(client.config.token);
 };
+
+// Wordle passive result tracking & deletion
+client.on("messageCreate", async (message) => {
+  try {
+    await WordleListener.handleMessageCreate(client, message);
+  } catch (err) {
+    client.logger.error(err);
+  }
+});
+
+client.on("messageDelete", (message) => {
+  try {
+    WordleListener.handleMessageDelete(client, message);
+  } catch (err) {
+    client.logger.error(err);
+  }
+});
+
+client.on("raw", (packet) => {
+  try {
+    WordleListener.handleRawPacket(client, packet);
+  } catch (err) {
+    client.logger.error(err);
+  }
+});
 
 //run every message commands
 client.on("messageCreate", async (message) => {
@@ -786,8 +816,10 @@ function gracefulShutdown(signal) {
   client.logger.log(`Received ${signal}, shutting down…`, "warn");
   try {
     client.embeddedApp?.server?.close();
+    WordleScheduler.stop();
     // Checkpoint WAL and close all SQLite connections so data is fully flushed.
     client.db?.db?.close();
+    client.wordleStore?.close();
     client.gamedata?.db?.close();
     client.guilddata?.db?.close();
     client.settings?.db?.close();

@@ -231,6 +231,15 @@ find out who won a channel's game
 - Permission: User
 - Tests: `test/slash-command-contracts.test.js`, `test/winner-portrait.test.js`, `test/winshare-command.test.js`
 
+## /wordle
+
+Daily Wordle picker, result tracking, stats, and leaderboard
+
+- Source: `slashcommands/games/wordle.js`
+- Permission: User
+- Tests: `test/wordle-command.test.js`
+- Subcommands: `setup`, `status`, `pick`, `stats`, `leaderboard`, `backfill`
+
 ## /yahtzee
 
 Roll some six sided dice
