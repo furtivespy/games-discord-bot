@@ -54,6 +54,7 @@ const COMMAND_AREA = {
   choose: "utilities",
   reminder: "utilities",
   timezone: "utilities",
+  wordle: "utilities",
 };
 
 const AREA_META = {
@@ -135,6 +136,7 @@ const COMMAND_BLURBS = {
   choose: "Pick randomly from a comma-separated list",
   reminder: "Remind you at a future time",
   timezone: "Set your timezone for reminders",
+  wordle: "Daily Wordle picker, result tracking, stats, and leaderboard",
 };
 
 const HOWTO_SESSION = [
