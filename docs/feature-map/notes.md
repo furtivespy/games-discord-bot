@@ -205,7 +205,7 @@ Share a game's winner and portrait to another channel.
 Daily Wordle starting-word picker, passive Scoredle/NYT result tracking, stats, leaderboard, and channel history backfill (`setup`, `status`, `pick`, `stats`, `leaderboard`, `backfill`).
 
 - Seed: a `WordleStore` passed via `clientExtras: { wordleStore }`; `status`, `pick`, and `backfill` need a guild config saved via `/wordle setup`.
-- Reach: `test/wordle-command.test.js`, `test/wordle-parser.test.js`, `test/wordle-stats.test.js`, `test/wordle-scheduler.test.js`, and `test/wordle-backfill.test.js`. Live Discord message events, ✅ reactions, Manage Server permission enforcement, and real 60-second wall-clock scheduling are not exercised by `execute`.
+- Reach: `test/wordle-command.test.js`, `test/wordle-parser.test.js`, `test/wordle-stats.test.js`, `test/wordle-scheduler.test.js`, and `test/wordle-backfill.test.js`. Live Discord message events, ✅ reactions, Manage Channels permission enforcement, and real 60-second wall-clock scheduling are not exercised by `execute`.
 
 ## /yahtzee
 

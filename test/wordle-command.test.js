@@ -49,7 +49,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         },
         async (harness) => {
           harness.interaction.memberPermissions = new PermissionsBitField([
-            PermissionsBitField.Flags.ManageGuild,
+            PermissionsBitField.Flags.ManageChannels,
           ]);
           await runWordle(harness);
           expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
@@ -78,7 +78,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
     });
   });
 
-  test("/wordle setup rejects members without Manage Server or Administrator", async () => {
+  test("/wordle setup rejects members without Manage Channels permission", async () => {
     await withTempStore(async (wordleStore) => {
       await withHarness(
         {
@@ -92,7 +92,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         async (harness) => {
           await runWordle(harness);
           expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
-          expect(collectedReplyText(harness)).toContain("Manage Server");
+          expect(collectedReplyText(harness)).toContain("Manage Channels");
         }
       );
     });

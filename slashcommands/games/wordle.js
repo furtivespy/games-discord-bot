@@ -34,7 +34,8 @@ function hasWordleAdminPermission(interaction) {
   const perms = interaction.memberPermissions;
   if (!perms) return false;
   return Boolean(
-    perms.has(PermissionsBitField.Flags.ManageGuild) ||
+    perms.has(PermissionsBitField.Flags.ManageChannels) ||
+      perms.has(PermissionsBitField.Flags.ManageGuild) ||
       perms.has(PermissionsBitField.Flags.Administrator)
   );
 }
@@ -242,7 +243,7 @@ class Wordle extends SlashCommand {
 
     if (!hasWordleAdminPermission(interaction)) {
       await interaction.editReply({
-        content: "You need Manage Server or Administrator permission to run `/wordle setup`.",
+        content: "You need Manage Channels permission to run `/wordle setup`.",
       });
       return;
     }
