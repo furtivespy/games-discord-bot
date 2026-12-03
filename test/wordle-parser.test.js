@@ -233,4 +233,31 @@ describe("Wordle & Scoredle parser (FUR-324)", () => {
     expect(wrongRowCount.ok).toBe(false);
     expect(wrongRowCount.attempted).toBe(true);
   });
+
+  test("extracts afterGuess1 and afterGuess2 for Scoredle pastes including 2/6 and 1/6", () => {
+    const detailed5 = parseWordleMessageDetailed(REAL_SCOREDLE_PASTE);
+    expect(detailed5.ok).toBe(true);
+    expect(detailed5.afterGuess1).toBe(233);
+    expect(detailed5.afterGuess2).toBe(21);
+
+    const detailedLoss = parseWordleMessageDetailed(REAL_SCOREDLE_LOSS);
+    expect(detailedLoss.ok).toBe(true);
+    expect(detailedLoss.afterGuess1).toBe(233);
+    expect(detailedLoss.afterGuess2).toBe(21);
+
+    const solvedIn2 = parseWordleMessageDetailed(`Scoredle 2/6
+14,855
+🟩⬜⬜⬜⬜ ||\`DEVIL\`|| (233)
+🟩🟩🟩🟩🟩 ||\`DORKY\`||`);
+    expect(solvedIn2.ok).toBe(true);
+    expect(solvedIn2.afterGuess1).toBe(233);
+    expect(solvedIn2.afterGuess2).toBeNull();
+
+    const solvedIn1 = parseWordleMessageDetailed(`Scoredle 1/6
+14,855
+🟩🟩🟩🟩🟩 ||\`DORKY\`||`);
+    expect(solvedIn1.ok).toBe(true);
+    expect(solvedIn1.afterGuess1).toBeNull();
+    expect(solvedIn1.afterGuess2).toBeNull();
+  });
 });

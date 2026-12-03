@@ -78,28 +78,23 @@ describe("/wordle command & passive listener (FUR-324)", () => {
     });
   });
 
-  test("admin subcommands reject members without Manage Server or Administrator", async () => {
+  test("/wordle setup rejects members without Manage Server or Administrator", async () => {
     await withTempStore(async (wordleStore) => {
-      for (const subcommand of ["setup", "pick", "backfill"]) {
-        await withHarness(
-          {
-            clientExtras: { wordleStore },
-            memberPermissions: new PermissionsBitField(),
-            options: {
-              subcommand,
-              channels:
-                subcommand === "setup"
-                  ? { channel: { id: "wordle-ch", name: "wordle" } }
-                  : {},
-            },
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          memberPermissions: new PermissionsBitField(),
+          options: {
+            subcommand: "setup",
+            channels: { channel: { id: "wordle-ch", name: "wordle" } },
           },
-          async (harness) => {
-            await runWordle(harness);
-            expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
-            expect(collectedReplyText(harness)).toContain("Manage Server");
-          }
-        );
-      }
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(collectedReplyText(harness)).toContain("Manage Server");
+        }
+      );
     });
   });
 
@@ -212,8 +207,9 @@ describe("/wordle command & passive listener (FUR-324)", () => {
           score: 3 + i,
           hardMode: i === 0,
           startWord: "DEVIL",
-          remaining: [14855, 100 + i * 50, 10, 2, 1].slice(0, 3 + i),
+          remaining: [14855, 100 + i * 50, 10 + i * 5, 2, 1].slice(0, 3 + i),
           afterGuess1: 100 + i * 50,
+          afterGuess2: 10 + i * 5,
           messageId: `m-${i}`,
           source: "scoredle",
           createdAt: ts,
@@ -231,6 +227,10 @@ describe("/wordle command & passive listener (FUR-324)", () => {
           const text = collectedReplyText(harness);
           expect(text).toContain("Wordle Stats");
           expect(text).toContain("4.00");
+          expect(text).toContain("Avg Words Left After Guess 1");
+          expect(text).toContain("150.0 (3 Scoredle)");
+          expect(text).toContain("Avg Words Left After Guess 2");
+          expect(text).toContain("15.0 (3 Scoredle)");
         }
       );
 
@@ -266,7 +266,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
     });
   });
 
-  test("/wordle pick posts the picker line and restricts allowedMentions to the picker", async () => {
+  test("/wordle pick can be run by anyone, includes today's daily recap, and restricts allowedMentions to the picker", async () => {
     await withTempStore(async (wordleStore) => {
       wordleStore.upsertConfig({
         guildId: "guild-1",
@@ -279,28 +279,82 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
         score: 4,
         hardMode: false,
+        startWord: "DEVIL",
         messageId: "m-pick",
-        source: "nyt",
+        source: "scoredle",
         createdAt: Date.now(),
       });
 
       await withHarness(
         {
           clientExtras: { wordleStore },
+          memberPermissions: new PermissionsBitField(),
           options: { subcommand: "pick" },
         },
         async (harness) => {
-          harness.interaction.memberPermissions = new PermissionsBitField([
-            PermissionsBitField.Flags.ManageGuild,
-          ]);
           await runWordle(harness);
           expect(harness.calls.deferReply[0].flags).toBeUndefined();
-          expect(harness.calls.editReply[0].content).toContain(
+          const content = harness.calls.editReply[0].content;
+          expect(content).toContain("**Today's Wordle Recap:** 1 player");
+          expect(content).toContain("Avg: **4.00**");
+          expect(content).toContain("Starting word: **DEVIL**");
+          expect(content).toContain("Best: **4/6** (<@user-2>)");
+          expect(content).toContain(
             "🎲 <@user-2>, you're up to pick tomorrow's starting word!"
           );
           expect(harness.calls.editReply[0].allowedMentions).toEqual({
             users: ["user-2"],
           });
+          expect(wordleStore.getConfig("guild-1").lastPickerId).toBe("user-2");
+        }
+      );
+    });
+  });
+
+  test("cross-channel /wordle pick posts daily recap + picker line to configured channel", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "other-wordle-ch",
+        timezone: "America/New_York",
+      });
+      wordleStore.upsertResult({
+        guildId: "guild-1",
+        userId: "user-2",
+        puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
+        score: 3,
+        hardMode: false,
+        startWord: "CRANE",
+        messageId: "m-pick-cross",
+        source: "scoredle",
+        createdAt: Date.now(),
+      });
+
+      const sentPayloads = [];
+      const targetChannel = {
+        id: "other-wordle-ch",
+        send: async (payload) => sentPayloads.push(payload),
+      };
+
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => targetChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "pick" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(sentPayloads).toHaveLength(1);
+          expect(sentPayloads[0].content).toContain("**Today's Wordle Recap:**");
+          expect(sentPayloads[0].content).toContain("Starting word: **CRANE**");
+          expect(sentPayloads[0].content).toContain(
+            "🎲 <@user-2>, you're up to pick tomorrow's starting word!"
+          );
+          expect(sentPayloads[0].allowedMentions).toEqual({ users: ["user-2"] });
           expect(wordleStore.getConfig("guild-1").lastPickerId).toBe("user-2");
         }
       );
@@ -331,12 +385,10 @@ describe("/wordle command & passive listener (FUR-324)", () => {
             wordleStore,
             channels: { fetch: async () => null },
           },
+          memberPermissions: new PermissionsBitField(),
           options: { subcommand: "pick" },
         },
         async (harness) => {
-          harness.interaction.memberPermissions = new PermissionsBitField([
-            PermissionsBitField.Flags.ManageGuild,
-          ]);
           await runWordle(harness);
           expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
           expect(collectedReplyText(harness)).toContain("Could not reach");
@@ -346,7 +398,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
     });
   });
 
-  test("/wordle backfill imports channel history and replies ephemerally with summary", async () => {
+  test("/wordle backfill can be run by anyone, allows days before all-time, and blocks repeat runs after all-time completes", async () => {
     await withTempStore(async (wordleStore) => {
       wordleStore.upsertConfig({
         guildId: "guild-1",
@@ -354,17 +406,116 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         timezone: "America/New_York",
       });
 
+      let fetchCalls = 0;
       const fakeChannel = {
         id: "wordle-ch",
         messages: {
-          fetch: async () => [
-            {
-              id: "bf-1",
-              author: { id: "user-1", bot: false },
-              content: REAL_SCOREDLE,
-              createdTimestamp: Date.now(),
-            },
-          ],
+          fetch: async () => {
+            fetchCalls += 1;
+            return [
+              {
+                id: "bf-1",
+                author: { id: "user-1", bot: false },
+                content: REAL_SCOREDLE,
+                createdTimestamp: Date.now(),
+              },
+            ];
+          },
+        },
+      };
+
+      // 1. Non-admin runs partial backfill (days: 30) -> succeeds, does NOT lock out all-time backfill
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => fakeChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill", integers: { days: 30 } },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          const text = collectedReplyText(harness);
+          expect(text).toContain("Wordle backfill complete");
+          expect(text).toContain("Results imported: **1**");
+          expect(wordleStore.getConfig("guild-1").allTimeBackfillAt).toBeNull();
+        }
+      );
+
+      // 2. Non-admin runs all-time backfill (days omitted) -> succeeds and records allTimeBackfillAt
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => fakeChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(collectedReplyText(harness)).toContain("Wordle backfill complete");
+          expect(wordleStore.getConfig("guild-1").allTimeBackfillAt).not.toBeNull();
+        }
+      );
+
+      const callsAfterAllTime = fetchCalls;
+
+      // 3. Subsequent all-time backfill is blocked without fetching messages
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => fakeChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(collectedReplyText(harness)).toContain("already been completed");
+          expect(fetchCalls).toBe(callsAfterAllTime);
+        }
+      );
+
+      // 4. Subsequent days backfill is also blocked once all-time has been completed
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => fakeChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill", integers: { days: 7 } },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(collectedReplyText(harness)).toContain("already been completed");
+          expect(fetchCalls).toBe(callsAfterAllTime);
+        }
+      );
+    });
+  });
+
+  test("/wordle backfill failure leaves allTimeBackfillAt null, and channel switch mid-backfill does not lock the new channel", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch-1",
+        timezone: "America/New_York",
+      });
+
+      const failingChannel = {
+        id: "wordle-ch-1",
+        messages: {
+          fetch: async () => {
+            throw new Error("Discord API 500");
+          },
         },
       };
 
@@ -372,19 +523,122 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         {
           clientExtras: {
             wordleStore,
-            channels: { fetch: async () => fakeChannel },
+            channels: { fetch: async () => failingChannel },
           },
-          options: { subcommand: "backfill", integers: { days: 30 } },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill" },
         },
         async (harness) => {
-          harness.interaction.memberPermissions = new PermissionsBitField([
-            PermissionsBitField.Flags.ManageGuild,
-          ]);
           await runWordle(harness);
-          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(wordleStore.getConfig("guild-1").allTimeBackfillAt).toBeNull();
+        }
+      );
+
+      // Channel switches during backfill -> finishing old backfill must NOT lock wordle-ch-2
+      const switchingChannel = {
+        id: "wordle-ch-1",
+        messages: {
+          fetch: async () => {
+            wordleStore.upsertConfig({
+              guildId: "guild-1",
+              channelId: "wordle-ch-2",
+              timezone: "America/New_York",
+            });
+            return [];
+          },
+        },
+      };
+
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => switchingChannel },
+          },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "backfill" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(wordleStore.getConfig("guild-1").channelId).toBe("wordle-ch-2");
+          expect(wordleStore.getConfig("guild-1").allTimeBackfillAt).toBeNull();
+        }
+      );
+    });
+  });
+
+  test("/wordle stats reads legacy rows without afterGuess2 and shows N/A for 1/6-2/6-only players", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch",
+        timezone: "America/New_York",
+      });
+
+      // Legacy row: afterGuess2 is null, but remaining has [14855, 233, 21, 9, 2]
+      wordleStore.upsertResult({
+        guildId: "guild-1",
+        userId: "user-1",
+        puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
+        score: 5,
+        hardMode: false,
+        startWord: "DEVIL",
+        remaining: [14855, 233, 21, 9, 2],
+        afterGuess1: 233,
+        afterGuess2: null,
+        messageId: "m-legacy",
+        source: "scoredle",
+        createdAt: Date.now(),
+      });
+
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: { subcommand: "stats" },
+        },
+        async (harness) => {
+          await runWordle(harness);
           const text = collectedReplyText(harness);
-          expect(text).toContain("Wordle backfill complete");
-          expect(text).toContain("Results imported: **1**");
+          expect(text).toContain("233.0 (1 Scoredle)");
+          expect(text).toContain("21.0 (1 Scoredle)");
+        }
+      );
+
+      // Player with only a 2/6 solve -> Guess 1 has value, Guess 2 is N/A
+      wordleStore.upsertResult({
+        guildId: "guild-1",
+        userId: "user-2",
+        puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
+        score: 2,
+        hardMode: false,
+        startWord: "DEVIL",
+        remaining: [14855, 233],
+        afterGuess1: 233,
+        afterGuess2: null,
+        messageId: "m-solve2",
+        source: "scoredle",
+        createdAt: Date.now(),
+      });
+
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "stats",
+            users: { user: { id: "user-2", username: "Bob" } },
+          },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          const embedFields = harness.calls.editReply[0].embeds[0].data.fields;
+          const g1 = embedFields.find(
+            (f) => f.name === "Avg Words Left After Guess 1"
+          );
+          const g2 = embedFields.find(
+            (f) => f.name === "Avg Words Left After Guess 2"
+          );
+          expect(g1.value).toBe("233.0 (1 Scoredle)");
+          expect(g2.value).toBe("N/A");
         }
       );
     });

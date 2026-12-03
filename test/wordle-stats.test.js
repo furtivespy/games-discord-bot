@@ -6,6 +6,7 @@ const {
   computeNextPromptMoment,
   computePlayerStats,
   extractAfterGuess1,
+  extractAfterGuess2,
   pickNextPlayer,
 } = require("../modules/wordle/stats");
 
@@ -70,6 +71,7 @@ describe("Wordle stats, leaderboard, picker, and recap (FUR-324)", () => {
     // Played: 6, Wins: 5 (83.333%), HardMode: 3 (50%)
     // Total guesses: 3 + 4 + 2 + 7 + 5 + 4 = 25 -> avg = 25/6 = 4.1666...
     // Scoredle afterGuess1: (100 + 200 + 300 + 233) / 4 = 833 / 4 = 208.25
+    // Scoredle afterGuess2: (10 + 20 + 50 + 21) / 4 = 101 / 4 = 25.25
     expect(statsOnDec3.played).toBe(6);
     expect(statsOnDec3.wins).toBe(5);
     expect(statsOnDec3.losses).toBe(1);
@@ -88,6 +90,8 @@ describe("Wordle stats, leaderboard, picker, and recap (FUR-324)", () => {
       X: 1,
     });
     expect(statsOnDec3.avgRemainingAfterGuess1).toBeCloseTo(208.25, 4);
+    expect(statsOnDec3.avgRemainingAfterGuess2).toBeCloseTo(25.25, 4);
+    expect(statsOnDec3.scoredleRemainingGuess2Count).toBe(4);
 
     // On Dec 4 (missed Dec 3), current streak resets to 0 while bestStreak stays 3
     const statsOnDec4 = computePlayerStats(results, { today: "2026-12-04" });
@@ -139,6 +143,108 @@ describe("Wordle stats, leaderboard, picker, and recap (FUR-324)", () => {
         remaining: [14855, 99, 10, 1],
       })
     ).toBe(99);
+  });
+
+  test("extractAfterGuess2 handles with/without starting count, solved-row (1), X/6, and 1/6 or 2/6 solves", () => {
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 5,
+        remaining: [14855, 233, 21, 9, 2],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 5,
+        remaining: [233, 21, 9, 2],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 4,
+        remaining: [78, 12, 2, 1],
+      })
+    ).toBe(12);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 4,
+        remaining: [14855, 78, 12, 2, 1],
+      })
+    ).toBe(12);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: "X",
+        remaining: [14855, 233, 21, 9, 2, 1, 1],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: "X",
+        remaining: [233, 21, 9, 2, 1, 1],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 2,
+        remaining: [14855, 233],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 1,
+        remaining: [14855],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 3,
+        remaining: [14855, 42],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 5,
+        remaining: [14855, 233, 21],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 5,
+        remaining: [14855, 233],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: "X",
+        remaining: [14855, 233, 21],
+      })
+    ).toBe(21);
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: "X",
+        remaining: [14855, 233],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess2({
+        source: "scoredle",
+        score: 4,
+        afterGuess2: 17,
+        remaining: [14855, 99, 17, 1],
+      })
+    ).toBe(17);
   });
 
   test("computeNextPromptMoment keeps scheduledToday during catch-up window and advances only after lastPromptDate === today", () => {
