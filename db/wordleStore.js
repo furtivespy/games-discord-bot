@@ -30,6 +30,7 @@ function openWordleDatabase(dbPath) {
       hard_mode INTEGER NOT NULL DEFAULT 0,
       start_word TEXT,
       remaining_counts TEXT,
+      after_guess_1 INTEGER,
       message_id TEXT NOT NULL,
       source TEXT NOT NULL,
       created_at INTEGER NOT NULL,
@@ -42,6 +43,14 @@ function openWordleDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_wordle_results_guild_message
       ON wordle_results (guild_id, message_id);
   `);
+
+  const columns = db
+    .query("PRAGMA table_info(wordle_results)")
+    .all()
+    .map((c) => c.name);
+  if (!columns.includes("after_guess_1")) {
+    db.exec("ALTER TABLE wordle_results ADD COLUMN after_guess_1 INTEGER");
+  }
   return db;
 }
 
@@ -86,6 +95,7 @@ function mapResultRow(row) {
     hardMode: Boolean(row.hard_mode),
     startWord: row.start_word ?? null,
     remaining,
+    afterGuess1: row.after_guess_1 ?? null,
     messageId: row.message_id,
     source: row.source,
     createdAt: row.created_at,
@@ -209,15 +219,16 @@ class WordleStore {
       .query(
         `INSERT INTO wordle_results (
            guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-           start_word, remaining_counts, message_id, source, created_at
+           start_word, remaining_counts, after_guess_1, message_id, source, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (guild_id, user_id, puzzle_date) DO UPDATE SET
            nyt_number = excluded.nyt_number,
            score = excluded.score,
            hard_mode = excluded.hard_mode,
            start_word = excluded.start_word,
            remaining_counts = excluded.remaining_counts,
+           after_guess_1 = excluded.after_guess_1,
            message_id = excluded.message_id,
            source = excluded.source,
            created_at = excluded.created_at`
@@ -231,6 +242,7 @@ class WordleStore {
         entry.hardMode ? 1 : 0,
         entry.startWord ?? null,
         remainingJson,
+        entry.afterGuess1 ?? null,
         String(entry.messageId),
         String(entry.source),
         Number(entry.createdAt ?? Date.now())
@@ -247,9 +259,9 @@ class WordleStore {
       .query(
         `INSERT OR IGNORE INTO wordle_results (
            guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-           start_word, remaining_counts, message_id, source, created_at
+           start_word, remaining_counts, after_guess_1, message_id, source, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         String(entry.guildId),
@@ -260,6 +272,7 @@ class WordleStore {
         entry.hardMode ? 1 : 0,
         entry.startWord ?? null,
         remainingJson,
+        entry.afterGuess1 ?? null,
         String(entry.messageId),
         String(entry.source),
         Number(entry.createdAt ?? Date.now())
@@ -282,7 +295,7 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                start_word, remaining_counts, message_id, source, created_at
+                start_word, remaining_counts, after_guess_1, message_id, source, created_at
          FROM wordle_results
          WHERE guild_id = ? AND puzzle_date = ?
          ORDER BY created_at ASC`
@@ -295,7 +308,7 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                start_word, remaining_counts, message_id, source, created_at
+                start_word, remaining_counts, after_guess_1, message_id, source, created_at
          FROM wordle_results
          WHERE guild_id = ? AND user_id = ?
          ORDER BY puzzle_date ASC`
@@ -309,7 +322,7 @@ class WordleStore {
       const rows = this.db
         .query(
           `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                  start_word, remaining_counts, message_id, source, created_at
+                  start_word, remaining_counts, after_guess_1, message_id, source, created_at
            FROM wordle_results
            WHERE guild_id = ? AND puzzle_date >= ?
            ORDER BY puzzle_date ASC`
@@ -321,7 +334,7 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, user_id, puzzle_date, nyt_number, score, hard_mode,
-                start_word, remaining_counts, message_id, source, created_at
+                start_word, remaining_counts, after_guess_1, message_id, source, created_at
          FROM wordle_results
          WHERE guild_id = ?
          ORDER BY puzzle_date ASC`

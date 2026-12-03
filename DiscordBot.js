@@ -564,6 +564,14 @@ client.on("messageDelete", (message) => {
   }
 });
 
+client.on("raw", (packet) => {
+  try {
+    WordleListener.handleRawPacket(client, packet);
+  } catch (err) {
+    client.logger.error(err);
+  }
+});
+
 //run every message commands
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;

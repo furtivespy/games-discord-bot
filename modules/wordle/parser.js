@@ -24,8 +24,12 @@ function stripOuterSpoilers(line) {
   return trimmed;
 }
 
+function stripLeadingListMarker(line) {
+  return line.replace(/^(?:[-*+]\s+|\d+\.\s+)/, "").trim();
+}
+
 function parseScoredleRow(rawLine) {
-  const stripped = stripOuterSpoilers(rawLine);
+  const stripped = stripOuterSpoilers(stripLeadingListMarker(rawLine));
   const gridMatch = stripped.match(GRID_PREFIX_RE);
   if (!gridMatch) return null;
 
@@ -109,14 +113,18 @@ function parseScoredle(lines, headerIndex, match) {
     .filter((value) => value !== null);
 
   let remaining = null;
-  if (startingCount !== null || rowCounts.length > 0) {
+  if (rowCounts.length > 0) {
     remaining = [];
     if (startingCount !== null) remaining.push(startingCount);
     remaining.push(...rowCounts);
   }
 
+  const afterGuess1 =
+    score === 1 ? null : typeof rows[0].count === "number" ? rows[0].count : null;
+
   return {
     ok: true,
+    afterGuess1,
     result: {
       source: "scoredle",
       score,

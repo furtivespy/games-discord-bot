@@ -21,6 +21,7 @@ const {
   formatPickerLine,
   formatPuzzleDate,
   getActivePoolCutoffDate,
+  getPeriodCutoffDate,
   normalizePromptTime,
   pickNextPlayer,
 } = require("../../modules/wordle/stats");
@@ -219,9 +220,9 @@ class Wordle extends SlashCommand {
         flags: MessageFlags.Ephemeral,
       };
       if (interaction.deferred || interaction.replied) {
-        await interaction.editReply({ content: reply.content });
+        await interaction.editReply({ content: reply.content }).catch(() => {});
       } else {
-        await interaction.reply(reply);
+        await interaction.reply(reply).catch(() => {});
       }
     }
   }
@@ -398,19 +399,26 @@ class Wordle extends SlashCommand {
     const targetChannel = await this.client.channels
       ?.fetch?.(config.channelId)
       .catch(() => null);
-    if (targetChannel && typeof targetChannel.send === "function") {
-      await targetChannel.send({ content: line, allowedMentions });
-      this.client.wordleStore.recordManualPick(interaction.guildId, pickerId);
+    if (!targetChannel || typeof targetChannel.send !== "function") {
       await interaction.editReply({
-        content: `Picked ${resolveMemberName(interaction, pickerId)} and posted to <#${config.channelId}>.`,
+        content: `Could not reach the configured Wordle channel (<#${config.channelId}>). Check bot permissions and try again.`,
+      });
+      return;
+    }
+
+    try {
+      await targetChannel.send({ content: line, allowedMentions });
+    } catch (err) {
+      this.client?.logger?.error?.(err);
+      await interaction.editReply({
+        content: `Could not post to <#${config.channelId}>. Check bot permissions and try again.`,
       });
       return;
     }
 
     this.client.wordleStore.recordManualPick(interaction.guildId, pickerId);
     await interaction.editReply({
-      content: line,
-      allowedMentions,
+      content: `Picked ${resolveMemberName(interaction, pickerId)} and posted to <#${config.channelId}>.`,
     });
   }
 
@@ -494,11 +502,12 @@ class Wordle extends SlashCommand {
     const periodSpec = LEADERBOARD_PERIODS[periodKey] || LEADERBOARD_PERIODS.all;
 
     const today = formatPuzzleDate(Date.now(), timezone);
-    const allResults = this.client.wordleStore.getResultsSince(
+    const cutoff = getPeriodCutoffDate(today, periodSpec.key);
+    const periodResults = this.client.wordleStore.getResultsSince(
       interaction.guildId,
-      null
+      cutoff
     );
-    const board = computeLeaderboard(allResults, {
+    const board = computeLeaderboard(periodResults, {
       period: periodSpec.key,
       today,
     });
@@ -602,7 +611,12 @@ class Wordle extends SlashCommand {
       `• Date range covered: **${dateRange}**`,
     ];
 
-    await interaction.editReply({ content: lines.join("\n") });
+    await interaction.editReply({ content: lines.join("\n") }).catch((err) => {
+      this.client?.logger?.log?.(
+        `Wordle backfill finished for guild ${interaction.guildId}, but final reply failed (likely expired interaction token): ${err.message}`,
+        "debug"
+      );
+    });
   }
 }
 

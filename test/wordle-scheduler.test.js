@@ -158,4 +158,59 @@ describe("Wordle daily 8pm scheduler (FUR-324)", () => {
       }
     });
   });
+
+  test("checks SendMessagesInThreads for thread channels and throttles repeated permission errors", async () => {
+    await withTempDb(async ({ dbPath }) => {
+      const sent = [];
+      const errors = [];
+      const store = new WordleStore({ dbPath });
+      try {
+        store.upsertConfig({
+          guildId: "g-thread",
+          channelId: "thread-ch",
+          time: "20:00",
+          timezone: "America/New_York",
+          enabled: true,
+        });
+
+        let hasThreadSendPerm = false;
+        const fakeThread = {
+          id: "thread-ch",
+          isThread: () => true,
+          permissionsFor: () =>
+            new PermissionsBitField(
+              hasThreadSendPerm
+                ? [PermissionsBitField.Flags.SendMessagesInThreads]
+                : [PermissionsBitField.Flags.SendMessages]
+            ),
+          send: async (payload) => sent.push(payload),
+        };
+
+        const client = {
+          user: { id: "bot-1" },
+          wordleStore: store,
+          logger: { log: () => {}, error: (e) => errors.push(e) },
+          guilds: { cache: new Map() },
+          channels: { fetch: async () => fakeThread },
+        };
+
+        const at8pm = moment
+          .tz("2026-12-03 20:00", "YYYY-MM-DD HH:mm", "America/New_York")
+          .valueOf();
+
+        // Missing SendMessagesInThreads -> does not send; logs error once across repeated ticks
+        expect(await checkWordleSchedules(client, { nowMs: at8pm })).toBe(0);
+        expect(await checkWordleSchedules(client, { nowMs: at8pm + 60_000 })).toBe(0);
+        expect(sent).toHaveLength(0);
+        expect(errors).toHaveLength(1);
+
+        // Once SendMessagesInThreads is granted -> sends cleanly
+        hasThreadSendPerm = true;
+        expect(await checkWordleSchedules(client, { nowMs: at8pm + 120_000 })).toBe(1);
+        expect(sent).toHaveLength(1);
+      } finally {
+        store.close();
+      }
+    });
+  });
 });

@@ -186,6 +186,38 @@ describe("Wordle & Scoredle parser (FUR-324)", () => {
     });
   });
 
+  test("parses Markdown bullet Scoredle rows and returns null remaining when only starting count is present", () => {
+    const bulletPaste = `Scoredle 3/6
+14,855
+- 🟩⬜⬜⬜⬜ ||\`DEVIL\`|| (233)
+- 🟩🟩⬜🟨🟩 ||\`DOWRY\`|| (2)
+- 🟩🟩🟩🟩🟩 ||\`DORKY\`||`;
+
+    expect(parseWordleMessage(bulletPaste)).toEqual({
+      source: "scoredle",
+      score: 3,
+      hardMode: false,
+      nytNumber: null,
+      startWord: "DEVIL",
+      remaining: [14855, 233, 2],
+    });
+
+    const startCountOnly = `Scoredle 3/6
+14,855
+* ⬛🟨⬛⬛🟩 CRANE
+* 🟩🟩⬛🟨🟩 SLATE
+* 🟩🟩🟩🟩🟩 STALE`;
+
+    expect(parseWordleMessage(startCountOnly)).toEqual({
+      source: "scoredle",
+      score: 3,
+      hardMode: false,
+      nytNumber: null,
+      startWord: "CRANE",
+      remaining: null,
+    });
+  });
+
   test("ignores regular chat messages and flags malformed attempted pastes", () => {
     const chat = parseWordleMessageDetailed("Tomorrow's word is CRANE!");
     expect(chat.ok).toBe(false);

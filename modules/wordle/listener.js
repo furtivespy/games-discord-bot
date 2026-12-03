@@ -33,6 +33,7 @@ async function handleMessageCreate(client, message) {
     hardMode: parsed.result.hardMode,
     startWord: parsed.result.startWord,
     remaining: parsed.result.remaining,
+    afterGuess1: parsed.afterGuess1 ?? null,
     messageId: message.id,
     source: parsed.result.source,
     createdAt: timestamp,
@@ -62,7 +63,28 @@ function handleMessageDelete(client, message) {
   );
 }
 
+function handleRawPacket(client, packet) {
+  if (!packet || !packet.d || !client?.wordleStore) return 0;
+  const guildId = packet.d.guild_id;
+  if (!guildId) return 0;
+
+  if (packet.t === "MESSAGE_DELETE" && packet.d.id) {
+    return client.wordleStore.deleteResultByMessageId(guildId, packet.d.id);
+  }
+
+  if (packet.t === "MESSAGE_DELETE_BULK" && Array.isArray(packet.d.ids)) {
+    let total = 0;
+    for (const id of packet.d.ids) {
+      total += client.wordleStore.deleteResultByMessageId(guildId, id);
+    }
+    return total;
+  }
+
+  return 0;
+}
+
 module.exports = {
   handleMessageCreate,
   handleMessageDelete,
+  handleRawPacket,
 };

@@ -269,4 +269,61 @@ describe("Wordle channel history backfill (FUR-324)", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("pages past 100 messages using before cursor and honors days cutoff", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wordle-backfill-page-"));
+    const dbPath = path.join(dir, "wordle.sqlite");
+    const store = new WordleStore({ dbPath });
+    try {
+      const config = store.upsertConfig({
+        guildId: "g-page",
+        channelId: "ch-page",
+        timezone: "America/New_York",
+      });
+
+      const nowMs = ts("2026-12-03 18:00");
+      const history = [];
+      // 105 chatter messages within last 2 days (forces page 2 via `before`)
+      for (let i = 0; i < 105; i += 1) {
+        history.push({
+          id: `chat-${i}`,
+          author: { id: "alice", bot: false },
+          content: `chatter ${i}`,
+          createdTimestamp: nowMs - (i + 1) * 60_000,
+        });
+      }
+      // Valid Wordle paste on page 2, 3 days ago (inside days:5)
+      history.push({
+        id: "valid-page2",
+        author: { id: "alice", bot: false },
+        content: NYT_3,
+        createdTimestamp: ts("2026-11-30 12:00"),
+      });
+      // Older Wordle paste 10 days ago (outside days:5)
+      history.push({
+        id: "too-old",
+        author: { id: "bob", bot: false },
+        content: NYT_4,
+        createdTimestamp: ts("2026-11-23 12:00"),
+      });
+
+      const channel = makeFakeHistoryChannel(history);
+      const summary = await runBackfill({
+        store,
+        guildId: "g-page",
+        channel,
+        config,
+        days: 5,
+        delayMs: 0,
+        nowMs,
+      });
+
+      expect(summary.imported).toBe(1);
+      expect(store.getResultsForUser("g-page", "alice")).toHaveLength(1);
+      expect(store.getResultsForUser("g-page", "bob")).toHaveLength(0);
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -6,6 +6,7 @@ const { MessageFlags, PermissionsBitField } = require("discord.js");
 const Wordle = require("../slashcommands/games/wordle");
 const { WordleStore } = require("../db/wordleStore");
 const WordleListener = require("../modules/wordle/listener");
+const { formatPuzzleDate } = require("../modules/wordle/stats");
 const { collectedReplyText, withHarness } = require("./helpers/harness");
 
 const REAL_SCOREDLE = `Scoredle 5/6
@@ -137,6 +138,22 @@ describe("/wordle command & passive listener (FUR-324)", () => {
       expect(reactions).toEqual(["✅"]);
       expect(wordleStore.getResultsForUser("guild-1", "user-1")).toHaveLength(1);
 
+      // Re-paste on the same day replaces the existing entry rather than double-counting
+      const msg1Repaste = {
+        ...msg1,
+        id: "msg-1b",
+        content: "Wordle 1,234 3/6*\n\n⬜🟨⬜⬜⬜\n🟩🟩⬜🟨⬜\n🟩🟩🟩🟩🟩",
+      };
+      expect(await WordleListener.handleMessageCreate(fakeClient, msg1Repaste)).toBe(true);
+      const afterRepaste = wordleStore.getResultsForUser("guild-1", "user-1");
+      expect(afterRepaste).toHaveLength(1);
+      expect(afterRepaste[0]).toMatchObject({
+        score: 3,
+        hardMode: true,
+        messageId: "msg-1b",
+        source: "nyt",
+      });
+
       // Message in another channel is ignored
       const otherChannelMsg = { ...msg1, id: "msg-other", channelId: "other-ch" };
       expect(
@@ -154,11 +171,21 @@ describe("/wordle command & passive listener (FUR-324)", () => {
       );
       expect(debugLogs.length).toBeGreaterThan(0);
 
-      // Deleting original message removes the entry
+      // Raw MESSAGE_DELETE removes even uncached entries
       expect(
-        WordleListener.handleMessageDelete(fakeClient, {
-          guildId: "guild-1",
-          id: "msg-1",
+        WordleListener.handleRawPacket(fakeClient, {
+          t: "MESSAGE_DELETE",
+          d: { guild_id: "guild-1", id: "msg-1b" },
+        })
+      ).toBe(1);
+      expect(wordleStore.getResultsForUser("guild-1", "user-1")).toHaveLength(0);
+
+      // Raw MESSAGE_DELETE_BULK removes multiple entries
+      await WordleListener.handleMessageCreate(fakeClient, { ...msg1, id: "bulk-1" });
+      expect(
+        WordleListener.handleRawPacket(fakeClient, {
+          t: "MESSAGE_DELETE_BULK",
+          d: { guild_id: "guild-1", ids: ["bulk-1", "nonexistent"] },
         })
       ).toBe(1);
       expect(wordleStore.getResultsForUser("guild-1", "user-1")).toHaveLength(0);
@@ -173,12 +200,11 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         timezone: "America/New_York",
       });
 
-      // Seed 3 games in the last week for user-1 so they qualify for week leaderboard
-      const today = new Date();
+      // Seed 3 games in the last week in America/New_York so user-1 qualifies for week leaderboard
+      const nowMs = Date.now();
       for (let i = 0; i < 3; i += 1) {
-        const d = new Date(today.getTime() - i * 86_400_000)
-          .toISOString()
-          .slice(0, 10);
+        const ts = nowMs - i * 86_400_000;
+        const d = formatPuzzleDate(ts, "America/New_York");
         wordleStore.upsertResult({
           guildId: "guild-1",
           userId: "user-1",
@@ -187,9 +213,10 @@ describe("/wordle command & passive listener (FUR-324)", () => {
           hardMode: i === 0,
           startWord: "DEVIL",
           remaining: [14855, 100 + i * 50, 10, 2, 1].slice(0, 3 + i),
+          afterGuess1: 100 + i * 50,
           messageId: `m-${i}`,
           source: "scoredle",
-          createdAt: today.getTime() - i * 86_400_000,
+          createdAt: ts,
         });
       }
 
@@ -249,7 +276,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
       wordleStore.upsertResult({
         guildId: "guild-1",
         userId: "user-2",
-        puzzleDate: new Date().toISOString().slice(0, 10),
+        puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
         score: 4,
         hardMode: false,
         messageId: "m-pick",
@@ -275,6 +302,89 @@ describe("/wordle command & passive listener (FUR-324)", () => {
             users: ["user-2"],
           });
           expect(wordleStore.getConfig("guild-1").lastPickerId).toBe("user-2");
+        }
+      );
+    });
+  });
+
+  test("cross-channel /wordle pick failure returns ephemeral error without mutating lastPickerId", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "other-wordle-ch",
+        timezone: "America/New_York",
+      });
+      wordleStore.upsertResult({
+        guildId: "guild-1",
+        userId: "user-2",
+        puzzleDate: formatPuzzleDate(Date.now(), "America/New_York"),
+        score: 4,
+        hardMode: false,
+        messageId: "m-pick-fail",
+        source: "nyt",
+        createdAt: Date.now(),
+      });
+
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => null },
+          },
+          options: { subcommand: "pick" },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageGuild,
+          ]);
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(collectedReplyText(harness)).toContain("Could not reach");
+          expect(wordleStore.getConfig("guild-1").lastPickerId).toBeNull();
+        }
+      );
+    });
+  });
+
+  test("/wordle backfill imports channel history and replies ephemerally with summary", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch",
+        timezone: "America/New_York",
+      });
+
+      const fakeChannel = {
+        id: "wordle-ch",
+        messages: {
+          fetch: async () => [
+            {
+              id: "bf-1",
+              author: { id: "user-1", bot: false },
+              content: REAL_SCOREDLE,
+              createdTimestamp: Date.now(),
+            },
+          ],
+        },
+      };
+
+      await withHarness(
+        {
+          clientExtras: {
+            wordleStore,
+            channels: { fetch: async () => fakeChannel },
+          },
+          options: { subcommand: "backfill", integers: { days: 30 } },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageGuild,
+          ]);
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          const text = collectedReplyText(harness);
+          expect(text).toContain("Wordle backfill complete");
+          expect(text).toContain("Results imported: **1**");
         }
       );
     });

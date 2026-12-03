@@ -1,7 +1,9 @@
 const { describe, expect, test } = require("bun:test");
+const moment = require("moment-timezone");
 const {
   buildDailyRecap,
   computeLeaderboard,
+  computeNextPromptMoment,
   computePlayerStats,
   extractAfterGuess1,
   pickNextPlayer,
@@ -93,7 +95,7 @@ describe("Wordle stats, leaderboard, picker, and recap (FUR-324)", () => {
     expect(statsOnDec4.bestStreak).toBe(3);
   });
 
-  test("extractAfterGuess1 handles with and without starting count", () => {
+  test("extractAfterGuess1 handles with/without starting count, missing counts, and solved-row (1)", () => {
     expect(
       extractAfterGuess1({
         source: "scoredle",
@@ -111,10 +113,52 @@ describe("Wordle stats, leaderboard, picker, and recap (FUR-324)", () => {
     expect(
       extractAfterGuess1({
         source: "scoredle",
+        score: 4,
+        remaining: [78, 12, 2, 1],
+      })
+    ).toBe(78);
+    expect(
+      extractAfterGuess1({
+        source: "scoredle",
+        score: 4,
+        remaining: [14855],
+      })
+    ).toBeNull();
+    expect(
+      extractAfterGuess1({
+        source: "scoredle",
         score: 1,
         remaining: [14855],
       })
     ).toBeNull();
+    expect(
+      extractAfterGuess1({
+        source: "scoredle",
+        score: 4,
+        afterGuess1: 99,
+        remaining: [14855, 99, 10, 1],
+      })
+    ).toBe(99);
+  });
+
+  test("computeNextPromptMoment keeps scheduledToday during catch-up window and advances only after lastPromptDate === today", () => {
+    const config = {
+      enabled: true,
+      time: "20:00",
+      timezone: "America/New_York",
+      lastPromptDate: "2026-12-02",
+    };
+    const at21pm = moment
+      .tz("2026-12-03 21:00", "YYYY-MM-DD HH:mm", "America/New_York")
+      .valueOf();
+    expect(
+      computeNextPromptMoment(config, at21pm).format("YYYY-MM-DD HH:mm")
+    ).toBe("2026-12-03 20:00");
+
+    const sentConfig = { ...config, lastPromptDate: "2026-12-03" };
+    expect(
+      computeNextPromptMoment(sentConfig, at21pm).format("YYYY-MM-DD HH:mm")
+    ).toBe("2026-12-04 20:00");
   });
 
   test("computes leaderboard periods, minimum game thresholds, and X=7 averages", () => {

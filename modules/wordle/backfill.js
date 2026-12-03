@@ -94,6 +94,7 @@ async function runBackfill({
           hardMode: parsed.result.hardMode,
           startWord: parsed.result.startWord,
           remaining: parsed.result.remaining,
+          afterGuess1: parsed.afterGuess1 ?? null,
           messageId: message.id,
           source: parsed.result.source,
           createdAt: timestamp,

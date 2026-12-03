@@ -8,7 +8,23 @@ const {
 
 const TICK_INTERVAL_MS = 60_000;
 const processingGuilds = new Set();
+const reportedErrors = new Set();
 let intervalHandle = null;
+
+function logOncePerDay(client, guildId, today, kind, err) {
+  const key = `${guildId}:${today}:${kind}`;
+  if (reportedErrors.has(key)) return;
+  if (reportedErrors.size > 500) reportedErrors.clear();
+  reportedErrors.add(key);
+  client.logger?.error?.(err);
+}
+
+function requiredSendPermission(channel) {
+  if (typeof channel?.isThread === "function" && channel.isThread()) {
+    return PermissionsBitField.Flags.SendMessagesInThreads;
+  }
+  return PermissionsBitField.Flags.SendMessages;
+}
 
 function resolveDisplayName(guild, userId) {
   const member = guild?.members?.cache?.get?.(userId);
@@ -36,7 +52,11 @@ async function sendGuildDailyPost(client, config, { nowMs = Date.now(), rng = Ma
   const today = nowTz.format("YYYY-MM-DD");
 
   const channel = await client.channels.fetch(config.channelId).catch((err) => {
-    client.logger?.error?.(
+    logOncePerDay(
+      client,
+      config.guildId,
+      today,
+      "fetch",
       new Error(
         `Wordle scheduler failed to fetch channel ${config.channelId} for guild ${config.guildId}: ${err.message}`
       )
@@ -50,10 +70,19 @@ async function sendGuildDailyPost(client, config, { nowMs = Date.now(), rng = Ma
     typeof channel.permissionsFor === "function" && client.user
       ? channel.permissionsFor(client.user)
       : null;
-  if (perms && !perms.has(PermissionsBitField.Flags.SendMessages)) {
-    client.logger?.error?.(
+  const sendPerm = requiredSendPermission(channel);
+  if (perms && !perms.has(sendPerm)) {
+    const permName =
+      sendPerm === PermissionsBitField.Flags.SendMessagesInThreads
+        ? "SendMessagesInThreads"
+        : "SendMessages";
+    logOncePerDay(
+      client,
+      config.guildId,
+      today,
+      "perms",
       new Error(
-        `Wordle scheduler missing SendMessages permission in channel ${config.channelId} for guild ${config.guildId}`
+        `Wordle scheduler missing ${permName} permission in channel ${config.channelId} for guild ${config.guildId}`
       )
     );
     return false;
@@ -116,7 +145,9 @@ async function checkWordleSchedules(
 function start(client) {
   if (intervalHandle) return intervalHandle;
   intervalHandle = setInterval(() => {
-    checkWordleSchedules(client);
+    checkWordleSchedules(client).catch((err) => {
+      client.logger?.error?.(err);
+    });
   }, TICK_INTERVAL_MS);
   if (typeof intervalHandle.unref === "function") {
     intervalHandle.unref();
@@ -129,6 +160,7 @@ function stop() {
     clearInterval(intervalHandle);
     intervalHandle = null;
   }
+  reportedErrors.clear();
 }
 
 module.exports = {
