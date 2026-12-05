@@ -1,6 +1,21 @@
 const { parseWordleMessageDetailed } = require("./parser");
 const { formatPuzzleDate } = require("./stats");
 
+const SCORE_REACTIONS = {
+  1: "⛳",
+  2: "🦅",
+  3: "🐦",
+  4: "✅",
+  5: "🪿",
+  6: "🍗",
+  X: "🪦",
+};
+
+function getReactionForScore(score) {
+  const key = typeof score === "string" ? score.toUpperCase() : score;
+  return Object.hasOwn(SCORE_REACTIONS, key) ? SCORE_REACTIONS[key] : "✅";
+}
+
 async function handleMessageCreate(client, message) {
   if (!message || message.author?.bot || !message.guildId) return false;
   if (!client?.wordleStore) return false;
@@ -42,7 +57,7 @@ async function handleMessageCreate(client, message) {
 
   if (typeof message.react === "function") {
     try {
-      await message.react("✅");
+      await message.react(getReactionForScore(parsed.result.score));
     } catch (err) {
       client.logger?.log?.(
         `Wordle could not react to message ${message.id}: ${err.message}`,
@@ -85,6 +100,8 @@ function handleRawPacket(client, packet) {
 }
 
 module.exports = {
+  SCORE_REACTIONS,
+  getReactionForScore,
   handleMessageCreate,
   handleMessageDelete,
   handleRawPacket,
