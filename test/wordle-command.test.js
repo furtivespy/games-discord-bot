@@ -98,7 +98,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
     });
   });
 
-  test("passive listener parses, reacts ✅, dedupes re-pastes, ignores other channels, and deletes on messageDelete", async () => {
+  test("passive listener parses, reacts by score, dedupes re-pastes, ignores other channels, and deletes on messageDelete", async () => {
     await withTempStore(async (wordleStore) => {
       wordleStore.upsertConfig({
         guildId: "guild-1",
@@ -130,7 +130,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
       };
 
       expect(await WordleListener.handleMessageCreate(fakeClient, msg1)).toBe(true);
-      expect(reactions).toEqual(["✅"]);
+      expect(reactions).toEqual(["🪿"]);
       expect(wordleStore.getResultsForUser("guild-1", "user-1")).toHaveLength(1);
 
       // Re-paste on the same day replaces the existing entry rather than double-counting
@@ -140,6 +140,7 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         content: "Wordle 1,234 3/6*\n\n⬜🟨⬜⬜⬜\n🟩🟩⬜🟨⬜\n🟩🟩🟩🟩🟩",
       };
       expect(await WordleListener.handleMessageCreate(fakeClient, msg1Repaste)).toBe(true);
+      expect(reactions).toEqual(["🪿", "🐦"]);
       const afterRepaste = wordleStore.getResultsForUser("guild-1", "user-1");
       expect(afterRepaste).toHaveLength(1);
       expect(afterRepaste[0]).toMatchObject({
@@ -184,6 +185,57 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         })
       ).toBe(1);
       expect(wordleStore.getResultsForUser("guild-1", "user-1")).toHaveLength(0);
+    });
+  });
+
+  test("passive listener reacts with the score-specific emoji for 1-6 and X (FUR-326)", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch",
+        time: "20:00",
+        timezone: "America/New_York",
+        enabled: true,
+      });
+
+      const fakeClient = { wordleStore };
+      const buildGrid = (rows) =>
+        Array.from({ length: rows }, (_, i) =>
+          i === rows - 1 ? "🟩🟩🟩🟩🟩" : "⬜🟨⬜⬜⬜"
+        ).join("\n");
+
+      const cases = [
+        { score: "1", rows: 1, expected: "⛳" },
+        { score: "2", rows: 2, expected: "🦅" },
+        { score: "3", rows: 3, expected: "🐦" },
+        { score: "4", rows: 4, expected: "✅" },
+        { score: "5", rows: 5, expected: "🪿" },
+        { score: "6", rows: 6, expected: "🍗" },
+        { score: "X", rows: 6, expected: "🪦" },
+        { score: "x", rows: 6, expected: "🪦" },
+      ];
+
+      for (const [idx, { score, rows, expected }] of cases.entries()) {
+        const reactions = [];
+        const grid =
+          score.toUpperCase() === "X"
+            ? Array.from({ length: 6 }, () => "⬜🟨⬜⬜⬜").join("\n")
+            : buildGrid(rows);
+        const msg = {
+          id: `score-msg-${idx}`,
+          guildId: "guild-1",
+          channelId: "wordle-ch",
+          author: { id: `user-${idx}`, bot: false },
+          content: `Wordle 1,234 ${score}/6\n\n${grid}`,
+          createdTimestamp: Date.now(),
+          react: async (emoji) => reactions.push(emoji),
+        };
+
+        expect(await WordleListener.handleMessageCreate(fakeClient, msg)).toBe(true);
+        expect(reactions).toEqual([expected]);
+      }
+
+      expect(WordleListener.getReactionForScore("unexpected")).toBe("✅");
     });
   });
 
