@@ -239,6 +239,21 @@ function parseRequestId(raw) {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+function requestAutocompleteMatchRank(request, q, qNoHash) {
+  const idStr = String(request.id);
+  const suggestedId = String(request.suggestedId || "").toLowerCase();
+  const suggestedName = String(request.suggestedName || "").toLowerCase();
+  if (idStr === qNoHash || suggestedId === q || suggestedName === q) return 0;
+  if (
+    (qNoHash && idStr.startsWith(qNoHash)) ||
+    suggestedId.startsWith(q) ||
+    suggestedName.startsWith(q)
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
 function autocompletePendingRequests(requests, focused) {
   const q = String(focused || "").trim().toLowerCase();
   const qNoHash = q.replace(/^#/, "");
@@ -252,6 +267,15 @@ function autocompletePendingRequests(requests, focused) {
       String(request.suggestedName || "").toLowerCase().includes(q)
     );
   });
+  if (q) {
+    matched.sort((a, b) => {
+      const rank =
+        requestAutocompleteMatchRank(a, q, qNoHash) -
+        requestAutocompleteMatchRank(b, q, qNoHash);
+      if (rank !== 0) return rank;
+      return Number(a.id) - Number(b.id);
+    });
+  }
   return matched.slice(0, 25).map((request) => {
     const count = request.snapshotError
       ? "unreadable"
@@ -318,9 +342,12 @@ async function notifyBotOwner(client, content) {
   try {
     const owner = await client.users.fetch(ownerId);
     if (!owner?.send) return false;
-    await owner.send(content);
+    await owner.send({ content, allowedMentions: { parse: [] } });
     return true;
-  } catch {
+  } catch (err) {
+    client?.logger?.warn?.(
+      `Failed to DM bot owner (${ownerId}) for catalog publish request: ${err?.message || err}`
+    );
     return false;
   }
 }
@@ -333,16 +360,26 @@ async function notifyRequesterChannel(
 ) {
   const channelId = request?.channelId;
   if (!channelId) return false;
-  try {
-    let channel = client?.channels?.cache?.get?.(channelId) || null;
-    if (!channel && client?.channels?.fetch) {
+  let channel = client?.channels?.cache?.get?.(channelId) || null;
+  if (!channel && client?.channels?.fetch) {
+    try {
       channel = await client.channels.fetch(channelId);
+    } catch {
+      channel = null;
     }
-    if (!channel && fallbackChannel?.id === channelId) {
-      channel = fallbackChannel;
-    }
-    if (!channel?.send) return false;
-    await channel.send(content);
+  }
+  if (!channel && fallbackChannel?.id === channelId) {
+    channel = fallbackChannel;
+  }
+  if (!channel?.send) return false;
+  try {
+    const allowedUsers = request?.requesterId
+      ? [String(request.requesterId)]
+      : [];
+    await channel.send({
+      content,
+      allowedMentions: { parse: [], users: allowedUsers },
+    });
     return true;
   } catch {
     return false;

@@ -52,6 +52,11 @@ class CatalogQueue {
         lines,
         emptyText: "None",
       });
+      if (embeds.length > 0) {
+        embeds[embeds.length - 1].setFooter({
+          text: "Use /catalog approve <request> (shows full card list) or /catalog reject <request>.",
+        });
+      }
       await replyEphemeralEmbeds(interaction, embeds);
     } finally {
       catalog.close();

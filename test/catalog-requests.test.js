@@ -21,8 +21,8 @@ const {
 } = require("./helpers/harness");
 
 const OWNER = createUser({ id: "owner-1", username: "Will" });
-const PLAYER = createUser({ id: "player-1", username: "Alice" });
-const OTHER_PLAYER = createUser({ id: "player-2", username: "Bob" });
+const PLAYER = createUser({ id: "123456789012345678", username: "Alice" });
+const OTHER_PLAYER = createUser({ id: "234567890123456789", username: "Bob" });
 
 async function runCatalog(harness) {
   const command = new Catalog(harness.client);
@@ -453,18 +453,19 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
         expect(requestReply).toContain(backUrl);
         expect(harness.calls.reply[0].flags).toBe(MessageFlags.Ephemeral);
 
-        // Owner received a one-line DM
+        // Owner received a one-line DM with mentions disabled
         expect(ownerDms).toHaveLength(1);
         expect(ownerDms[0].to).toBe(OWNER.id);
-        expect(ownerDms[0].msg).toContain("#1");
-        expect(ownerDms[0].msg).toContain("Dragon Deck");
+        expect(ownerDms[0].msg.content).toContain("#1");
+        expect(ownerDms[0].msg.content).toContain("Dragon Deck");
+        expect(ownerDms[0].msg.allowedMentions).toEqual({ parse: [] });
 
         // Still not in deck_templates
         const catalogCheck = new DeckCatalog({ dataDir: harness.dataDir });
         expect(catalogCheck.hasId("dragon-deck")).toBe(false);
         catalogCheck.close();
 
-        // 2. Owner views /catalog queue — summary only, no card dump
+        // 2. Owner views /catalog queue — summary only, resolves snowflake display name, no card dump
         const queueInteraction = Object.assign({}, harness.interaction, {
           user: OWNER,
           deferred: false,
@@ -486,9 +487,14 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
         expect(queueText).toContain("Dragon Deck");
         expect(queueText).toContain("dragon-deck");
         expect(queueText).toContain("2 cards");
+        expect(queueText).toContain("by Alice");
         expect(queueText).toContain("Game Night / #table-alpha");
         expect(queueText).not.toContain("Secret Card Alpha");
         expect(queueText).not.toContain("Do not dump in queue");
+        const queuePayload =
+          harness.calls.editReply[0] || harness.calls.reply[0];
+        const queueEmbed = queuePayload.embeds.at(-1);
+        expect(queueEmbed.data.footer.text).toContain("/catalog approve");
 
         // 3. Owner autocomplete for /catalog approve sees request #1
         harness.calls.respond.length = 0;
@@ -506,9 +512,10 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
         expect(harness.calls.respond[0][0].value).toBe("1");
         expect(harness.calls.respond[0][0].name).toContain("Dragon Deck");
 
-        // 4. Owner runs /catalog approve
+        // 4. Owner runs /catalog approve (defers reply)
         harness.calls.reply.length = 0;
         harness.calls.editReply.length = 0;
+        harness.calls.deferReply.length = 0;
         const approveInteraction = Object.assign({}, harness.interaction, {
           user: OWNER,
           deferred: false,
@@ -520,6 +527,7 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
           },
         });
         await cmd.execute(approveInteraction);
+        expect(harness.calls.deferReply).toHaveLength(1);
 
         const approveText = collectedReplyText(harness);
         expect(approveText).toContain("Approved request `#1`");
@@ -536,11 +544,15 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
         expect(catalogAfter.listPendingPublishRequests()).toHaveLength(0);
         catalogAfter.close();
 
-        // Requester was notified in the original channel
+        // Requester was notified in the original channel with restricted allowedMentions
         expect(channelMessages).toHaveLength(1);
-        expect(channelMessages[0]).toContain(`<@${PLAYER.id}>`);
-        expect(channelMessages[0]).toContain("approved");
-        expect(channelMessages[0]).toContain("dragon-deck");
+        expect(channelMessages[0].content).toContain(`<@${PLAYER.id}>`);
+        expect(channelMessages[0].content).toContain("approved");
+        expect(channelMessages[0].content).toContain("dragon-deck");
+        expect(channelMessages[0].allowedMentions).toEqual({
+          parse: [],
+          users: [PLAYER.id],
+        });
       }
     );
   });
@@ -595,13 +607,18 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
         insertSeededCatalogFixtures();
         const cmd = new Catalog(harness.client);
 
-        // Request succeeds despite DM failure
+        const warnings = [];
+        harness.client.logger.warn = (msg) => warnings.push(msg);
+
+        // Request succeeds despite DM failure and logs a warning
         await cmd.execute(harness.interaction);
         expect(collectedReplyText(harness)).toContain(
           "Queued publish request `#1`"
         );
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toMatch(/Failed to DM bot owner/i);
 
-        // Reject with reason -> notifies original channel
+        // Reject with reason -> notifies original channel with restricted allowedMentions
         harness.calls.reply.length = 0;
         const rejectInteraction = Object.assign({}, harness.interaction, {
           user: OWNER,
@@ -623,9 +640,13 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
         expect(rejectText).toContain("Rejected publish request `#1`");
         expect(rejectText).toContain("Duplicate of existing set");
         expect(channelMessages).toHaveLength(1);
-        expect(channelMessages[0]).toContain(`<@${PLAYER.id}>`);
-        expect(channelMessages[0]).toContain("rejected");
-        expect(channelMessages[0]).toContain("Duplicate of existing set");
+        expect(channelMessages[0].content).toContain(`<@${PLAYER.id}>`);
+        expect(channelMessages[0].content).toContain("rejected");
+        expect(channelMessages[0].content).toContain("Duplicate of existing set");
+        expect(channelMessages[0].allowedMentions).toEqual({
+          parse: [],
+          users: [PLAYER.id],
+        });
 
         // Re-request same deck (allowed now that #1 is rejected), then delete channel before rejecting #2
         harness.calls.reply.length = 0;
@@ -737,8 +758,223 @@ describe("/catalog request, queue, approve, reject commands (FUR-80)", () => {
         catalogCheck.close();
 
         expect(channelMessages).toHaveLength(1);
-        expect(channelMessages[0]).toContain(`<@${PLAYER.id}>`);
-        expect(channelMessages[0]).toContain("could not be approved");
+        expect(channelMessages[0].content).toContain(`<@${PLAYER.id}>`);
+        expect(channelMessages[0].content).toContain("could not be approved");
+        expect(channelMessages[0].allowedMentions).toEqual({
+          parse: [],
+          users: [PLAYER.id],
+        });
+      }
+    );
+  });
+
+  test("empty queue, invalid/missing/already-processed request IDs, and @everyone mention protection", async () => {
+    const channelMessages = [];
+    const originChannel = {
+      id: "chan-origin",
+      send: async (msg) => {
+        channelMessages.push(msg);
+      },
+    };
+
+    await withHarness(
+      {
+        user: OWNER,
+        channelId: "chan-origin",
+        channel: originChannel,
+        options: { subcommand: "queue" },
+      },
+      async (harness) => {
+        insertSeededCatalogFixtures();
+        const cmd = new Catalog(harness.client);
+
+        // Empty queue
+        await cmd.execute(harness.interaction);
+        expect(collectedReplyText(harness)).toContain(
+          "No pending catalog publish requests."
+        );
+
+        // Invalid request id on approve and reject
+        for (const sub of ["approve", "reject"]) {
+          harness.calls.reply.length = 0;
+          harness.calls.editReply.length = 0;
+          const badIdInteraction = Object.assign({}, harness.interaction, {
+            deferred: false,
+            replied: false,
+            options: {
+              ...harness.interaction.options,
+              getSubcommand: () => sub,
+              getString: (name) => (name === "request" ? "abc" : null),
+            },
+          });
+          await cmd.execute(badIdInteraction);
+          expect(collectedReplyText(harness)).toMatch(/Invalid request id/i);
+        }
+
+        // Missing request id on approve and reject
+        for (const sub of ["approve", "reject"]) {
+          harness.calls.reply.length = 0;
+          harness.calls.editReply.length = 0;
+          const missingInteraction = Object.assign({}, harness.interaction, {
+            deferred: false,
+            replied: false,
+            options: {
+              ...harness.interaction.options,
+              getSubcommand: () => sub,
+              getString: (name) => (name === "request" ? "999" : null),
+            },
+          });
+          await cmd.execute(missingInteraction);
+          expect(collectedReplyText(harness)).toMatch(
+            /No publish request #999/i
+          );
+        }
+
+        // @everyone in suggestedName + fallbackChannel when channels.fetch throws
+        const catalog = new DeckCatalog({ dataDir: harness.dataDir });
+        const deck = sampleDeck("Ping Deck");
+        const created = createPublishRequest(catalog, {
+          id: "ping-deck",
+          name: "@everyone Free Cards <@&123456789012345678>",
+          allCards: deck.allCards,
+          deck,
+          players: [],
+          requesterId: PLAYER.id,
+          guildId: "guild-1",
+          channelId: "chan-origin",
+        });
+        catalog.close();
+        expect(created.ok).toBe(true);
+
+        // channels.fetch throws, so notifyRequesterChannel must fall back to interaction.channel
+        harness.client.channels = {
+          cache: new Map(),
+          fetch: async () => {
+            throw new Error("Transient fetch error");
+          },
+        };
+        harness.calls.reply.length = 0;
+        harness.calls.editReply.length = 0;
+        const approveInteraction = Object.assign({}, harness.interaction, {
+          channel: originChannel,
+          deferred: false,
+          replied: false,
+          options: {
+            ...harness.interaction.options,
+            getSubcommand: () => "approve",
+            getString: (name) =>
+              name === "request" ? String(created.request.id) : null,
+          },
+        });
+        await cmd.execute(approveInteraction);
+
+        expect(channelMessages).toHaveLength(1);
+        expect(channelMessages[0].allowedMentions).toEqual({
+          parse: [],
+          users: [PLAYER.id],
+        });
+
+        // Already-approved request on reject
+        harness.calls.reply.length = 0;
+        harness.calls.editReply.length = 0;
+        const rejectAlreadyDone = Object.assign({}, harness.interaction, {
+          deferred: false,
+          replied: false,
+          options: {
+            ...harness.interaction.options,
+            getSubcommand: () => "reject",
+            getString: (name) =>
+              name === "request" ? String(created.request.id) : null,
+          },
+        });
+        await cmd.execute(rejectAlreadyDone);
+        expect(collectedReplyText(harness)).toMatch(/already approved/i);
+      }
+    );
+  });
+
+  test("approve still notifies requester channel if followUp fails after DB commit, and autocomplete ranks exact/prefix matches first", async () => {
+    const channelMessages = [];
+    const originChannel = {
+      id: "chan-origin",
+      send: async (msg) => {
+        channelMessages.push(msg);
+      },
+    };
+
+    await withHarness(
+      {
+        user: OWNER,
+        channelId: "chan-origin",
+        clientExtras: {
+          channels: {
+            cache: new Map([["chan-origin", originChannel]]),
+          },
+        },
+      },
+      async (harness) => {
+        insertSeededCatalogFixtures();
+        const catalog = new DeckCatalog({ dataDir: harness.dataDir });
+        const deck = sampleDeck("Big Deck");
+
+        // Create 26 requests so request #26 ("exact-match") would be truncated without ranking
+        for (let i = 1; i <= 25; i++) {
+          catalog.insertPublishRequest({
+            suggestedId: `zzz-exact-match-sub-${i}`,
+            suggestedName: `Other exact-match ${i}`,
+            sourceDeckName: `Deck ${i}`,
+            cards: deck.allCards,
+            backUrl: null,
+            requesterId: `1000000000000000${String(i).padStart(2, "0")}`,
+            guildId: "guild-1",
+            channelId: "chan-origin",
+          });
+        }
+        const targetReq = catalog.insertPublishRequest({
+          suggestedId: "exact-match",
+          suggestedName: "Exact Match",
+          sourceDeckName: "Deck 26",
+          cards: deck.allCards,
+          backUrl: null,
+          requesterId: PLAYER.id,
+          guildId: "guild-1",
+          channelId: "chan-origin",
+        });
+        catalog.close();
+
+        const cmd = new Catalog(harness.client);
+
+        // Autocomplete ranks exact match first even though it is #26
+        const autoInteraction = Object.assign({}, harness.interaction, {
+          isAutocomplete: () => true,
+          options: {
+            ...harness.interaction.options,
+            getSubcommand: () => "approve",
+            getFocused: () => "exact-match",
+          },
+        });
+        await cmd.execute(autoInteraction);
+        expect(harness.calls.respond[0]).toHaveLength(25);
+        expect(harness.calls.respond[0][0].value).toBe(String(targetReq.id));
+
+        // Simulate editReply failing after DB commit -> requester channel still notified
+        const failingApprove = Object.assign({}, harness.interaction, {
+          deferred: false,
+          replied: false,
+          editReply: async () => {
+            throw new Error("Discord 500");
+          },
+          options: {
+            ...harness.interaction.options,
+            getSubcommand: () => "approve",
+            getString: (name) =>
+              name === "request" ? String(targetReq.id) : null,
+          },
+        });
+        await cmd.execute(failingApprove);
+        expect(channelMessages).toHaveLength(1);
+        expect(channelMessages[0].content).toContain(`<@${PLAYER.id}>`);
+        expect(channelMessages[0].content).toContain("exact-match");
       }
     );
   });

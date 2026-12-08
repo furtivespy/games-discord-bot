@@ -193,6 +193,13 @@ function duplicateResult(field, { id, name }) {
   };
 }
 
+function runInTransaction(catalog, fn) {
+  if (typeof catalog.transaction === "function") {
+    return catalog.transaction(fn);
+  }
+  return fn();
+}
+
 function publishToCatalog(catalog, input) {
   const built = buildPublishPayload(input);
   if (!built.ok) return built;
@@ -217,10 +224,7 @@ function publishToCatalog(catalog, input) {
   };
 
   try {
-    if (typeof catalog.transaction === "function") {
-      return catalog.transaction(run);
-    }
-    return run();
+    return runInTransaction(catalog, run);
   } catch (error) {
     const field = sqliteUniqueField(error);
     if (field) {
@@ -228,13 +232,6 @@ function publishToCatalog(catalog, input) {
     }
     throw error;
   }
-}
-
-function runInTransaction(catalog, fn) {
-  if (typeof catalog.transaction === "function") {
-    return catalog.transaction(fn);
-  }
-  return fn();
 }
 
 function createPublishRequest(
@@ -262,11 +259,11 @@ function createPublishRequest(
       channelId,
       sourceDeckName
     );
-    if (existingForDeck) {
+    if (existingForDeck && MAX_PENDING_PER_DECK <= 1) {
       return {
         ok: false,
         code: "pending_deck_limit",
-        error: `There is already a pending publish request (#${existingForDeck.id}) for deck "${sourceDeckName}" in this channel. Wait for it to be reviewed before submitting another.`,
+        error: `There is already a pending publish request (#${existingForDeck.id}) for deck "${sourceDeckName}" in this channel (limit: ${MAX_PENDING_PER_DECK} per deck). Wait for it to be reviewed before submitting another.`,
       };
     }
 

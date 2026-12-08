@@ -4,6 +4,7 @@ const { buildCardListEmbeds } = require("../../modules/DiscordEmbeds");
 const {
   autocompletePendingRequests,
   catalogUnavailableReply,
+  deferCatalogReply,
   formatDeckBackLine,
   formatLayoutLabel,
   notifyRequesterChannel,
@@ -40,17 +41,19 @@ class CatalogApprove {
       return interaction.reply(catalogUnavailableReply(opened.info));
     }
 
+    const requestId = parseRequestId(interaction.options.getString("request"));
+    if (requestId == null) {
+      catalog.close();
+      await replyEphemeral(
+        interaction,
+        "Invalid request id. Pick a pending request from autocomplete or pass its numeric id."
+      );
+      return;
+    }
+
     let result;
     try {
-      const requestId = parseRequestId(interaction.options.getString("request"));
-      if (requestId == null) {
-        await replyEphemeral(
-          interaction,
-          "Invalid request id. Pick a pending request from autocomplete or pass its numeric id."
-        );
-        return;
-      }
-
+      await deferCatalogReply(interaction);
       result = approvePublishRequest(catalog, {
         requestId,
         reviewedBy: interaction.user.id,
@@ -63,16 +66,19 @@ class CatalogApprove {
 
     if (!result.ok) {
       if (result.request && result.request.status === "failed") {
-        await replyEphemeral(
-          interaction,
-          `Could not approve publish request \`#${result.request.id}\` (marked as **failed**): ${result.error}`
-        );
-        await notifyRequesterChannel(
-          activeClient,
-          result.request,
-          `<@${result.request.requesterId}> Your catalog publish request \`#${result.request.id}\` (**${result.request.suggestedName}**, \`${result.request.suggestedId}\`) could not be approved: ${result.error} You can fix the issue and submit a new \`/catalog request\`.`,
-          interaction.channel
-        );
+        try {
+          await replyEphemeral(
+            interaction,
+            `Could not approve publish request \`#${result.request.id}\` (marked as **failed**): ${result.error}`
+          );
+        } finally {
+          await notifyRequesterChannel(
+            activeClient,
+            result.request,
+            `<@${result.request.requesterId}> Your catalog publish request \`#${result.request.id}\` (**${result.request.suggestedName}**, \`${result.request.suggestedId}\`) could not be approved: ${result.error} You can fix the issue and submit a new \`/catalog request\`.`,
+            interaction.channel
+          );
+        }
         return;
       }
 
@@ -92,21 +98,23 @@ class CatalogApprove {
       formatDeckBackLine(template.backUrl),
     ].join("\n");
 
-    await replyEphemeralEmbeds(
-      interaction,
-      buildCardListEmbeds({
-        title: template.name,
-        header,
-        cardLines: template.cards.map((card) => Formatter.cardHandLine(card)),
-      })
-    );
-
-    await notifyRequesterChannel(
-      activeClient,
-      request,
-      `<@${request.requesterId}> Your catalog publish request \`#${request.id}\` (**${template.name}**, \`${template.id}\`) was **approved** and is now available in \`/cards deck new\`!`,
-      interaction.channel
-    );
+    try {
+      await replyEphemeralEmbeds(
+        interaction,
+        buildCardListEmbeds({
+          title: template.name,
+          header,
+          cardLines: template.cards.map((card) => Formatter.cardHandLine(card)),
+        })
+      );
+    } finally {
+      await notifyRequesterChannel(
+        activeClient,
+        request,
+        `<@${request.requesterId}> Your catalog publish request \`#${request.id}\` (**${template.name}**, \`${template.id}\`) was **approved** and is now available in \`/cards deck new\`!`,
+        interaction.channel
+      );
+    }
   }
 }
 
