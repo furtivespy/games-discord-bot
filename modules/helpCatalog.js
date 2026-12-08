@@ -136,7 +136,7 @@ const COMMAND_BLURBS = {
   choose: "Pick randomly from a comma-separated list",
   reminder: "Remind you at a future time",
   timezone: "Set your timezone for reminders",
-  wordle: "Daily Wordle picker, result tracking, stats, and leaderboard",
+  wordle: "Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap",
 };
 
 const HOWTO_SESSION = [

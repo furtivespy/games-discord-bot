@@ -5,6 +5,10 @@ const {
   getActivePoolCutoffDate,
   pickNextPlayer,
 } = require("./stats");
+const {
+  buildWeeklyRecapPayload,
+  computeWeeklyRecap,
+} = require("./weeklyRecap");
 
 const TICK_INTERVAL_MS = 60_000;
 const processingGuilds = new Set();
@@ -47,10 +51,22 @@ function shouldSendDailyPost(config, nowMs) {
   return nowTz.isSameOrAfter(scheduledToday);
 }
 
-async function sendGuildDailyPost(client, config, { nowMs = Date.now(), rng = Math.random } = {}) {
+function shouldSendWeeklyRecap(config, nowMs) {
+  if (!config || !config.enabled) return false;
   const nowTz = moment.tz(nowMs, config.timezone);
+  if (nowTz.day() !== 0) return false; // Sunday only
   const today = nowTz.format("YYYY-MM-DD");
+  if (config.lastWeeklyRecapDate === today) return false;
 
+  const scheduledToday = moment.tz(
+    `${today} ${config.time}`,
+    "YYYY-MM-DD HH:mm",
+    config.timezone
+  );
+  return nowTz.isSameOrAfter(scheduledToday);
+}
+
+async function fetchSendableChannel(client, config, today) {
   const channel = await client.channels.fetch(config.channelId).catch((err) => {
     logOncePerDay(
       client,
@@ -64,7 +80,7 @@ async function sendGuildDailyPost(client, config, { nowMs = Date.now(), rng = Ma
     return null;
   });
 
-  if (!channel) return false;
+  if (!channel) return null;
 
   const perms =
     typeof channel.permissionsFor === "function" && client.user
@@ -85,8 +101,41 @@ async function sendGuildDailyPost(client, config, { nowMs = Date.now(), rng = Ma
         `Wordle scheduler missing ${permName} permission in channel ${config.channelId} for guild ${config.guildId}`
       )
     );
+    return null;
+  }
+
+  return channel;
+}
+
+async function sendGuildWeeklyRecap(client, config, { nowMs = Date.now() } = {}) {
+  const nowTz = moment.tz(nowMs, config.timezone);
+  const today = nowTz.format("YYYY-MM-DD");
+
+  const allResults = client.wordleStore.getResultsSince(config.guildId, null);
+  const recap = computeWeeklyRecap(allResults, { weekEndDate: today });
+  if (recap.shouldSkip) {
     return false;
   }
+
+  const channel = await fetchSendableChannel(client, config, today);
+  if (!channel) return false;
+
+  const guild = channel.guild || client.guilds?.cache?.get?.(config.guildId);
+  const payload = buildWeeklyRecapPayload(recap, {
+    resolveName: (userId) => resolveDisplayName(guild, userId),
+  });
+
+  await channel.send(payload);
+  client.wordleStore.recordWeeklyRecapSent(config.guildId, today);
+  return true;
+}
+
+async function sendGuildDailyPost(client, config, { nowMs = Date.now(), rng = Math.random } = {}) {
+  const nowTz = moment.tz(nowMs, config.timezone);
+  const today = nowTz.format("YYYY-MM-DD");
+
+  const channel = await fetchSendableChannel(client, config, today);
+  if (!channel) return false;
 
   const todayResults = client.wordleStore.getResultsForDate(
     config.guildId,
@@ -123,13 +172,26 @@ async function checkWordleSchedules(
   let sentCount = 0;
 
   for (const config of configs) {
-    if (!shouldSendDailyPost(config, nowMs)) continue;
+    const sendWeekly = shouldSendWeeklyRecap(config, nowMs);
+    const sendDaily = shouldSendDailyPost(config, nowMs);
+    if (!sendWeekly && !sendDaily) continue;
     if (processingGuilds.has(config.guildId)) continue;
 
     processingGuilds.add(config.guildId);
     try {
-      const sent = await sendGuildDailyPost(client, config, { nowMs, rng });
-      if (sent) sentCount += 1;
+      if (sendWeekly) {
+        const sentWeekly = await sendGuildWeeklyRecap(client, config, {
+          nowMs,
+        });
+        if (sentWeekly) sentCount += 1;
+      }
+      if (sendDaily) {
+        const sentDaily = await sendGuildDailyPost(client, config, {
+          nowMs,
+          rng,
+        });
+        if (sentDaily) sentCount += 1;
+      }
     } catch (err) {
       client.logger?.error?.(
         `Wordle scheduler error for guild ${config.guildId}: ${err.message || err}`
@@ -168,7 +230,9 @@ module.exports = {
   start,
   stop,
   shouldSendDailyPost,
+  shouldSendWeeklyRecap,
   checkWordleSchedules,
   sendGuildDailyPost,
+  sendGuildWeeklyRecap,
   resolveDisplayName,
 };

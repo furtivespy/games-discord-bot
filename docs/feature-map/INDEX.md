@@ -233,12 +233,12 @@ find out who won a channel's game
 
 ## /wordle
 
-Daily Wordle picker, result tracking, stats, and leaderboard
+Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap
 
 - Source: `slashcommands/games/wordle.js`
 - Permission: User
-- Tests: `test/wordle-command.test.js`
-- Subcommands: `setup`, `status`, `pick`, `stats`, `leaderboard`, `backfill`
+- Tests: `test/wordle-command.test.js`, `test/wordle-weekly-recap.test.js`
+- Subcommands: `setup`, `status`, `pick`, `stats`, `leaderboard`, `recap`, `backfill`
 
 ## /yahtzee
 

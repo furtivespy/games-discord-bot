@@ -26,6 +26,10 @@ const {
   pickNextPlayer,
 } = require("../../modules/wordle/stats");
 const { isBackfillRunning, runBackfill } = require("../../modules/wordle/backfill");
+const {
+  buildWeeklyRecapPayload,
+  computeWeeklyRecap,
+} = require("../../modules/wordle/weeklyRecap");
 
 const WORDLE_COLOR = 0x538d4e;
 
@@ -78,8 +82,9 @@ class Wordle extends SlashCommand {
   constructor(client) {
     super(client, {
       name: "wordle",
-      description: "Daily Wordle picker, result tracking, stats, and leaderboard",
-      usage: "/wordle <setup|status|pick|stats|leaderboard|backfill>",
+      description:
+        "Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap",
+      usage: "/wordle <setup|status|pick|stats|leaderboard|recap|backfill>",
       enabled: true,
       permLevel: "User",
     });
@@ -168,6 +173,13 @@ class Wordle extends SlashCommand {
       )
       .addSubcommand((sub) =>
         sub
+          .setName("recap")
+          .setDescription(
+            "Preview this week's group-friendly Wordle recap (ephemeral)"
+          )
+      )
+      .addSubcommand((sub) =>
+        sub
           .setName("backfill")
           .setDescription("Import past Wordle/Scoredle results from channel history")
           .addIntegerOption((opt) =>
@@ -214,6 +226,9 @@ class Wordle extends SlashCommand {
           return;
         case "leaderboard":
           await this.handleLeaderboard(interaction);
+          return;
+        case "recap":
+          await this.handleRecap(interaction);
           return;
         case "backfill":
           await this.handleBackfill(interaction);
@@ -554,6 +569,33 @@ class Wordle extends SlashCommand {
       embeds: [embed],
       allowedMentions: { parse: [] },
     });
+  }
+
+  async handleRecap(interaction) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+    const config = this.client.wordleStore.getConfig(interaction.guildId);
+    const timezone = config?.timezone || DEFAULT_TIMEZONE;
+    const today = formatPuzzleDate(Date.now(), timezone);
+    const allResults = this.client.wordleStore.getResultsSince(
+      interaction.guildId,
+      null
+    );
+    const recap = computeWeeklyRecap(allResults, { weekEndDate: today });
+
+    if (recap.shouldSkip) {
+      await interaction.editReply({
+        content:
+          "Not enough activity for a weekly recap yet — fewer than 2 players submitted in the past 7 days (the scheduled Sunday post is skipped on quiet weeks).",
+        allowedMentions: { parse: [] },
+      });
+      return;
+    }
+
+    const payload = buildWeeklyRecapPayload(recap, {
+      resolveName: (userId) => resolveMemberName(interaction, userId),
+    });
+    await interaction.editReply(payload);
   }
 
   async handleBackfill(interaction) {
