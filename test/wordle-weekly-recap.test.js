@@ -26,7 +26,19 @@ function withTempDb(fn) {
     .finally(() => fs.rmSync(dir, { recursive: true, force: true }));
 }
 
-function makeFakeClient(store, sentMessages, members = {}) {
+function makeFakeClient(
+  store,
+  sentMessages,
+  members = {},
+  {
+    permissions = [
+      PermissionsBitField.Flags.SendMessages,
+      PermissionsBitField.Flags.EmbedLinks,
+    ],
+    errors = [],
+    sendImpl = null,
+  } = {}
+) {
   const memberCache = new Map(
     Object.entries(members).map(([id, displayName]) => [
       id,
@@ -37,9 +49,12 @@ function makeFakeClient(store, sentMessages, members = {}) {
   const fakeChannel = {
     id: "wordle-ch",
     guild: fakeGuild,
-    permissionsFor: () =>
-      new PermissionsBitField([PermissionsBitField.Flags.SendMessages]),
+    permissionsFor: () => new PermissionsBitField(permissions),
     send: async (payload) => {
+      if (sendImpl) {
+        await sendImpl(payload);
+        return;
+      }
       sentMessages.push(payload);
     },
   };
@@ -47,7 +62,7 @@ function makeFakeClient(store, sentMessages, members = {}) {
   return {
     user: { id: "bot-1" },
     wordleStore: store,
-    logger: { log: () => {}, error: () => {} },
+    logger: { log: () => {}, error: (e) => errors.push(e) },
     guilds: { cache: new Map([["g1", fakeGuild]]) },
     channels: {
       fetch: async (id) => (id === "wordle-ch" ? fakeChannel : null),
@@ -389,6 +404,46 @@ describe("Wordle weekly recap computation & formatting (FUR-342)", () => {
     expect(recap.playerCount).toBe(1);
     expect(recap.shouldSkip).toBe(true);
   });
+
+  test("group average delta always agrees with rounded 2-decimal display and computeSubmissionStreak guards invalid dates", () => {
+    // 49/12 = 4.0833... (4.08) vs 53/13 = 4.0769... (4.08) -> must say "same as last week"
+    const sameDisplayRecap = {
+      window: { weekStartDate: "2026-11-30", weekEndDate: "2026-12-06" },
+      groupAverage: {
+        thisWeek: { avg: 49 / 12, count: 12, fails: 0 },
+        lastWeek: { avg: 53 / 13, count: 13, fails: 0 },
+        delta: 49 / 12 - 53 / 13,
+      },
+      toughestDay: null,
+      sharpestSecondGuess: { bestCut: null, lowestAvg: null },
+      streaks: { everyDayPlayers: [], longestCurrentStreaks: [] },
+    };
+    const sameField = buildWeeklyRecapPayload(sameDisplayRecap).embeds[0].data.fields.find(
+      (f) => f.name === "Group Average"
+    ).value;
+    expect(sameField).toContain("4.08");
+    expect(sameField).toContain("same as last week");
+
+    // 50/13 = 3.8461... (3.85) vs 73/19 = 3.8421... (3.84) -> must say "0.01 tougher"
+    const diffDisplayRecap = {
+      ...sameDisplayRecap,
+      groupAverage: {
+        thisWeek: { avg: 50 / 13, count: 13, fails: 0 },
+        lastWeek: { avg: 73 / 19, count: 19, fails: 0 },
+        delta: 50 / 13 - 73 / 19,
+      },
+    };
+    const diffField = buildWeeklyRecapPayload(diffDisplayRecap).embeds[0].data.fields.find(
+      (f) => f.name === "Group Average"
+    ).value;
+    expect(diffField).toContain("3.85");
+    expect(diffField).toContain("3.84");
+    expect(diffField).toContain("0.01 tougher");
+
+    // Invalid date inputs must return 0 immediately rather than looping
+    expect(computeSubmissionStreak(["Invalid date"], "Invalid date")).toBe(0);
+    expect(computeSubmissionStreak(["Invalid date", "2026-12-06"], "2026-12-06")).toBe(1);
+  });
 });
 
 describe("Wordle weekly recap scheduler & /wordle recap command (FUR-342)", () => {
@@ -485,7 +540,7 @@ describe("Wordle weekly recap scheduler & /wordle recap command (FUR-342)", () =
     });
   });
 
-  test("scheduler skips weekly recap quietly on a quiet week (< 2 players) while still sending daily post", async () => {
+  test("scheduler skips weekly recap quietly on a quiet week (< 2 players), persists skip across ticks, and still sends daily post", async () => {
     await withTempDb(async ({ dbPath }) => {
       const sent = [];
       const store = new WordleStore({ dbPath });
@@ -516,7 +571,118 @@ describe("Wordle weekly recap scheduler & /wordle recap command (FUR-342)", () =
         ).toBe(1);
         expect(sent).toHaveLength(1);
         expect(sent[0].content).toContain("Today's Wordle Recap");
-        expect(store.getConfig("g1").lastWeeklyRecapDate).toBeNull();
+        expect(store.getConfig("g1").lastWeeklyRecapDate).toBe("2026-12-06");
+
+        // A late-night 2nd submitter on Sunday must NOT trigger a late weekly recap hours after 8pm
+        store.upsertResult({
+          guildId: "g1",
+          userId: "u2",
+          puzzleDate: "2026-12-06",
+          score: 3,
+          messageId: "m2",
+          source: "nyt",
+          createdAt: 2000,
+        });
+        const sundayLate = moment
+          .tz("2026-12-06 23:30", "YYYY-MM-DD HH:mm", "America/New_York")
+          .valueOf();
+        expect(await checkWordleSchedules(client, { nowMs: sundayLate })).toBe(
+          0
+        );
+        expect(sent).toHaveLength(1);
+      } finally {
+        store.close();
+      }
+    });
+  });
+
+  test("missing EmbedLinks or weekly send failure does not block Sunday daily post", async () => {
+    await withTempDb(async ({ dbPath }) => {
+      const sent = [];
+      const errors = [];
+      const store = new WordleStore({ dbPath });
+      try {
+        store.upsertConfig({
+          guildId: "g1",
+          channelId: "wordle-ch",
+          time: "20:00",
+          timezone: "America/New_York",
+          enabled: true,
+        });
+        store.upsertResult({
+          guildId: "g1",
+          userId: "u1",
+          puzzleDate: "2026-12-05",
+          score: 4,
+          messageId: "m1",
+          source: "nyt",
+          createdAt: 1000,
+        });
+        store.upsertResult({
+          guildId: "g1",
+          userId: "u2",
+          puzzleDate: "2026-12-06",
+          score: 3,
+          messageId: "m2",
+          source: "nyt",
+          createdAt: 2000,
+        });
+
+        // Case 1: Missing EmbedLinks -> weekly recap skipped with logged error, daily post still sends
+        const noEmbedClient = makeFakeClient(
+          store,
+          sent,
+          { u1: "Alex", u2: "Sam" },
+          {
+            permissions: [PermissionsBitField.Flags.SendMessages],
+            errors,
+          }
+        );
+        const sundayAt8pm = moment
+          .tz("2026-12-06 20:00", "YYYY-MM-DD HH:mm", "America/New_York")
+          .valueOf();
+        expect(
+          await checkWordleSchedules(noEmbedClient, {
+            nowMs: sundayAt8pm,
+            rng: () => 0,
+          })
+        ).toBe(1);
+        expect(sent).toHaveLength(1);
+        expect(sent[0].content).toContain("Today's Wordle Recap");
+        expect(errors).toHaveLength(1);
+
+        // Case 2: EmbedLinks granted, but weekly send throws -> daily post still runs on a fresh Sunday
+        const sent2 = [];
+        const errors2 = [];
+        store.recordPromptSent("g1", {
+          lastPromptDate: "2026-12-05",
+          lastPickerId: "u1",
+        });
+        let callIdx = 0;
+        const throwingClient = makeFakeClient(
+          store,
+          sent2,
+          { u1: "Alex", u2: "Sam" },
+          {
+            errors: errors2,
+            sendImpl: async (payload) => {
+              callIdx += 1;
+              if (callIdx === 1) {
+                throw new Error("Discord 503 on weekly embed");
+              }
+              sent2.push(payload);
+            },
+          }
+        );
+        expect(
+          await checkWordleSchedules(throwingClient, {
+            nowMs: sundayAt8pm,
+            rng: () => 0,
+          })
+        ).toBe(1);
+        expect(sent2).toHaveLength(1);
+        expect(sent2[0].content).toContain("Today's Wordle Recap");
+        expect(errors2.length).toBeGreaterThanOrEqual(1);
       } finally {
         store.close();
       }

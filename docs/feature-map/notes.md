@@ -207,7 +207,7 @@ Daily Wordle starting-word picker, passive Scoredle/NYT result tracking, stats, 
 The active pool is auto-detected from parsed posts in the last 14 days with no join/leave/pause commands, and the picker types tomorrow's starting word in chat—the bot intentionally does not capture or validate the word, and has no buttons or auto-reroll (FUR-324). `/wordle pick` and `/wordle backfill` are intentionally open to all users (with all-time backfill locked after one run per channel, resetting only when `/wordle setup` switches channels), and `/wordle stats` tracks average words left after guess 2 because everyone shares the same starting word (FUR-325). `/wordle recap` previews the group-friendly weekly recap ephemerally on demand, and the Sunday scheduler posts it automatically at the server's configured daily post time when at least 2 players submitted that week (FUR-342).
 
 - Seed: a `WordleStore` passed via `clientExtras: { wordleStore }`; `status`, `pick`, and `backfill` need a guild config saved via `/wordle setup`.
-- Reach: `test/wordle-command.test.js`, `test/wordle-parser.test.js`, `test/wordle-stats.test.js`, `test/wordle-scheduler.test.js`, and `test/wordle-backfill.test.js`. Live Discord message events, score-based reactions, Manage Channels permission enforcement, and real 60-second wall-clock scheduling are not exercised by `execute`.
+- Reach: `test/wordle-command.test.js`, `test/wordle-parser.test.js`, `test/wordle-stats.test.js`, `test/wordle-scheduler.test.js`, `test/wordle-backfill.test.js`, and `test/wordle-weekly-recap.test.js`. Live Discord message events, score-based reactions, Manage Channels permission enforcement, and real 60-second wall-clock scheduling are not exercised by `execute`.
 
 ## /yahtzee
 

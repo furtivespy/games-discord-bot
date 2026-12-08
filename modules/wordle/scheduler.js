@@ -37,18 +37,21 @@ function resolveDisplayName(guild, userId) {
   return `<@${userId}>`;
 }
 
-function shouldSendDailyPost(config, nowMs) {
-  if (!config || !config.enabled) return false;
-  const nowTz = moment.tz(nowMs, config.timezone);
-  const today = nowTz.format("YYYY-MM-DD");
-  if (config.lastPromptDate === today) return false;
-
+function isPastScheduledTime(config, nowTz, today) {
   const scheduledToday = moment.tz(
     `${today} ${config.time}`,
     "YYYY-MM-DD HH:mm",
     config.timezone
   );
   return nowTz.isSameOrAfter(scheduledToday);
+}
+
+function shouldSendDailyPost(config, nowMs) {
+  if (!config || !config.enabled) return false;
+  const nowTz = moment.tz(nowMs, config.timezone);
+  const today = nowTz.format("YYYY-MM-DD");
+  if (config.lastPromptDate === today) return false;
+  return isPastScheduledTime(config, nowTz, today);
 }
 
 function shouldSendWeeklyRecap(config, nowMs) {
@@ -57,16 +60,15 @@ function shouldSendWeeklyRecap(config, nowMs) {
   if (nowTz.day() !== 0) return false; // Sunday only
   const today = nowTz.format("YYYY-MM-DD");
   if (config.lastWeeklyRecapDate === today) return false;
-
-  const scheduledToday = moment.tz(
-    `${today} ${config.time}`,
-    "YYYY-MM-DD HH:mm",
-    config.timezone
-  );
-  return nowTz.isSameOrAfter(scheduledToday);
+  return isPastScheduledTime(config, nowTz, today);
 }
 
-async function fetchSendableChannel(client, config, today) {
+async function fetchSendableChannel(
+  client,
+  config,
+  today,
+  { requireEmbedLinks = false } = {}
+) {
   const channel = await client.channels.fetch(config.channelId).catch((err) => {
     logOncePerDay(
       client,
@@ -104,6 +106,23 @@ async function fetchSendableChannel(client, config, today) {
     return null;
   }
 
+  if (
+    requireEmbedLinks &&
+    perms &&
+    !perms.has(PermissionsBitField.Flags.EmbedLinks)
+  ) {
+    logOncePerDay(
+      client,
+      config.guildId,
+      today,
+      "embed_perms",
+      new Error(
+        `Wordle scheduler missing EmbedLinks permission in channel ${config.channelId} for guild ${config.guildId}`
+      )
+    );
+    return null;
+  }
+
   return channel;
 }
 
@@ -114,10 +133,13 @@ async function sendGuildWeeklyRecap(client, config, { nowMs = Date.now() } = {})
   const allResults = client.wordleStore.getResultsSince(config.guildId, null);
   const recap = computeWeeklyRecap(allResults, { weekEndDate: today });
   if (recap.shouldSkip) {
+    client.wordleStore.recordWeeklyRecapSent(config.guildId, today);
     return false;
   }
 
-  const channel = await fetchSendableChannel(client, config, today);
+  const channel = await fetchSendableChannel(client, config, today, {
+    requireEmbedLinks: true,
+  });
   if (!channel) return false;
 
   const guild = channel.guild || client.guilds?.cache?.get?.(config.guildId);
@@ -180,22 +202,30 @@ async function checkWordleSchedules(
     processingGuilds.add(config.guildId);
     try {
       if (sendWeekly) {
-        const sentWeekly = await sendGuildWeeklyRecap(client, config, {
-          nowMs,
-        });
-        if (sentWeekly) sentCount += 1;
+        try {
+          const sentWeekly = await sendGuildWeeklyRecap(client, config, {
+            nowMs,
+          });
+          if (sentWeekly) sentCount += 1;
+        } catch (err) {
+          client.logger?.error?.(
+            `Wordle weekly recap error for guild ${config.guildId}: ${err.message || err}`
+          );
+        }
       }
       if (sendDaily) {
-        const sentDaily = await sendGuildDailyPost(client, config, {
-          nowMs,
-          rng,
-        });
-        if (sentDaily) sentCount += 1;
+        try {
+          const sentDaily = await sendGuildDailyPost(client, config, {
+            nowMs,
+            rng,
+          });
+          if (sentDaily) sentCount += 1;
+        } catch (err) {
+          client.logger?.error?.(
+            `Wordle scheduler error for guild ${config.guildId}: ${err.message || err}`
+          );
+        }
       }
-    } catch (err) {
-      client.logger?.error?.(
-        `Wordle scheduler error for guild ${config.guildId}: ${err.message || err}`
-      );
     } finally {
       processingGuilds.delete(config.guildId);
     }

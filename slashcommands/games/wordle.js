@@ -593,7 +593,7 @@ class Wordle extends SlashCommand {
     }
 
     const payload = buildWeeklyRecapPayload(recap, {
-      resolveName: (userId) => resolveMemberName(interaction, userId),
+      resolveName: (userId) => resolveRecapName(interaction, userId),
     });
     await interaction.editReply(payload);
   }

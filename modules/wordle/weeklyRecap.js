@@ -69,10 +69,20 @@ function summarizeGroupScores(results) {
 }
 
 function computeSubmissionStreak(dates, asOfDate) {
+  if (
+    typeof asOfDate !== "string" ||
+    !moment.utc(asOfDate, "YYYY-MM-DD", true).isValid()
+  ) {
+    return 0;
+  }
   const dateSet = new Set();
   for (const d of dates) {
-    if (d && String(d) <= asOfDate) {
-      dateSet.add(String(d));
+    if (
+      typeof d === "string" &&
+      moment.utc(d, "YYYY-MM-DD", true).isValid() &&
+      d <= asOfDate
+    ) {
+      dateSet.add(d);
     }
   }
   if (dateSet.size === 0) return 0;
@@ -293,9 +303,24 @@ function computeWeeklyRecap(allResults, { weekEndDate }) {
   };
 }
 
-function truncateField(text) {
-  if (text.length <= FIELD_VALUE_MAX) return text;
-  return `${text.slice(0, FIELD_VALUE_MAX - 1)}…`;
+function joinItemsWithinLimit(items, separator, maxLen) {
+  if (items.length === 0) return "";
+  const kept = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const remaining = items.length - i - 1;
+    const candidate = [...kept, items[i]].join(separator);
+    const suffix = remaining > 0 ? `, +${remaining} more` : "";
+    if (candidate.length + suffix.length <= maxLen) {
+      kept.push(items[i]);
+    } else {
+      const dropped = items.length - kept.length;
+      if (kept.length === 0) {
+        return `${items[0].slice(0, Math.max(0, maxLen - 1))}…`;
+      }
+      return `${kept.join(separator)}, +${dropped} more`;
+    }
+  }
+  return kept.join(separator);
 }
 
 function formatGroupAverageField(groupAverage) {
@@ -304,19 +329,21 @@ function formatGroupAverageField(groupAverage) {
     return "No results posted this week.";
   }
 
-  const thisStr = thisWeek.avg.toFixed(2);
+  const thisHundredths = Math.round(thisWeek.avg * 100);
+  const thisStr = (thisHundredths / 100).toFixed(2);
   if (lastWeek.avg === null || delta === null) {
     return `Group avg **${thisStr}** this week *(no results last week)*.`;
   }
 
-  const lastStr = lastWeek.avg.toFixed(2);
-  const absDelta = Math.abs(delta);
-  if (absDelta < 0.005) {
+  const lastHundredths = Math.round(lastWeek.avg * 100);
+  const lastStr = (lastHundredths / 100).toFixed(2);
+  const diffHundredths = thisHundredths - lastHundredths;
+  if (diffHundredths === 0) {
     return `Group avg **${thisStr}** this week, **${lastStr}** last week, same as last week.`;
   }
 
-  const deltaStr = absDelta.toFixed(2);
-  const direction = delta < 0 ? "better" : "tougher";
+  const deltaStr = (Math.abs(diffHundredths) / 100).toFixed(2);
+  const direction = diffHundredths < 0 ? "better" : "tougher";
   return `Group avg **${thisStr}** this week, **${lastStr}** last week, **${deltaStr} ${direction}**.`;
 }
 
@@ -353,49 +380,57 @@ function formatSharpestSecondGuessField(sharpestSecondGuess, nameOf) {
     return "No Scoredle guess-2 pastes this week.";
   }
 
-  const lines = [];
-  const wordLabel = bestCut.remaining === 1 ? "word" : "words";
-  if (bestCut.entries.length === 1) {
-    const entry = bestCut.entries[0];
-    lines.push(
-      `Best cut: **${nameOf(entry.userId)}** narrowed it to **${bestCut.remaining} ${wordLabel}** on ${entry.dayOfWeek}`
-    );
-  } else {
-    const formatted = bestCut.entries.map(
-      (entry) => `**${nameOf(entry.userId)}** (${entry.dayOfWeek})`
-    );
-    lines.push(
-      `Best cut: ${formatted.join(", ")} narrowed it to **${bestCut.remaining} ${wordLabel}**`
-    );
-  }
-
+  let lowestAvgLine = null;
   if (lowestAvg) {
     const avgStr = lowestAvg.avg.toFixed(1);
     if (lowestAvg.players.length === 1) {
       const p = lowestAvg.players[0];
-      lines.push(
-        `Sharpest weekly avg (3+ Scoredle): **${nameOf(p.userId)}** (**${avgStr}** words left across ${p.count} games)`
-      );
+      lowestAvgLine = `Sharpest weekly avg (3+ Scoredle): **${nameOf(p.userId)}** (**${avgStr}** words left across ${p.count} games)`;
     } else {
-      const names = lowestAvg.players
-        .map((p) => `**${nameOf(p.userId)}** (${p.count} games)`)
-        .join(", ");
-      lines.push(
-        `Sharpest weekly avg (3+ Scoredle): ${names} (**${avgStr}** words left)`
+      const prefix = "Sharpest weekly avg (3+ Scoredle): ";
+      const suffix = ` (**${avgStr}** words left)`;
+      const items = lowestAvg.players.map(
+        (p) => `**${nameOf(p.userId)}** (${p.count} games)`
       );
+      const maxListLen = Math.max(
+        40,
+        Math.floor(FIELD_VALUE_MAX / 2) - prefix.length - suffix.length
+      );
+      lowestAvgLine = `${prefix}${joinItemsWithinLimit(items, ", ", maxListLen)}${suffix}`;
     }
   }
 
-  return truncateField(lines.join("\n"));
+  const bestCutBudget = lowestAvgLine
+    ? FIELD_VALUE_MAX - lowestAvgLine.length - 1
+    : FIELD_VALUE_MAX;
+
+  const wordLabel = bestCut.remaining === 1 ? "word" : "words";
+  let bestCutLine;
+  if (bestCut.entries.length === 1) {
+    const entry = bestCut.entries[0];
+    bestCutLine = `Best cut: **${nameOf(entry.userId)}** narrowed it to **${bestCut.remaining} ${wordLabel}** on ${entry.dayOfWeek}`;
+  } else {
+    const prefix = "Best cut: ";
+    const suffix = ` narrowed it to **${bestCut.remaining} ${wordLabel}**`;
+    const items = bestCut.entries.map(
+      (entry) => `**${nameOf(entry.userId)}** (${entry.dayOfWeek})`
+    );
+    const maxListLen = Math.max(
+      40,
+      bestCutBudget - prefix.length - suffix.length
+    );
+    bestCutLine = `${prefix}${joinItemsWithinLimit(items, ", ", maxListLen)}${suffix}`;
+  }
+
+  return lowestAvgLine ? `${bestCutLine}\n${lowestAvgLine}` : bestCutLine;
 }
 
-function formatStreakList(players, nameOf) {
-  return players
-    .map(
-      (p) =>
-        `${nameOf(p.userId)} (${p.currentStreak} ${p.currentStreak === 1 ? "day" : "days"})`
-    )
-    .join(", ");
+function formatStreakList(players, nameOf, maxLen) {
+  const items = players.map(
+    (p) =>
+      `${nameOf(p.userId)} (${p.currentStreak} ${p.currentStreak === 1 ? "day" : "days"})`
+  );
+  return joinItemsWithinLimit(items, ", ", maxLen);
 }
 
 function formatStreaksField(streaks, nameOf) {
@@ -405,15 +440,22 @@ function formatStreaksField(streaks, nameOf) {
       count === 1
         ? "1 player submitted every day this week:"
         : `These ${count} players submitted every day this week:`;
-    return truncateField(
-      `${header}\n${formatStreakList(streaks.everyDayPlayers, nameOf)}`
+    const list = formatStreakList(
+      streaks.everyDayPlayers,
+      nameOf,
+      FIELD_VALUE_MAX - header.length - 1
     );
+    return `${header}\n${list}`;
   }
 
   if (streaks.longestCurrentStreaks.length > 0) {
-    return truncateField(
-      `Longest current streaks:\n${formatStreakList(streaks.longestCurrentStreaks, nameOf)}`
+    const header = "Longest current streaks:";
+    const list = formatStreakList(
+      streaks.longestCurrentStreaks,
+      nameOf,
+      FIELD_VALUE_MAX - header.length - 1
     );
+    return `${header}\n${list}`;
   }
 
   return "No active streaks at the end of the week.";
