@@ -24,13 +24,13 @@ Card Stuff
 
 ## /catalog
 
-Inspect and publish global deck catalog templates (Bot Owner)
+Request or manage global deck catalog templates
 
 - Source: `slashcommands/genericgame/catalog.js`
-- Permission: Bot Owner
+- Permission: User
 - Handlers: `subcommands/catalog/`
-- Tests: `test/catalog-commands.test.js`, `test/slash-command-contracts.test.js`
-- Subcommands: `list`, `show`, `disable`, `enable`, `publish`, `setback`
+- Tests: `test/catalog-commands.test.js`, `test/catalog-requests.test.js`, `test/slash-command-contracts.test.js`
+- Subcommands: `list`, `show`, `disable`, `enable`, `publish`, `setback`, `request`, `queue`, `approve`, `reject`
 
 ## /choose
 

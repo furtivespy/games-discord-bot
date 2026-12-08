@@ -141,10 +141,10 @@ describe("slash command definition contracts", () => {
     );
   });
 
-  test("/catalog is a top-level Bot Owner command with save-as publish", () => {
+  test("/catalog exposes request for users and owner-gated management/queue subcommands", () => {
     const Catalog = require("../slashcommands/genericgame/catalog");
     const command = new Catalog(stubClient);
-    expect(command.conf.permLevel).toBe("Bot Owner");
+    expect(command.conf.permLevel).toBe("User");
     const json = command.data.toJSON();
     expect(json.name).toBe("catalog");
     expect(json.dm_permission).toBe(false);
@@ -158,6 +158,10 @@ describe("slash command definition contracts", () => {
       "enable",
       "publish",
       "setback",
+      "request",
+      "queue",
+      "approve",
+      "reject",
     ]);
     expect(subcommands.show.options.find((option) => option.name === "id")).toMatchObject({
       required: true,
@@ -184,6 +188,24 @@ describe("slash command definition contracts", () => {
     expect(
       subcommands.setback.options.find((option) => option.name === "url")
     ).toMatchObject({ required: true, max_length: 2048 });
+    expect(
+      subcommands.request.options.find((option) => option.name === "deck")
+    ).toMatchObject({ required: true, autocomplete: true });
+    expect(
+      subcommands.request.options.find((option) => option.name === "id").required
+    ).toBe(true);
+    expect(
+      subcommands.request.options.find((option) => option.name === "name").required
+    ).toBe(true);
+    expect(
+      subcommands.approve.options.find((option) => option.name === "request")
+    ).toMatchObject({ required: true, autocomplete: true });
+    expect(
+      subcommands.reject.options.find((option) => option.name === "request")
+    ).toMatchObject({ required: true, autocomplete: true });
+    expect(
+      subcommands.reject.options.find((option) => option.name === "reason")
+    ).toMatchObject({ required: false, max_length: 500 });
   });
 
   test("/players registers add, remove, score, and first", () => {

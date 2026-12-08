@@ -173,6 +173,131 @@ class DeckCatalog {
     return ensureNameNocaseUniqueIndex(this.db);
   }
 
+  insertPublishRequest({
+    suggestedId,
+    suggestedName,
+    sourceDeckName,
+    cards,
+    backUrl = null,
+    requesterId,
+    guildId,
+    channelId,
+  }) {
+    const snapshot = JSON.stringify({
+      cards,
+      backUrl: normalizeStoredBackUrl(backUrl),
+    });
+    const result = this.db
+      .query(
+        `INSERT INTO deck_publish_requests (
+           suggested_id,
+           suggested_name,
+           source_deck_name,
+           snapshot,
+           requester_id,
+           guild_id,
+           channel_id,
+           status,
+           created_at,
+           updated_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'), datetime('now'))`
+      )
+      .run(
+        suggestedId,
+        canonicalDisplayName(suggestedName),
+        String(sourceDeckName ?? ""),
+        snapshot,
+        String(requesterId ?? ""),
+        String(guildId ?? ""),
+        String(channelId ?? "")
+      );
+    return this.getPublishRequest(Number(result.lastInsertRowid));
+  }
+
+  getPublishRequest(id) {
+    const row = this.db
+      .query(
+        `SELECT id, suggested_id, suggested_name, source_deck_name, snapshot,
+                requester_id, guild_id, channel_id, status, reason, reviewed_by,
+                created_at, updated_at, reviewed_at
+         FROM deck_publish_requests
+         WHERE id = ?`
+      )
+      .get(id);
+    return row ? parsePublishRequestRow(row) : null;
+  }
+
+  listPendingPublishRequests() {
+    const rows = this.db
+      .query(
+        `SELECT id, suggested_id, suggested_name, source_deck_name, snapshot,
+                requester_id, guild_id, channel_id, status, reason, reviewed_by,
+                created_at, updated_at, reviewed_at
+         FROM deck_publish_requests
+         WHERE status = 'pending'
+         ORDER BY created_at ASC, id ASC`
+      )
+      .all();
+    return rows.map(parsePublishRequestRow);
+  }
+
+  findPendingPublishRequestForDeck(guildId, channelId, sourceDeckName) {
+    const row = this.db
+      .query(
+        `SELECT id, suggested_id, suggested_name, source_deck_name, snapshot,
+                requester_id, guild_id, channel_id, status, reason, reviewed_by,
+                created_at, updated_at, reviewed_at
+         FROM deck_publish_requests
+         WHERE status = 'pending'
+           AND guild_id = ?
+           AND channel_id = ?
+           AND LOWER(source_deck_name) = LOWER(?)
+         ORDER BY id ASC
+         LIMIT 1`
+      )
+      .get(
+        String(guildId ?? ""),
+        String(channelId ?? ""),
+        String(sourceDeckName ?? "")
+      );
+    return row ? parsePublishRequestRow(row) : null;
+  }
+
+  countPendingPublishRequestsForUser(requesterId) {
+    return (
+      this.db
+        .query(
+          `SELECT COUNT(*) AS count
+           FROM deck_publish_requests
+           WHERE status = 'pending' AND requester_id = ?`
+        )
+        .get(String(requesterId ?? ""))?.count ?? 0
+    );
+  }
+
+  updatePublishRequestStatus(id, { status, reason = null, reviewedBy = null }) {
+    this.db
+      .query(
+        `UPDATE deck_publish_requests
+         SET status = ?,
+             reason = ?,
+             reviewed_by = ?,
+             updated_at = datetime('now'),
+             reviewed_at = datetime('now')
+         WHERE id = ?`
+      )
+      .run(
+        status,
+        reason == null || String(reason).trim() === ""
+          ? null
+          : String(reason).trim(),
+        reviewedBy == null ? null : String(reviewedBy),
+        id
+      );
+    return this.getPublishRequest(id);
+  }
+
   close() {
     this.db.close();
   }
@@ -266,6 +391,52 @@ function normalizeStoredBackUrl(value) {
   return trimmed || null;
 }
 
+function parseSnapshotJson(raw) {
+  if (raw == null || raw === "") {
+    return { cards: [], backUrl: null, snapshotError: "missing" };
+  }
+  let parsed;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : JSON.parse(String(raw));
+  } catch {
+    return { cards: [], backUrl: null, snapshotError: "invalid_json" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { cards: [], backUrl: null, snapshotError: "not_object" };
+  }
+  if (!Array.isArray(parsed.cards)) {
+    return { cards: [], backUrl: null, snapshotError: "cards_not_array" };
+  }
+  return {
+    cards: parsed.cards,
+    backUrl: normalizeStoredBackUrl(parsed.backUrl),
+    snapshotError: null,
+  };
+}
+
+function parsePublishRequestRow(row) {
+  const { cards, backUrl, snapshotError } = parseSnapshotJson(row.snapshot);
+  const request = {
+    id: Number(row.id),
+    suggestedId: row.suggested_id,
+    suggestedName: row.suggested_name,
+    sourceDeckName: row.source_deck_name,
+    cards,
+    backUrl,
+    requesterId: row.requester_id,
+    guildId: row.guild_id,
+    channelId: row.channel_id,
+    status: row.status,
+    reason: row.reason ?? null,
+    reviewedBy: row.reviewed_by ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    reviewedAt: row.reviewed_at ?? null,
+  };
+  if (snapshotError) request.snapshotError = snapshotError;
+  return request;
+}
+
 function parseTemplateRow(row) {
   const { cards, cardsError } = parseCardsJson(row.cards);
   const template = {
@@ -355,6 +526,29 @@ function openDeckCatalogDatabase(dbPath) {
     );
   `);
   ensureBackUrlColumn(db);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS deck_publish_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      suggested_id TEXT NOT NULL,
+      suggested_name TEXT NOT NULL,
+      source_deck_name TEXT NOT NULL,
+      snapshot TEXT NOT NULL,
+      requester_id TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'failed')),
+      reason TEXT,
+      reviewed_by TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      reviewed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_deck_publish_requests_status
+      ON deck_publish_requests(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_deck_publish_requests_requester_status
+      ON deck_publish_requests(requester_id, status);
+  `);
   // idx_deck_templates_name_nocase is created by seedDeckCatalog /migrate
   // after collision detection. Old name TEXT UNIQUE is BINARY, so "Foo" and
   // "foo" can already coexist; creating the index here would throw and make
@@ -382,6 +576,7 @@ module.exports.normalizeEnabled = normalizeEnabled;
 module.exports.classifySqliteOpenError = classifySqliteOpenError;
 module.exports.sqliteUniqueField = sqliteUniqueField;
 module.exports.parseTemplateRow = parseTemplateRow;
+module.exports.parsePublishRequestRow = parsePublishRequestRow;
 module.exports.canonicalDisplayName = canonicalDisplayName;
 module.exports.normalizeDisplayName = normalizeDisplayName;
 module.exports.findNameNocaseCollisions = findNameNocaseCollisions;
