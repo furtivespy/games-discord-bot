@@ -18,6 +18,7 @@ function openWordleDatabase(dbPath) {
       enabled INTEGER NOT NULL DEFAULT 1,
       last_prompt_date TEXT,
       last_picker_id TEXT,
+      last_weekly_recap_date TEXT,
       all_time_backfill_at TEXT,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -53,6 +54,11 @@ function openWordleDatabase(dbPath) {
   if (!configColumns.includes("all_time_backfill_at")) {
     db.exec("ALTER TABLE wordle_config ADD COLUMN all_time_backfill_at TEXT");
   }
+  if (!configColumns.includes("last_weekly_recap_date")) {
+    db.exec(
+      "ALTER TABLE wordle_config ADD COLUMN last_weekly_recap_date TEXT"
+    );
+  }
 
   const columns = db
     .query("PRAGMA table_info(wordle_results)")
@@ -77,6 +83,7 @@ function mapConfigRow(row) {
     enabled: Boolean(row.enabled),
     lastPromptDate: row.last_prompt_date ?? null,
     lastPickerId: row.last_picker_id ?? null,
+    lastWeeklyRecapDate: row.last_weekly_recap_date ?? null,
     allTimeBackfillAt: row.all_time_backfill_at ?? null,
     updatedAt: row.updated_at ?? null,
   };
@@ -137,7 +144,8 @@ class WordleStore {
     const row = this.db
       .query(
         `SELECT guild_id, channel_id, prompt_time, timezone, enabled,
-                last_prompt_date, last_picker_id, all_time_backfill_at, updated_at
+                last_prompt_date, last_picker_id, last_weekly_recap_date,
+                all_time_backfill_at, updated_at
          FROM wordle_config
          WHERE guild_id = ?`
       )
@@ -149,7 +157,8 @@ class WordleStore {
     const rows = this.db
       .query(
         `SELECT guild_id, channel_id, prompt_time, timezone, enabled,
-                last_prompt_date, last_picker_id, all_time_backfill_at, updated_at
+                last_prompt_date, last_picker_id, last_weekly_recap_date,
+                all_time_backfill_at, updated_at
          FROM wordle_config
          WHERE enabled = 1`
       )
@@ -167,6 +176,7 @@ class WordleStore {
     const existing = this.getConfig(guildId);
     const lastPromptDate = existing?.lastPromptDate ?? null;
     const lastPickerId = existing?.lastPickerId ?? null;
+    const lastWeeklyRecapDate = existing?.lastWeeklyRecapDate ?? null;
     const channelChanged =
       existing != null && existing.channelId !== String(channelId);
     const allTimeBackfillAt = channelChanged
@@ -177,9 +187,10 @@ class WordleStore {
       .query(
         `INSERT INTO wordle_config (
            guild_id, channel_id, prompt_time, timezone, enabled,
-           last_prompt_date, last_picker_id, all_time_backfill_at, updated_at
+           last_prompt_date, last_picker_id, last_weekly_recap_date,
+           all_time_backfill_at, updated_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (guild_id) DO UPDATE SET
            channel_id = excluded.channel_id,
            prompt_time = excluded.prompt_time,
@@ -196,6 +207,7 @@ class WordleStore {
         enabled ? 1 : 0,
         lastPromptDate,
         lastPickerId,
+        lastWeeklyRecapDate,
         allTimeBackfillAt
       );
 
@@ -255,6 +267,18 @@ class WordleStore {
          WHERE guild_id = ?`
       )
       .run(pickerId ?? null, String(guildId));
+    return this.getConfig(guildId);
+  }
+
+  recordWeeklyRecapSent(guildId, lastWeeklyRecapDate) {
+    this.db
+      .query(
+        `UPDATE wordle_config
+         SET last_weekly_recap_date = ?,
+             updated_at = datetime('now')
+         WHERE guild_id = ?`
+      )
+      .run(lastWeeklyRecapDate ?? null, String(guildId));
     return this.getConfig(guildId);
   }
 
