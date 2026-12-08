@@ -74,7 +74,7 @@ const AREA_META = {
     label: "Catalog",
     emoji: "📚",
     order: 30,
-    description: "Global deck templates. Bot owner only.",
+    description: "Global deck templates. Request publish, or owner tools.",
   },
   lookup: {
     label: "Lookup",
@@ -116,7 +116,7 @@ const COMMAND_BLURBS = {
   players: "Add/remove seats, first player, score, color",
   team: "Team names, colors, join, randomize",
   cards: "Decks, hands, piles, play area, draft, board",
-  catalog: "Inspect, publish, and set deck backs for global templates",
+  catalog: "Request a deck publish; owner tools for global templates",
   bgg: "Look up a game on Board Game Geek",
   rules: "Ask an AI rules question for the current game",
   suggest: "Add, list, and vote on bot suggestions",
@@ -294,12 +294,12 @@ const TOPICS = {
     id: "catalog",
     label: "Catalog",
     emoji: "📚",
-    description: "Global deck templates (owner-only)",
+    description: "Request deck publish & owner tools",
     aliases: [],
     kind: "area",
     area: "catalog",
     intro:
-      "The deck **catalog** is a bot-wide list of templates used by `/cards deck new`. These commands are **owner-only**. `/catalog setback` sets a deck back image on an existing template (live games are unchanged).",
+      "The deck **catalog** is a bot-wide list of templates used by `/cards deck new`. Anyone can submit an in-channel deck with `/catalog request` for review; all other `/catalog` subcommands (`list`, `show`, `publish`, `queue`, `approve`, `reject`, `setback`, `enable`, `disable`) are **owner-only**.",
     commandNames: ["catalog"],
   },
   lookup: {
@@ -331,7 +331,7 @@ const TOPICS = {
     kind: "area",
     area: "admin",
     intro:
-      "`/config` is **administrator-only**. `/catalog`, `/migrate`, `/diagnostic`, and `/settings` are **owner-only**.",
+      "`/config` is **administrator-only**. `/migrate`, `/diagnostic`, `/settings`, and `/catalog` (except `/catalog request`) are **owner-only**.",
     commandNames: ["config", "catalog", "migrate", "diagnostic", "settings"],
   },
   utilities: {

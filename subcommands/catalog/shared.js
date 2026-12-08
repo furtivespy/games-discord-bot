@@ -231,6 +231,161 @@ async function replyEphemeral(interaction, content) {
   ]);
 }
 
+function parseRequestId(raw) {
+  if (raw == null) return null;
+  const trimmed = String(raw).trim().replace(/^#/, "");
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function requestAutocompleteMatchRank(request, q, qNoHash) {
+  const idStr = String(request.id);
+  const suggestedId = String(request.suggestedId || "").toLowerCase();
+  const suggestedName = String(request.suggestedName || "").toLowerCase();
+  if (idStr === qNoHash || suggestedId === q || suggestedName === q) return 0;
+  if (
+    (qNoHash && idStr.startsWith(qNoHash)) ||
+    suggestedId.startsWith(q) ||
+    suggestedName.startsWith(q)
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
+function autocompletePendingRequests(requests, focused) {
+  const q = String(focused || "").trim().toLowerCase();
+  const qNoHash = q.replace(/^#/, "");
+  const matched = (requests || []).filter((request) => {
+    if (!q) return true;
+    const idStr = String(request.id);
+    return (
+      idStr === qNoHash ||
+      `#${idStr}`.includes(q) ||
+      String(request.suggestedId || "").toLowerCase().includes(q) ||
+      String(request.suggestedName || "").toLowerCase().includes(q)
+    );
+  });
+  if (q) {
+    matched.sort((a, b) => {
+      const rank =
+        requestAutocompleteMatchRank(a, q, qNoHash) -
+        requestAutocompleteMatchRank(b, q, qNoHash);
+      if (rank !== 0) return rank;
+      return Number(a.id) - Number(b.id);
+    });
+  }
+  return matched.slice(0, 25).map((request) => {
+    const count = request.snapshotError
+      ? "unreadable"
+      : `${Array.isArray(request.cards) ? request.cards.length : 0} cards`;
+    const label = `#${request.id} — ${request.suggestedName} (${request.suggestedId}) · ${count}`;
+    return {
+      name: catalogAutocompleteChoiceName(focused, label),
+      value: String(request.id),
+    };
+  });
+}
+
+function parseSqlTimestampMs(sqlTimestamp) {
+  if (!sqlTimestamp) return null;
+  const text = String(sqlTimestamp).trim();
+  if (!text) return null;
+  const iso = text.includes("T") ? text : `${text.replace(" ", "T")}Z`;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function formatRelativeAge(sqlTimestamp, nowMs = Date.now()) {
+  const createdMs = parseSqlTimestampMs(sqlTimestamp);
+  if (createdMs == null) return "unknown age";
+  const diffSec = Math.max(0, Math.floor((nowMs - createdMs) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays}d ago`;
+}
+
+function formatRequestLocation(request, client) {
+  const guild = client?.guilds?.cache?.get?.(request.guildId);
+  const channel = client?.channels?.cache?.get?.(request.channelId);
+  const guildPart = guild?.name ? guild.name : `guild ${request.guildId}`;
+  const channelPart = channel?.name
+    ? `#${channel.name}`
+    : `<#${request.channelId}>`;
+  return `${guildPart} / ${channelPart}`;
+}
+
+function formatRequestQueueLine(
+  request,
+  { creatorNames = new Map(), client = null, nowMs = Date.now() } = {}
+) {
+  const requester =
+    formatCreatorName(request.requesterId, creatorNames) || request.requesterId;
+  const location = formatRequestLocation(request, client);
+  const age = formatRelativeAge(request.createdAt, nowMs);
+  if (request.snapshotError) {
+    return `#${request.id} · **${request.suggestedName}** (\`${request.suggestedId}\`) — unreadable snapshot, by ${requester}, in ${location}, ${age}`;
+  }
+  const count = Array.isArray(request.cards) ? request.cards.length : 0;
+  const layout = formatLayoutLabel(request.cards);
+  return `#${request.id} · **${request.suggestedName}** (\`${request.suggestedId}\`) — ${count} cards, ${layout}, by ${requester}, in ${location}, ${age}`;
+}
+
+async function notifyBotOwner(client, content) {
+  const ownerId = client?.config?.botOwnerId;
+  if (!ownerId || !client?.users?.fetch) return false;
+  try {
+    const owner = await client.users.fetch(ownerId);
+    if (!owner?.send) return false;
+    await owner.send({ content, allowedMentions: { parse: [] } });
+    return true;
+  } catch (err) {
+    client?.logger?.warn?.(
+      `Failed to DM bot owner (${ownerId}) for catalog publish request: ${err?.message || err}`
+    );
+    return false;
+  }
+}
+
+async function notifyRequesterChannel(
+  client,
+  request,
+  content,
+  fallbackChannel = null
+) {
+  const channelId = request?.channelId;
+  if (!channelId) return false;
+  let channel = client?.channels?.cache?.get?.(channelId) || null;
+  if (!channel && client?.channels?.fetch) {
+    try {
+      channel = await client.channels.fetch(channelId);
+    } catch {
+      channel = null;
+    }
+  }
+  if (!channel && fallbackChannel?.id === channelId) {
+    channel = fallbackChannel;
+  }
+  if (!channel?.send) return false;
+  try {
+    const allowedUsers = request?.requesterId
+      ? [String(request.requesterId)]
+      : [];
+    await channel.send({
+      content,
+      allowedMentions: { parse: [], users: allowedUsers },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   isBotOwner,
   catalogEmbed,
@@ -247,4 +402,11 @@ module.exports = {
   deferCatalogReply,
   replyEphemeral,
   replyEphemeralEmbeds,
+  parseRequestId,
+  autocompletePendingRequests,
+  formatRelativeAge,
+  formatRequestLocation,
+  formatRequestQueueLine,
+  notifyBotOwner,
+  notifyRequesterChannel,
 };

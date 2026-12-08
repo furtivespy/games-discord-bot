@@ -135,14 +135,21 @@ describe("help catalog (FUR-95)", () => {
 
   test("owner-only commands are labeled, not hidden", () => {
     const overview = viewText("overview");
-    for (const name of ["catalog", "migrate", "diagnostic", "settings"]) {
+    for (const name of ["migrate", "diagnostic", "settings"]) {
       const cmd = slashcommands.get(name);
       expect(isOwnerOnly(cmd)).toBe(true);
       expect(overview).toContain(`/${name}`);
       expect(overview).toMatch(new RegExp(`/${name}[^\n]*owner-only`));
     }
+    const catalogCmd = slashcommands.get("catalog");
+    expect(isOwnerOnly(catalogCmd)).toBe(false);
+    expect(overview).toContain("/catalog");
     const catalog = viewText("catalog");
     expect(catalog.toLowerCase()).toContain("owner-only");
+    expect(catalog).toContain("/catalog request");
+    expect(catalog).toContain("/catalog queue");
+    expect(catalog).toContain("/catalog approve");
+    expect(catalog).toContain("/catalog reject");
     expect(catalog).toContain("/catalog list");
     expect(catalog).toContain("/catalog publish");
     expect(catalog).toContain("/catalog setback");

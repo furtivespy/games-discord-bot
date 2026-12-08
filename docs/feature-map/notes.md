@@ -32,10 +32,10 @@ When `hiddenInfo` is `deck` or `all`, draw and discard counts of 0 or 1 stay vis
 
 ## /catalog
 
-Bot Owner tools for the shared deck catalog: list, show, publish, setback, enable and disable decks.
+Shared deck catalog: any player can submit an in-channel deck via `/catalog request` (max 1 pending per deck, 3 per user, DMs the bot owner), and the Bot Owner manages the catalog and review queue (`list`, `show`, `publish`, `setback`, `enable`, `disable`, `queue`, `approve`, `reject`). Approval runs the same publish validation/uniqueness path as `/catalog publish`; failures mark the request `failed` so the requester can fix and re-request.
 
-- Seed: catalog rows in the bot-wide store; `publish` also needs a game with a deck.
-- Reach: `test/catalog-commands.test.js` shows how the catalog store is seeded. Bot Owner gating is checked against `client.config.botOwnerId`.
+- Seed: catalog rows in `deck_catalog.sqlite`; `publish` and `request` also need an active game with a deck.
+- Reach: `test/catalog-commands.test.js` and `test/catalog-requests.test.js` cover the catalog and publish-request queue flows. Bot Owner gating (everything except `request`) is checked against `client.config.botOwnerId`. Real Discord DMs to the bot owner and channel notifications on approve/reject are stubbed in tests.
 
 ## /choose
 

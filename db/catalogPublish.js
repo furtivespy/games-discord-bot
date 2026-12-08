@@ -10,6 +10,8 @@ const {
 const DeckBack = require("../modules/DeckBack");
 
 const CATALOG_ID_PATTERN = /^[a-z0-9-]{1,100}$/;
+const MAX_PENDING_PER_DECK = 1;
+const MAX_PENDING_PER_USER = 3;
 
 const EMPTY_CARDS_ERROR =
   "This deck has no cards to publish. allCards is empty, and there are no cards in the draw pile, discard pile, or player hands.";
@@ -191,6 +193,13 @@ function duplicateResult(field, { id, name }) {
   };
 }
 
+function runInTransaction(catalog, fn) {
+  if (typeof catalog.transaction === "function") {
+    return catalog.transaction(fn);
+  }
+  return fn();
+}
+
 function publishToCatalog(catalog, input) {
   const built = buildPublishPayload(input);
   if (!built.ok) return built;
@@ -215,10 +224,7 @@ function publishToCatalog(catalog, input) {
   };
 
   try {
-    if (typeof catalog.transaction === "function") {
-      return catalog.transaction(run);
-    }
-    return run();
+    return runInTransaction(catalog, run);
   } catch (error) {
     const field = sqliteUniqueField(error);
     if (field) {
@@ -228,13 +234,173 @@ function publishToCatalog(catalog, input) {
   }
 }
 
+function createPublishRequest(
+  catalog,
+  { id, name, allCards, deck, players, requesterId, guildId, channelId }
+) {
+  const built = buildPublishPayload({
+    id,
+    name,
+    allCards,
+    deck,
+    players,
+    createdBy: requesterId,
+  });
+  if (!built.ok) return built;
+
+  const sourceDeckName = String(deck?.name ?? "");
+
+  return runInTransaction(catalog, () => {
+    const unique = assertUnique(catalog, built.payload);
+    if (!unique.ok) return unique;
+
+    const existingForDeck = catalog.findPendingPublishRequestForDeck(
+      guildId,
+      channelId,
+      sourceDeckName
+    );
+    if (existingForDeck && MAX_PENDING_PER_DECK <= 1) {
+      return {
+        ok: false,
+        code: "pending_deck_limit",
+        error: `There is already a pending publish request (#${existingForDeck.id}) for deck "${sourceDeckName}" in this channel (limit: ${MAX_PENDING_PER_DECK} per deck). Wait for it to be reviewed before submitting another.`,
+      };
+    }
+
+    const pendingForUser =
+      catalog.countPendingPublishRequestsForUser(requesterId);
+    if (pendingForUser >= MAX_PENDING_PER_USER) {
+      return {
+        ok: false,
+        code: "pending_user_limit",
+        error: `You already have ${MAX_PENDING_PER_USER} pending publish requests. Wait for the bot owner to review them before submitting another.`,
+      };
+    }
+
+    const request = catalog.insertPublishRequest({
+      suggestedId: built.payload.id,
+      suggestedName: built.payload.name,
+      sourceDeckName,
+      cards: built.payload.cards,
+      backUrl: built.payload.backUrl,
+      requesterId,
+      guildId,
+      channelId,
+    });
+
+    return { ok: true, request };
+  });
+}
+
+function approvePublishRequest(catalog, { requestId, reviewedBy }) {
+  return runInTransaction(catalog, () => {
+    const request = catalog.getPublishRequest(requestId);
+    if (!request) {
+      return {
+        ok: false,
+        code: "not_found",
+        error: `No publish request #${requestId} found.`,
+      };
+    }
+    if (request.status !== "pending") {
+      return {
+        ok: false,
+        code: "not_pending",
+        error: `Publish request #${request.id} is already ${request.status}.`,
+        request,
+      };
+    }
+    if (request.snapshotError) {
+      const error = "Publish request snapshot is unreadable and cannot be published.";
+      const updated = catalog.updatePublishRequestStatus(request.id, {
+        status: "failed",
+        reason: error,
+        reviewedBy,
+      });
+      return {
+        ok: false,
+        code: "invalid_snapshot",
+        error,
+        request: updated,
+      };
+    }
+
+    const publishResult = publishToCatalog(catalog, {
+      id: request.suggestedId,
+      name: request.suggestedName,
+      allCards: request.cards,
+      deck: { backUrl: request.backUrl },
+      createdBy: request.requesterId,
+    });
+
+    if (!publishResult.ok) {
+      const updated = catalog.updatePublishRequestStatus(request.id, {
+        status: "failed",
+        reason: publishResult.error,
+        reviewedBy,
+      });
+      return {
+        ok: false,
+        code: publishResult.code,
+        error: publishResult.error,
+        request: updated,
+      };
+    }
+
+    const updated = catalog.updatePublishRequestStatus(request.id, {
+      status: "approved",
+      reason: null,
+      reviewedBy,
+    });
+
+    return {
+      ok: true,
+      template: publishResult.template,
+      request: updated,
+    };
+  });
+}
+
+function rejectPublishRequest(catalog, { requestId, reviewedBy, reason = null }) {
+  return runInTransaction(catalog, () => {
+    const request = catalog.getPublishRequest(requestId);
+    if (!request) {
+      return {
+        ok: false,
+        code: "not_found",
+        error: `No publish request #${requestId} found.`,
+      };
+    }
+    if (request.status !== "pending") {
+      return {
+        ok: false,
+        code: "not_pending",
+        error: `Publish request #${request.id} is already ${request.status}.`,
+        request,
+      };
+    }
+
+    const updated = catalog.updatePublishRequestStatus(request.id, {
+      status: "rejected",
+      reason,
+      reviewedBy,
+    });
+    return { ok: true, request: updated };
+  });
+}
+
 module.exports = {
   CATALOG_ID_PATTERN,
   EMPTY_CARDS_ERROR,
+  MAX_PENDING_PER_DECK,
+  MAX_PENDING_PER_USER,
   validateCatalogId,
   collectLiveDeckCards,
   buildPublishCards,
   buildPublishPayload,
   assertUnique,
   publishToCatalog,
+  createPublishRequest,
+  approvePublishRequest,
+  rejectPublishRequest,
 };
