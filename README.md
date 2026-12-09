@@ -118,7 +118,7 @@ The bot uses Discord's slash command system. **Start with `/help`** — it group
 ### Information
 - `/bgg` - Look up games on Board Game Geek
 - `/lfg` - Gather Interest: look up a game on BGG and post a persistent “Who’s interested?” panel (very / somewhat / flexibly interested). Hosts can **Start game**, pick seated players from the interest list and/or anyone on the server, and open a play thread in the configured games channel.
-- `/config games-channel` - Administrators set the parent channel where `/lfg` Start game creates those threads. Owner-only: `/catalog`.
+- `/config games-channel` - Administrators set the parent channel where `/lfg` Start game creates those threads. `/catalog request` lets any player submit an in-channel deck for catalog review; all other `/catalog` subcommands are owner-only.
 
 ## Contributing
 
