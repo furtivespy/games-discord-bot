@@ -1024,7 +1024,13 @@ describe("/wordle command & passive listener (FUR-324)", () => {
     const guild = {
       emojis: {
         cache: staleCache,
-        fetch: async (id) => (id ? liveEmojis.get(id) ?? null : liveEmojis),
+        fetch: async (id, opts) => {
+          if (!id) return liveEmojis;
+          if (!opts?.force && staleCache.has(id)) {
+            return staleCache.get(id);
+          }
+          return liveEmojis.get(id) ?? null;
+        },
       },
     };
     const otherGuildEmoji = {

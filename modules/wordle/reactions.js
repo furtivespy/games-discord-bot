@@ -140,7 +140,9 @@ async function lookupGuildEmojiById(id, { guild }) {
   // Prefer live fetch over cache because the bot does not enable the
   // GuildExpressions intent, so deleted emojis can linger in cache.
   if (typeof guild.emojis.fetch === "function") {
-    const fetched = await guild.emojis.fetch(id).catch(() => null);
+    const fetched = await guild.emojis
+      .fetch(id, { force: true })
+      .catch(() => null);
     return isEmojiAvailable(fetched) ? fetched : null;
   }
 
