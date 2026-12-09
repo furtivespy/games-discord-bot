@@ -34,6 +34,7 @@ const {
   DEFAULT_SCORE_REACTIONS,
   formatReactionsCompact,
   formatReactionsList,
+  normalizeScoreKey,
   resolveReactionEmoji,
 } = require("../../modules/wordle/reactions");
 
@@ -422,7 +423,7 @@ class Wordle extends SlashCommand {
         },
         {
           name: "Score Reactions",
-          value: formatReactionsCompact(config.reactions),
+          value: formatReactionsCompact(config.reactions).slice(0, 1024),
         }
       );
 
@@ -441,9 +442,18 @@ class Wordle extends SlashCommand {
       return;
     }
 
-    const score = interaction.options.getString("score");
+    const rawScore = interaction.options.getString("score");
     const rawEmoji = interaction.options.getString("emoji");
     const reset = interaction.options.getBoolean("reset");
+
+    const score = rawScore !== null ? normalizeScoreKey(rawScore) : null;
+    if (rawScore !== null && !score) {
+      await interaction.editReply({
+        content:
+          "Invalid score. Choose a score from `1/6` through `6/6` or `X/6`.",
+      });
+      return;
+    }
 
     if (score === null && rawEmoji === null && reset !== true) {
       const embed = new EmbedBuilder()
@@ -505,7 +515,6 @@ class Wordle extends SlashCommand {
 
     const resolved = await resolveReactionEmoji(rawEmoji, {
       guild: interaction.guild,
-      client: this.client,
     });
     if (!resolved.ok) {
       await interaction.editReply({ content: resolved.error });

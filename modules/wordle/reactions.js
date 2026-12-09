@@ -10,11 +10,13 @@ const DEFAULT_SCORE_REACTIONS = Object.freeze({
   X: "🪦",
 });
 
+const MAX_UNICODE_EMOJI_LENGTH = 32;
+const MAX_ERROR_PREVIEW_LENGTH = 40;
 const CUSTOM_EMOJI_TAG_RE = /^<(a?):([a-zA-Z0-9_]{1,32}):(\d{17,20})>$/;
 const SNOWFLAKE_RE = /^\d{17,20}$/;
 const EMOJI_SHORTCODE_RE = /^:?([a-zA-Z0-9_]{2,32}):?$/;
 const UNICODE_EMOJI_RE =
-  /^(?:\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]{2}|[#*0-9]\uFE0F?\u20E3)/u;
+  /^(?:\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]{1,2}|[#*0-9]\uFE0F?\u20E3)/u;
 
 const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -79,10 +81,21 @@ function formatCustomEmoji(emoji) {
   return `<${prefix}:${emoji.name}:${emoji.id}>`;
 }
 
+function formatErrorPreview(input) {
+  if (input.length <= MAX_ERROR_PREVIEW_LENGTH) return input;
+  return `${input.slice(0, MAX_ERROR_PREVIEW_LENGTH)}…`;
+}
+
+function isEmojiAvailable(emoji) {
+  return Boolean(emoji && emoji.available !== false);
+}
+
 function isSingleUnicodeEmoji(input) {
   if (typeof input !== "string") return false;
   const trimmed = input.trim();
-  if (!trimmed || /\s/.test(trimmed)) return false;
+  if (!trimmed || trimmed.length > MAX_UNICODE_EMOJI_LENGTH || /\s/.test(trimmed)) {
+    return false;
+  }
   const segments = Array.from(
     graphemeSegmenter.segment(trimmed),
     (s) => s.segment
@@ -113,42 +126,41 @@ function findEmojiInCollectionByName(collection, name) {
         : [];
   return (
     values.find(
-      (e) => e && typeof e.name === "string" && e.name.toLowerCase() === target
+      (e) =>
+        isEmojiAvailable(e) &&
+        typeof e.name === "string" &&
+        e.name.toLowerCase() === target
     ) || null
   );
 }
 
-async function lookupCustomEmojiById(id, { guild, client }) {
-  const guildCached = findEmojiInCollectionById(guild?.emojis?.cache, id);
-  if (guildCached) return { found: guildCached, checkedGuild: true };
+async function lookupGuildEmojiById(id, { guild }) {
+  if (!guild?.emojis) return null;
 
-  let checkedGuild = Boolean(guild?.emojis);
-  if (typeof guild?.emojis?.fetch === "function") {
-    checkedGuild = true;
+  // Prefer live fetch over cache because the bot does not enable the
+  // GuildExpressions intent, so deleted emojis can linger in cache.
+  if (typeof guild.emojis.fetch === "function") {
     const fetched = await guild.emojis.fetch(id).catch(() => null);
-    if (fetched) return { found: fetched, checkedGuild: true };
+    return isEmojiAvailable(fetched) ? fetched : null;
   }
 
-  const clientCached = findEmojiInCollectionById(client?.emojis?.cache, id);
-  if (clientCached) return { found: clientCached, checkedGuild };
-
-  return { found: null, checkedGuild };
+  const cached = findEmojiInCollectionById(guild.emojis.cache, id);
+  return isEmojiAvailable(cached) ? cached : null;
 }
 
 async function lookupGuildEmojiByName(name, { guild }) {
-  const cached = findEmojiInCollectionByName(guild?.emojis?.cache, name);
-  if (cached) return cached;
+  if (!guild?.emojis) return null;
 
-  if (typeof guild?.emojis?.fetch === "function") {
+  if (typeof guild.emojis.fetch === "function") {
     const fetched = await guild.emojis.fetch().catch(() => null);
-    if (fetched) {
-      return findEmojiInCollectionByName(fetched, name);
-    }
+    if (!fetched) return null;
+    return findEmojiInCollectionByName(fetched, name);
   }
-  return null;
+
+  return findEmojiInCollectionByName(guild.emojis.cache, name);
 }
 
-async function resolveReactionEmoji(rawInput, { guild = null, client = null } = {}) {
+async function resolveReactionEmoji(rawInput, { guild = null } = {}) {
   if (typeof rawInput !== "string" || !rawInput.trim()) {
     return {
       ok: false,
@@ -162,34 +174,7 @@ async function resolveReactionEmoji(rawInput, { guild = null, client = null } = 
   // 1. Discord custom emoji markup: <:name:id> or <a:name:id>
   const parsedTag = parseCustomEmojiTag(trimmed);
   if (parsedTag) {
-    const { found, checkedGuild } = await lookupCustomEmojiById(parsedTag.id, {
-      guild,
-      client,
-    });
-    if (found) {
-      return {
-        ok: true,
-        emoji: formatCustomEmoji(found),
-        isCustom: true,
-      };
-    }
-    if (checkedGuild) {
-      return {
-        ok: false,
-        error:
-          "I can't access that custom emoji. Choose a standard emoji or a custom emoji from this server.",
-      };
-    }
-    return {
-      ok: true,
-      emoji: formatCustomEmoji(parsedTag),
-      isCustom: true,
-    };
-  }
-
-  // 2. Raw custom emoji ID
-  if (SNOWFLAKE_RE.test(trimmed)) {
-    const { found } = await lookupCustomEmojiById(trimmed, { guild, client });
+    const found = await lookupGuildEmojiById(parsedTag.id, { guild });
     if (found) {
       return {
         ok: true,
@@ -199,7 +184,24 @@ async function resolveReactionEmoji(rawInput, { guild = null, client = null } = 
     }
     return {
       ok: false,
-      error: `Could not find a server emoji with ID \`${trimmed}\`.`,
+      error:
+        "I can't access that custom emoji in this server. Choose a standard emoji or an available custom emoji from this server.",
+    };
+  }
+
+  // 2. Raw custom emoji ID
+  if (SNOWFLAKE_RE.test(trimmed)) {
+    const found = await lookupGuildEmojiById(trimmed, { guild });
+    if (found) {
+      return {
+        ok: true,
+        emoji: formatCustomEmoji(found),
+        isCustom: true,
+      };
+    }
+    return {
+      ok: false,
+      error: `Could not find an available server emoji with ID \`${trimmed}\`.`,
     };
   }
 
@@ -225,13 +227,13 @@ async function resolveReactionEmoji(rawInput, { guild = null, client = null } = 
     }
     return {
       ok: false,
-      error: `Could not find a custom emoji named \`:${shortcodeMatch[1]}:\` in this server. Use a standard emoji or pick a custom emoji from this server.`,
+      error: `Could not find an available custom emoji named \`:${shortcodeMatch[1]}:\` in this server. Use a standard emoji or pick a custom emoji from this server.`,
     };
   }
 
   return {
     ok: false,
-    error: `Invalid emoji "${trimmed}". Provide a single standard emoji (like \`🔥\`) or a custom emoji from this server (like \`<:name:id>\` or \`:name:\`).`,
+    error: `Invalid emoji "${formatErrorPreview(trimmed)}". Provide a single standard emoji (like \`🔥\`) or a custom emoji from this server (like \`<:name:id>\` or \`:name:\`).`,
   };
 }
 
@@ -253,6 +255,7 @@ function formatReactionsCompact(customReactions = null) {
 module.exports = {
   SCORE_KEYS,
   DEFAULT_SCORE_REACTIONS,
+  MAX_UNICODE_EMOJI_LENGTH,
   normalizeScoreKey,
   normalizeReactionsMap,
   getReactionForScore,

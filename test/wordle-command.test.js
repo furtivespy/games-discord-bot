@@ -987,21 +987,59 @@ describe("/wordle command & passive listener (FUR-324)", () => {
     });
   });
 
-  test("resolveReactionEmoji handles Unicode variants, raw IDs, shortcodes, and rejects plain text (FUR-345)", async () => {
-    const guildEmojis = new Map([
+  test("resolveReactionEmoji handles Unicode variants, regional indicators, stale/unavailable/cross-guild emojis, and length caps (FUR-345)", async () => {
+    const liveEmojis = new Map([
       [
         "123456789012345678",
-        { id: "123456789012345678", name: "party_parrot", animated: false },
+        {
+          id: "123456789012345678",
+          name: "party_parrot",
+          animated: false,
+          available: true,
+        },
+      ],
+      [
+        "323456789012345678",
+        {
+          id: "323456789012345678",
+          name: "locked_boost",
+          animated: false,
+          available: false,
+        },
+      ],
+    ]);
+    // Stale cache includes a deleted emoji that live fetch no longer returns
+    const staleCache = new Map([
+      ...liveEmojis,
+      [
+        "423456789012345678",
+        {
+          id: "423456789012345678",
+          name: "deleted_cached",
+          animated: false,
+          available: true,
+        },
       ],
     ]);
     const guild = {
       emojis: {
-        cache: guildEmojis,
-        fetch: async (id) => (id ? guildEmojis.get(id) ?? null : guildEmojis),
+        cache: staleCache,
+        fetch: async (id) => (id ? liveEmojis.get(id) ?? null : liveEmojis),
+      },
+    };
+    const otherGuildEmoji = {
+      id: "523456789012345678",
+      name: "foreign_emoji",
+      animated: false,
+      available: true,
+    };
+    const client = {
+      emojis: {
+        cache: new Map([["523456789012345678", otherGuildEmoji]]),
       },
     };
 
-    for (const validUnicode of ["🔥", "1️⃣", "🇺🇸", "👍🏽", "👨‍👩‍👧‍👦"]) {
+    for (const validUnicode of ["🔥", "1️⃣", "🇺🇸", "🇱", "🇼", "🇫", "👍🏽", "👨‍👩‍👧‍👦"]) {
       const res = await resolveReactionEmoji(validUnicode, { guild });
       expect(res).toEqual({ ok: true, emoji: validUnicode, isCustom: false });
     }
@@ -1016,6 +1054,61 @@ describe("/wordle command & passive listener (FUR-324)", () => {
       emoji: "<:party_parrot:123456789012345678>",
       isCustom: true,
     });
+
+    // Deleted emoji present only in stale cache is rejected via live fetch
+    expect(
+      (
+        await resolveReactionEmoji("<:deleted_cached:423456789012345678>", {
+          guild,
+        })
+      ).ok
+    ).toBe(false);
+    expect((await resolveReactionEmoji(":deleted_cached:", { guild })).ok).toBe(
+      false
+    );
+
+    // Unavailable guild emoji (e.g. lost boost tier) is rejected
+    expect(
+      (
+        await resolveReactionEmoji("<:locked_boost:323456789012345678>", {
+          guild,
+        })
+      ).ok
+    ).toBe(false);
+    expect((await resolveReactionEmoji(":locked_boost:", { guild })).ok).toBe(
+      false
+    );
+
+    // Cross-guild emoji present in client cache is rejected
+    expect(
+      (
+        await resolveReactionEmoji("<:foreign_emoji:523456789012345678>", {
+          guild,
+          client,
+        })
+      ).ok
+    ).toBe(false);
+
+    // Fail-closed when guild.emojis manager is unavailable
+    expect(
+      (
+        await resolveReactionEmoji("<:party_parrot:123456789012345678>", {
+          guild: {},
+        })
+      ).ok
+    ).toBe(false);
+
+    // Oversized single-grapheme combining-mark bomb is rejected
+    const combiningBomb = `🔥${"\u0301".repeat(100)}`;
+    expect((await resolveReactionEmoji(combiningBomb, { guild })).ok).toBe(
+      false
+    );
+
+    // Long invalid input produces a safely truncated error message
+    const longInvalid = "x".repeat(2500);
+    const longRes = await resolveReactionEmoji(longInvalid, { guild });
+    expect(longRes.ok).toBe(false);
+    expect(longRes.error.length).toBeLessThan(300);
 
     for (const invalid of ["", "   ", "hello world", "123", "🔥🎉", ":missing:"]) {
       const res = await resolveReactionEmoji(invalid, { guild });
