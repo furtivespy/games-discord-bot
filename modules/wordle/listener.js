@@ -1,20 +1,11 @@
 const { parseWordleMessageDetailed } = require("./parser");
+const {
+  DEFAULT_SCORE_REACTIONS,
+  getReactionForScore,
+} = require("./reactions");
 const { formatPuzzleDate } = require("./stats");
 
-const SCORE_REACTIONS = {
-  1: "⛳",
-  2: "🦅",
-  3: "🐦",
-  4: "✅",
-  5: "🪿",
-  6: "🍗",
-  X: "🪦",
-};
-
-function getReactionForScore(score) {
-  const key = typeof score === "string" ? score.toUpperCase() : score;
-  return Object.hasOwn(SCORE_REACTIONS, key) ? SCORE_REACTIONS[key] : "✅";
-}
+const SCORE_REACTIONS = DEFAULT_SCORE_REACTIONS;
 
 async function handleMessageCreate(client, message) {
   if (!message || message.author?.bot || !message.guildId) return false;
@@ -56,13 +47,25 @@ async function handleMessageCreate(client, message) {
   });
 
   if (typeof message.react === "function") {
+    const defaultReaction = getReactionForScore(parsed.result.score);
+    const reaction = getReactionForScore(parsed.result.score, config.reactions);
     try {
-      await message.react(getReactionForScore(parsed.result.score));
+      await message.react(reaction);
     } catch (err) {
       client.logger?.log?.(
-        `Wordle could not react to message ${message.id}: ${err.message}`,
+        `Wordle could not react to message ${message.id} with "${reaction}": ${err.message}`,
         "debug"
       );
+      if (reaction !== defaultReaction) {
+        try {
+          await message.react(defaultReaction);
+        } catch (fallbackErr) {
+          client.logger?.log?.(
+            `Wordle fallback reaction failed for message ${message.id}: ${fallbackErr.message}`,
+            "debug"
+          );
+        }
+      }
     }
   }
 

@@ -30,6 +30,12 @@ const {
   buildWeeklyRecapPayload,
   computeWeeklyRecap,
 } = require("../../modules/wordle/weeklyRecap");
+const {
+  DEFAULT_SCORE_REACTIONS,
+  formatReactionsCompact,
+  formatReactionsList,
+  resolveReactionEmoji,
+} = require("../../modules/wordle/reactions");
 
 const WORDLE_COLOR = 0x538d4e;
 
@@ -84,7 +90,8 @@ class Wordle extends SlashCommand {
       name: "wordle",
       description:
         "Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap",
-      usage: "/wordle <setup|status|pick|stats|leaderboard|recap|backfill>",
+      usage:
+        "/wordle <setup|status|reactions|pick|stats|leaderboard|recap|backfill>",
       enabled: true,
       permLevel: "User",
     });
@@ -132,6 +139,46 @@ class Wordle extends SlashCommand {
         sub
           .setName("status")
           .setDescription("Show Wordle config, next prompt time, active pool, and last picker")
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("reactions")
+          .setDescription(
+            "View or customize score-based Wordle reactions (admin to edit)"
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName("score")
+              .setDescription(
+                "Score bucket to customize or reset (1/6 through X/6)"
+              )
+              .setRequired(false)
+              .addChoices(
+                { name: "1/6", value: "1" },
+                { name: "2/6", value: "2" },
+                { name: "3/6", value: "3" },
+                { name: "4/6", value: "4" },
+                { name: "5/6", value: "5" },
+                { name: "6/6", value: "6" },
+                { name: "X/6 (loss)", value: "X" }
+              )
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName("emoji")
+              .setDescription(
+                "Standard emoji or server custom emoji (e.g. 🔥, <:name:id>, or :name:)"
+              )
+              .setRequired(false)
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName("reset")
+              .setDescription(
+                "Reset this score (or all scores if score is omitted) back to default"
+              )
+              .setRequired(false)
+          )
       )
       .addSubcommand((sub) =>
         sub
@@ -217,6 +264,9 @@ class Wordle extends SlashCommand {
           return;
         case "status":
           await this.handleStatus(interaction);
+          return;
+        case "reactions":
+          await this.handleReactions(interaction);
           return;
         case "pick":
           await this.handlePick(interaction);
@@ -369,10 +419,108 @@ class Wordle extends SlashCommand {
             activeNames.length > 0
               ? activeNames.join(", ").slice(0, 1024)
               : "No active players yet.",
+        },
+        {
+          name: "Score Reactions",
+          value: formatReactionsCompact(config.reactions),
         }
       );
 
     await interaction.editReply({ embeds: [embed] });
+  }
+
+  async handleReactions(interaction) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+    const config = this.client.wordleStore.getConfig(interaction.guildId);
+    if (!config) {
+      await interaction.editReply({
+        content:
+          "Wordle is not configured for this server yet. An admin can set it up with `/wordle setup`.",
+      });
+      return;
+    }
+
+    const score = interaction.options.getString("score");
+    const rawEmoji = interaction.options.getString("emoji");
+    const reset = interaction.options.getBoolean("reset");
+
+    if (score === null && rawEmoji === null && reset !== true) {
+      const embed = new EmbedBuilder()
+        .setTitle("Wordle Score Reactions")
+        .setColor(WORDLE_COLOR)
+        .setDescription(formatReactionsList(config.reactions))
+        .setFooter({
+          text: "Admins can customize with /wordle reactions score:<1-6|X> emoji:<emoji> or reset with reset:true.",
+        });
+      await interaction.editReply({ embeds: [embed] });
+      return;
+    }
+
+    if (!hasWordleAdminPermission(interaction)) {
+      await interaction.editReply({
+        content:
+          "You need Manage Channels permission to customize Wordle reactions.",
+      });
+      return;
+    }
+
+    if (reset === true) {
+      if (rawEmoji !== null) {
+        await interaction.editReply({
+          content: "Provide either `emoji` or `reset: true`, not both.",
+        });
+        return;
+      }
+
+      const saved =
+        score !== null
+          ? this.client.wordleStore.resetReactions(interaction.guildId, score)
+          : this.client.wordleStore.resetReactions(interaction.guildId);
+
+      const summary =
+        score !== null
+          ? `Reset \`${score}/6\` reaction back to default (${DEFAULT_SCORE_REACTIONS[score]}).`
+          : "Reset all Wordle reactions back to defaults.";
+
+      await interaction.editReply({
+        content: `${summary}\n\n${formatReactionsList(saved.reactions)}`,
+      });
+      return;
+    }
+
+    if (rawEmoji !== null && score === null) {
+      await interaction.editReply({
+        content: "Specify which `score` (1/6 through X/6) should use that emoji.",
+      });
+      return;
+    }
+
+    if (score !== null && rawEmoji === null) {
+      await interaction.editReply({
+        content: `Provide an \`emoji\` to set for \`${score}/6\`, or set \`reset: true\` to restore the default (${DEFAULT_SCORE_REACTIONS[score]}).`,
+      });
+      return;
+    }
+
+    const resolved = await resolveReactionEmoji(rawEmoji, {
+      guild: interaction.guild,
+      client: this.client,
+    });
+    if (!resolved.ok) {
+      await interaction.editReply({ content: resolved.error });
+      return;
+    }
+
+    const saved = this.client.wordleStore.setReaction(
+      interaction.guildId,
+      score,
+      resolved.emoji
+    );
+
+    await interaction.editReply({
+      content: `Updated \`${score}/6\` reaction to ${resolved.emoji}.\n\n${formatReactionsList(saved.reactions)}`,
+    });
   }
 
   async handlePick(interaction) {

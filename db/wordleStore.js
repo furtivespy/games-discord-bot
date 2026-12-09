@@ -1,6 +1,10 @@
 const path = require("path");
 const { Database } = require("bun:sqlite");
 const { ensureDataDir } = require("./dataDir.js");
+const {
+  normalizeReactionsMap,
+  normalizeScoreKey,
+} = require("../modules/wordle/reactions.js");
 
 const WORDLE_DB_FILENAME = "wordle.sqlite";
 const DEFAULT_PROMPT_TIME = "20:00";
@@ -20,6 +24,7 @@ function openWordleDatabase(dbPath) {
       last_picker_id TEXT,
       last_weekly_recap_date TEXT,
       all_time_backfill_at TEXT,
+      reactions_json TEXT,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -59,6 +64,9 @@ function openWordleDatabase(dbPath) {
       "ALTER TABLE wordle_config ADD COLUMN last_weekly_recap_date TEXT"
     );
   }
+  if (!configColumns.includes("reactions_json")) {
+    db.exec("ALTER TABLE wordle_config ADD COLUMN reactions_json TEXT");
+  }
 
   const columns = db
     .query("PRAGMA table_info(wordle_results)")
@@ -75,6 +83,14 @@ function openWordleDatabase(dbPath) {
 
 function mapConfigRow(row) {
   if (!row) return null;
+  let reactions = {};
+  if (row.reactions_json != null) {
+    try {
+      reactions = normalizeReactionsMap(JSON.parse(row.reactions_json));
+    } catch {
+      reactions = {};
+    }
+  }
   return {
     guildId: row.guild_id,
     channelId: row.channel_id,
@@ -85,6 +101,7 @@ function mapConfigRow(row) {
     lastPickerId: row.last_picker_id ?? null,
     lastWeeklyRecapDate: row.last_weekly_recap_date ?? null,
     allTimeBackfillAt: row.all_time_backfill_at ?? null,
+    reactions,
     updatedAt: row.updated_at ?? null,
   };
 }
@@ -145,7 +162,7 @@ class WordleStore {
       .query(
         `SELECT guild_id, channel_id, prompt_time, timezone, enabled,
                 last_prompt_date, last_picker_id, last_weekly_recap_date,
-                all_time_backfill_at, updated_at
+                all_time_backfill_at, reactions_json, updated_at
          FROM wordle_config
          WHERE guild_id = ?`
       )
@@ -158,7 +175,7 @@ class WordleStore {
       .query(
         `SELECT guild_id, channel_id, prompt_time, timezone, enabled,
                 last_prompt_date, last_picker_id, last_weekly_recap_date,
-                all_time_backfill_at, updated_at
+                all_time_backfill_at, reactions_json, updated_at
          FROM wordle_config
          WHERE enabled = 1`
       )
@@ -279,6 +296,55 @@ class WordleStore {
          WHERE guild_id = ?`
       )
       .run(lastWeeklyRecapDate ?? null, String(guildId));
+    return this.getConfig(guildId);
+  }
+
+  setReaction(guildId, score, emoji) {
+    const key = normalizeScoreKey(score);
+    if (!key) {
+      throw new Error(`Invalid Wordle score key: ${score}`);
+    }
+    const existing = this.getConfig(guildId);
+    if (!existing) return null;
+
+    const next = { ...existing.reactions };
+    if (emoji == null || String(emoji).trim() === "") {
+      delete next[key];
+    } else {
+      next[key] = String(emoji).trim();
+    }
+
+    const reactionsJson =
+      Object.keys(next).length > 0 ? JSON.stringify(next) : null;
+
+    this.db
+      .query(
+        `UPDATE wordle_config
+         SET reactions_json = ?,
+             updated_at = datetime('now')
+         WHERE guild_id = ?`
+      )
+      .run(reactionsJson, String(guildId));
+
+    return this.getConfig(guildId);
+  }
+
+  resetReactions(guildId, score = null) {
+    if (score != null) {
+      return this.setReaction(guildId, score, null);
+    }
+    const existing = this.getConfig(guildId);
+    if (!existing) return null;
+
+    this.db
+      .query(
+        `UPDATE wordle_config
+         SET reactions_json = NULL,
+             updated_at = datetime('now')
+         WHERE guild_id = ?`
+      )
+      .run(String(guildId));
+
     return this.getConfig(guildId);
   }
 
