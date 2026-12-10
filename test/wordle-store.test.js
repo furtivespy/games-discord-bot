@@ -245,6 +245,7 @@ describe("WordleStore SQLite persistence (FUR-324)", () => {
       const store = new WordleStore({ dbPath });
       try {
         expect(store.getConfig("g1").allTimeBackfillAt).toBeNull();
+        expect(store.getConfig("g1").reactions).toEqual({});
         const existing = store.getResultsForUser("g1", "u1");
         expect(existing).toHaveLength(1);
         expect(existing[0].afterGuess1).toBe(233);
@@ -270,6 +271,79 @@ describe("WordleStore SQLite persistence (FUR-324)", () => {
         expect(rows[1].afterGuess2).toBe(21);
       } finally {
         store.close();
+      }
+    });
+  });
+
+  test("persists custom reactions across reopens, preserves on upsertConfig, and resets individually or all (FUR-345)", () => {
+    withTempStore(({ dbPath }) => {
+      const store1 = new WordleStore({ dbPath });
+      store1.upsertConfig({
+        guildId: "g1",
+        channelId: "c1",
+        time: "20:00",
+        timezone: "America/New_York",
+      });
+      expect(store1.getConfig("g1").reactions).toEqual({});
+
+      const afterSet1 = store1.setReaction("g1", "1", "🎉");
+      expect(afterSet1.reactions).toEqual({ 1: "🎉" });
+
+      const afterSet3 = store1.setReaction("g1", "3", "<:party:123456789012345678>");
+      expect(afterSet3.reactions).toEqual({
+        1: "🎉",
+        3: "<:party:123456789012345678>",
+      });
+
+      const afterSetX = store1.setReaction("g1", "x", "<a:skull:987654321098765432>");
+      expect(afterSetX.reactions).toEqual({
+        1: "🎉",
+        3: "<:party:123456789012345678>",
+        X: "<a:skull:987654321098765432>",
+      });
+
+      // Running /wordle setup (upsertConfig) preserves custom reactions
+      store1.upsertConfig({
+        guildId: "g1",
+        channelId: "c2",
+        time: "21:30",
+        timezone: "America/New_York",
+      });
+      expect(store1.getConfig("g1").reactions).toEqual({
+        1: "🎉",
+        3: "<:party:123456789012345678>",
+        X: "<a:skull:987654321098765432>",
+      });
+      store1.close();
+
+      // Reopen persists custom reactions
+      const store2 = new WordleStore({ dbPath });
+      try {
+        expect(store2.getConfig("g1").reactions).toEqual({
+          1: "🎉",
+          3: "<:party:123456789012345678>",
+          X: "<a:skull:987654321098765432>",
+        });
+
+        // Reset a single score
+        const afterReset3 = store2.resetReactions("g1", "3");
+        expect(afterReset3.reactions).toEqual({
+          1: "🎉",
+          X: "<a:skull:987654321098765432>",
+        });
+
+        // Reset all scores
+        const afterResetAll = store2.resetReactions("g1");
+        expect(afterResetAll.reactions).toEqual({});
+
+        // Unconfigured guild returns null
+        expect(store2.setReaction("missing-guild", "1", "🔥")).toBeNull();
+        expect(store2.resetReactions("missing-guild")).toBeNull();
+
+        // Invalid score throws
+        expect(() => store2.setReaction("g1", "7", "🔥")).toThrow();
+      } finally {
+        store2.close();
       }
     });
   });

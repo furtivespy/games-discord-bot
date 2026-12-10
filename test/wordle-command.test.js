@@ -6,6 +6,7 @@ const { MessageFlags, PermissionsBitField } = require("discord.js");
 const Wordle = require("../slashcommands/games/wordle");
 const { WordleStore } = require("../db/wordleStore");
 const WordleListener = require("../modules/wordle/listener");
+const { resolveReactionEmoji } = require("../modules/wordle/reactions");
 const { formatPuzzleDate } = require("../modules/wordle/stats");
 const { collectedReplyText, withHarness } = require("./helpers/harness");
 
@@ -694,5 +695,430 @@ describe("/wordle command & passive listener (FUR-324)", () => {
         }
       );
     });
+  });
+
+  test("/wordle reactions lets anyone view, restricts edits to admins, supports standard and server emojis, and resets (FUR-345)", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch",
+        time: "20:00",
+        timezone: "America/New_York",
+        enabled: true,
+      });
+
+      const guildEmojis = new Map([
+        [
+          "123456789012345678",
+          { id: "123456789012345678", name: "party_parrot", animated: false },
+        ],
+        [
+          "223456789012345678",
+          { id: "223456789012345678", name: "bonk", animated: true },
+        ],
+      ]);
+      const mockGuildEmojis = {
+        cache: guildEmojis,
+        fetch: async (id) => (id ? guildEmojis.get(id) ?? null : guildEmojis),
+      };
+
+      // 1. Non-admin can view current reactions
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          memberPermissions: new PermissionsBitField(),
+          options: { subcommand: "reactions" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
+          const text = collectedReplyText(harness);
+          expect(text).toContain("Wordle Score Reactions");
+          expect(text).toContain("`1/6` ⛳ *(default)*");
+          expect(text).toContain("`X/6` 🪦 *(default)*");
+        }
+      );
+
+      // 2. Non-admin cannot customize reactions
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          memberPermissions: new PermissionsBitField(),
+          options: {
+            subcommand: "reactions",
+            strings: { score: "1", emoji: "🔥" },
+          },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          expect(collectedReplyText(harness)).toContain("Manage Channels");
+          expect(wordleStore.getConfig("guild-1").reactions).toEqual({});
+        }
+      );
+
+      // 3. Admin sets a standard Unicode emoji
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "reactions",
+            strings: { score: "1", emoji: "🔥" },
+          },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageChannels,
+          ]);
+          harness.interaction.guild.emojis = mockGuildEmojis;
+          await runWordle(harness);
+          const text = collectedReplyText(harness);
+          expect(text).toContain("Updated `1/6` reaction to 🔥");
+          expect(text).toContain("`1/6` 🔥 *(custom)*");
+          expect(wordleStore.getConfig("guild-1").reactions).toEqual({ 1: "🔥" });
+        }
+      );
+
+      // 4. Admin sets a server custom emoji by <:name:id> markup
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "reactions",
+            strings: {
+              score: "3",
+              emoji: "<:party_parrot:123456789012345678>",
+            },
+          },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageChannels,
+          ]);
+          harness.interaction.guild.emojis = mockGuildEmojis;
+          await runWordle(harness);
+          expect(wordleStore.getConfig("guild-1").reactions["3"]).toBe(
+            "<:party_parrot:123456789012345678>"
+          );
+        }
+      );
+
+      // 5. Admin sets an animated server custom emoji by :name: shortcode
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "reactions",
+            strings: { score: "X", emoji: ":bonk:" },
+          },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageGuild,
+          ]);
+          harness.interaction.guild.emojis = mockGuildEmojis;
+          await runWordle(harness);
+          expect(wordleStore.getConfig("guild-1").reactions.X).toBe(
+            "<a:bonk:223456789012345678>"
+          );
+        }
+      );
+
+      // 6. Admin rejects inaccessible custom emoji from another server and invalid text
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "reactions",
+            strings: {
+              score: "2",
+              emoji: "<:foreign:999999999999999999>",
+            },
+          },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageChannels,
+          ]);
+          harness.interaction.guild.emojis = mockGuildEmojis;
+          await runWordle(harness);
+          expect(collectedReplyText(harness)).toContain("can't access");
+          expect(wordleStore.getConfig("guild-1").reactions["2"]).toBeUndefined();
+        }
+      );
+
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "reactions",
+            strings: { score: "2", emoji: "🔥🎉" },
+          },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageChannels,
+          ]);
+          harness.interaction.guild.emojis = mockGuildEmojis;
+          await runWordle(harness);
+          expect(collectedReplyText(harness)).toContain("Invalid emoji");
+          expect(wordleStore.getConfig("guild-1").reactions["2"]).toBeUndefined();
+        }
+      );
+
+      // 7. /wordle status displays customized reactions
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: { subcommand: "status" },
+        },
+        async (harness) => {
+          await runWordle(harness);
+          const text = collectedReplyText(harness);
+          expect(text).toContain("Score Reactions");
+          expect(text).toContain("1: 🔥");
+          expect(text).toContain("3: <:party_parrot:123456789012345678>");
+          expect(text).toContain("X: <a:bonk:223456789012345678>");
+        }
+      );
+
+      // 8. Admin resets a single score, then resets all
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "reactions",
+            strings: { score: "3" },
+            booleans: { reset: true },
+          },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageChannels,
+          ]);
+          await runWordle(harness);
+          expect(collectedReplyText(harness)).toContain("Reset `3/6` reaction");
+          expect(wordleStore.getConfig("guild-1").reactions).toEqual({
+            1: "🔥",
+            X: "<a:bonk:223456789012345678>",
+          });
+        }
+      );
+
+      await withHarness(
+        {
+          clientExtras: { wordleStore },
+          options: {
+            subcommand: "reactions",
+            booleans: { reset: true },
+          },
+        },
+        async (harness) => {
+          harness.interaction.memberPermissions = new PermissionsBitField([
+            PermissionsBitField.Flags.ManageChannels,
+          ]);
+          await runWordle(harness);
+          expect(collectedReplyText(harness)).toContain(
+            "Reset all Wordle reactions"
+          );
+          expect(wordleStore.getConfig("guild-1").reactions).toEqual({});
+        }
+      );
+    });
+  });
+
+  test("passive listener uses guild custom reactions and falls back to default if custom emoji react fails (FUR-345)", async () => {
+    await withTempStore(async (wordleStore) => {
+      wordleStore.upsertConfig({
+        guildId: "guild-1",
+        channelId: "wordle-ch",
+        time: "20:00",
+        timezone: "America/New_York",
+        enabled: true,
+      });
+      wordleStore.setReaction("guild-1", "3", "<:party_parrot:123456789012345678>");
+      wordleStore.setReaction("guild-1", "X", "<:deleted_emoji:999999999999999999>");
+
+      const fakeClient = { wordleStore };
+
+      // Custom emoji succeeds for 3/6
+      const reactions3 = [];
+      const msg3 = {
+        id: "custom-msg-3",
+        guildId: "guild-1",
+        channelId: "wordle-ch",
+        author: { id: "user-1", bot: false },
+        content: "Wordle 1,234 3/6\n\n⬜🟨⬜⬜⬜\n🟩🟩⬜🟨⬜\n🟩🟩🟩🟩🟩",
+        createdTimestamp: Date.now(),
+        react: async (emoji) => reactions3.push(emoji),
+      };
+      expect(await WordleListener.handleMessageCreate(fakeClient, msg3)).toBe(true);
+      expect(reactions3).toEqual(["<:party_parrot:123456789012345678>"]);
+
+      // Uncustomized 4/6 still uses default ✅
+      const reactions4 = [];
+      const msg4 = {
+        ...msg3,
+        id: "custom-msg-4",
+        author: { id: "user-2", bot: false },
+        content:
+          "Wordle 1,234 4/6\n\n⬜🟨⬜⬜⬜\n⬜🟨⬜⬜⬜\n🟩🟩⬜🟨⬜\n🟩🟩🟩🟩🟩",
+        react: async (emoji) => reactions4.push(emoji),
+      };
+      expect(await WordleListener.handleMessageCreate(fakeClient, msg4)).toBe(true);
+      expect(reactions4).toEqual(["✅"]);
+
+      // Deleted custom emoji for X/6 fails once, then falls back to default 🪦
+      const reactionsX = [];
+      const msgX = {
+        ...msg3,
+        id: "custom-msg-x",
+        author: { id: "user-3", bot: false },
+        content:
+          "Wordle 1,234 X/6\n\n⬜🟨⬜⬜⬜\n⬜🟨⬜⬜⬜\n⬜🟨⬜⬜⬜\n⬜🟨⬜⬜⬜\n⬜🟨⬜⬜⬜\n⬜🟨⬜⬜⬜",
+        react: async (emoji) => {
+          if (emoji === "<:deleted_emoji:999999999999999999>") {
+            throw new Error("Unknown Emoji");
+          }
+          reactionsX.push(emoji);
+        },
+      };
+      expect(await WordleListener.handleMessageCreate(fakeClient, msgX)).toBe(true);
+      expect(reactionsX).toEqual(["🪦"]);
+    });
+  });
+
+  test("resolveReactionEmoji handles Unicode variants, regional indicators, stale/unavailable/cross-guild emojis, and length caps (FUR-345)", async () => {
+    const liveEmojis = new Map([
+      [
+        "123456789012345678",
+        {
+          id: "123456789012345678",
+          name: "party_parrot",
+          animated: false,
+          available: true,
+        },
+      ],
+      [
+        "323456789012345678",
+        {
+          id: "323456789012345678",
+          name: "locked_boost",
+          animated: false,
+          available: false,
+        },
+      ],
+    ]);
+    // Stale cache includes a deleted emoji that live fetch no longer returns
+    const staleCache = new Map([
+      ...liveEmojis,
+      [
+        "423456789012345678",
+        {
+          id: "423456789012345678",
+          name: "deleted_cached",
+          animated: false,
+          available: true,
+        },
+      ],
+    ]);
+    const guild = {
+      emojis: {
+        cache: staleCache,
+        fetch: async (id, opts) => {
+          if (!id) return liveEmojis;
+          if (!opts?.force && staleCache.has(id)) {
+            return staleCache.get(id);
+          }
+          return liveEmojis.get(id) ?? null;
+        },
+      },
+    };
+    const otherGuildEmoji = {
+      id: "523456789012345678",
+      name: "foreign_emoji",
+      animated: false,
+      available: true,
+    };
+    const client = {
+      emojis: {
+        cache: new Map([["523456789012345678", otherGuildEmoji]]),
+      },
+    };
+
+    for (const validUnicode of ["🔥", "1️⃣", "🇺🇸", "🇱", "🇼", "🇫", "👍🏽", "👨‍👩‍👧‍👦"]) {
+      const res = await resolveReactionEmoji(validUnicode, { guild });
+      expect(res).toEqual({ ok: true, emoji: validUnicode, isCustom: false });
+    }
+
+    expect(await resolveReactionEmoji("123456789012345678", { guild })).toEqual({
+      ok: true,
+      emoji: "<:party_parrot:123456789012345678>",
+      isCustom: true,
+    });
+    expect(await resolveReactionEmoji("PARTY_PARROT", { guild })).toEqual({
+      ok: true,
+      emoji: "<:party_parrot:123456789012345678>",
+      isCustom: true,
+    });
+
+    // Deleted emoji present only in stale cache is rejected via live fetch
+    expect(
+      (
+        await resolveReactionEmoji("<:deleted_cached:423456789012345678>", {
+          guild,
+        })
+      ).ok
+    ).toBe(false);
+    expect((await resolveReactionEmoji(":deleted_cached:", { guild })).ok).toBe(
+      false
+    );
+
+    // Unavailable guild emoji (e.g. lost boost tier) is rejected
+    expect(
+      (
+        await resolveReactionEmoji("<:locked_boost:323456789012345678>", {
+          guild,
+        })
+      ).ok
+    ).toBe(false);
+    expect((await resolveReactionEmoji(":locked_boost:", { guild })).ok).toBe(
+      false
+    );
+
+    // Cross-guild emoji present in client cache is rejected
+    expect(
+      (
+        await resolveReactionEmoji("<:foreign_emoji:523456789012345678>", {
+          guild,
+          client,
+        })
+      ).ok
+    ).toBe(false);
+
+    // Fail-closed when guild.emojis manager is unavailable
+    expect(
+      (
+        await resolveReactionEmoji("<:party_parrot:123456789012345678>", {
+          guild: {},
+        })
+      ).ok
+    ).toBe(false);
+
+    // Oversized single-grapheme combining-mark bomb is rejected
+    const combiningBomb = `🔥${"\u0301".repeat(100)}`;
+    expect((await resolveReactionEmoji(combiningBomb, { guild })).ok).toBe(
+      false
+    );
+
+    // Long invalid input produces a safely truncated error message
+    const longInvalid = "x".repeat(2500);
+    const longRes = await resolveReactionEmoji(longInvalid, { guild });
+    expect(longRes.ok).toBe(false);
+    expect(longRes.error.length).toBeLessThan(300);
+
+    for (const invalid of ["", "   ", "hello world", "123", "🔥🎉", ":missing:"]) {
+      const res = await resolveReactionEmoji(invalid, { guild });
+      expect(res.ok).toBe(false);
+    }
   });
 });

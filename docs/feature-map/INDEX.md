@@ -238,7 +238,7 @@ Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap
 - Source: `slashcommands/games/wordle.js`
 - Permission: User
 - Tests: `test/wordle-command.test.js`, `test/wordle-weekly-recap.test.js`
-- Subcommands: `setup`, `status`, `pick`, `stats`, `leaderboard`, `recap`, `backfill`
+- Subcommands: `setup`, `status`, `reactions`, `pick`, `stats`, `leaderboard`, `recap`, `backfill`
 
 ## /yahtzee
 
