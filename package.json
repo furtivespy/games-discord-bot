@@ -32,14 +32,14 @@
   "homepage": "https://github.com/furtivespy/games-discord-bot#readme",
   "dependencies": {
     "@bugsnag/js": "9.1.0",
-    "@google/genai": "3.7.0",
+    "@google/genai": "3.9.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/auto-instrumentations-node": "^0.84.1",
     "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
     "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/sdk-trace": "^3.1.2",
     "ascii-table": "github:belph/ascii-table",
-    "canvas": "^3.2.3",
+    "canvas": "^3.2.5",
     "chalk": "^2.4.2",
     "chrono-node": "^2.10.3",
     "discord.js": "^14.28.1",
@@ -60,7 +60,7 @@
     "word-wrap": "^1.2.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "cannon-es": "^0.20.0"
   }
 }
