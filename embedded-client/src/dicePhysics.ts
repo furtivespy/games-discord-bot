@@ -343,10 +343,6 @@ const POLYHEDRON_SPECS: Record<StandardDieSides, PolyhedronSpec> = {
   20: buildD20Spec(),
 };
 
-export function isStandardDieSides(value: number): value is StandardDieSides {
-  return Object.prototype.hasOwnProperty.call(POLYHEDRON_SPECS, value);
-}
-
 export function getPolyhedronSpec(sides: StandardDieSides): PolyhedronSpec {
   return POLYHEDRON_SPECS[sides];
 }
