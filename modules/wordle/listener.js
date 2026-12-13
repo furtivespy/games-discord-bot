@@ -1,11 +1,6 @@
 const { parseWordleMessageDetailed } = require("./parser");
-const {
-  DEFAULT_SCORE_REACTIONS,
-  getReactionForScore,
-} = require("./reactions");
+const { getReactionForScore } = require("./reactions");
 const { formatPuzzleDate } = require("./stats");
-
-const SCORE_REACTIONS = DEFAULT_SCORE_REACTIONS;
 
 async function handleMessageCreate(client, message) {
   if (!message || message.author?.bot || !message.guildId) return false;
@@ -103,7 +98,6 @@ function handleRawPacket(client, packet) {
 }
 
 module.exports = {
-  SCORE_REACTIONS,
   getReactionForScore,
   handleMessageCreate,
   handleMessageDelete,
