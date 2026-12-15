@@ -209,6 +209,13 @@ The active pool is auto-detected from parsed posts in the last 14 days with no j
 - Seed: a `WordleStore` passed via `clientExtras: { wordleStore }`; `status`, `reactions`, `pick`, and `backfill` need a guild config saved via `/wordle setup`.
 - Reach: `test/wordle-command.test.js`, `test/wordle-parser.test.js`, `test/wordle-stats.test.js`, `test/wordle-scheduler.test.js`, `test/wordle-backfill.test.js`, and `test/wordle-weekly-recap.test.js`. Live Discord message events, score-based reactions, Manage Channels permission enforcement, and real 60-second wall-clock scheduling are not exercised by `execute`.
 
+## /wrapped
+
+Owner-only year-in-review summary for one server (`preview` ephemerally, `post` publicly with jump link), built read-only from stored game documents, LFG gathers, deck catalog entries, and group-level Wordle results.
+
+- Seed: `client.config.botOwnerId` matching the caller, plus stored rows in `client.db` (`game` and `gather` collections) and optional `client.wordleStore` / `deck_catalog.sqlite`.
+- Reach: `test/wrapped.test.js` and `scripts/control-fixtures/wrapped.js` cover aggregation, embed formatting, owner gating, empty-year handling, and channel permission checks. Real Discord embed rendering and live channel permissions are for you to test.
+
 ## /yahtzee
 
 Roll Yahtzee dice.
