@@ -1,5 +1,9 @@
 import type { StatusPlayer } from "./tableLayout";
-import { statusPlayerScoreLabel, statusPlayerSeatName } from "./tableLayout";
+import {
+  statusPlayerScoreLabel,
+  statusPlayerSeatName,
+  tricksCountLabel,
+} from "./tableLayout";
 
 export const EDIT_SCORES_LABEL = "Edit Scores";
 export const SAVE_SCORES_LABEL = "Save";
@@ -132,6 +136,7 @@ export function renderPlayerScoreBlock(
   players: StatusPlayer[],
   options: {
     onSave: (scores: ScoreMap) => void | Promise<void>;
+    showTricks?: boolean;
   }
 ): PlayerScoreBlock {
   const block = document.createElement("section");
@@ -143,6 +148,10 @@ export function renderPlayerScoreBlock(
   edit.className = SCORE_EDIT_BUTTON_CLASS;
   edit.textContent = EDIT_SCORES_LABEL;
   block.append(heading, edit);
+
+  const showTricks =
+    Boolean(options.showTricks) ||
+    players.some((p) => Number(p?.tricksWon) > 0);
 
   for (const player of players) {
     const row = document.createElement("div");
@@ -160,6 +169,12 @@ export function renderPlayerScoreBlock(
     score.className = "status-player-score";
     score.textContent = statusPlayerScoreLabel(player);
     row.append(name, score);
+    if (showTricks) {
+      const tricks = document.createElement("p");
+      tricks.className = "status-player-tricks";
+      tricks.textContent = tricksCountLabel(player.tricksWon);
+      row.append(tricks);
+    }
     block.append(row);
   }
 

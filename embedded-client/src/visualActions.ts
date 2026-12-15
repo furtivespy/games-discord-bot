@@ -194,6 +194,48 @@ export function visualHandActionBody(opts: {
   return body;
 }
 
+export function visualCollectTrickBody(opts: {
+  winnerUserId: string;
+  source?: "board" | "playareas";
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: "collect_trick",
+    winnerUserId: opts.winnerUserId,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  if (opts.source === "board" || opts.source === "playareas") {
+    body.source = opts.source;
+  }
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
+export function visualUndoTrickBody(opts: {
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: "undo_trick",
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
 /**
  * HTTP 200 with `{}` or a non-object body is not a table snapshot. Applying it
  * would wipe the hand/board via `asCardList(undefined) === []`.

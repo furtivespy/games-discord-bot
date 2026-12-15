@@ -8,6 +8,7 @@ const Formatter = require("./GameFormatter");
 const CardMoves = require("./gameLogic/cardMoves");
 const DiceRolls = require("./gameLogic/diceRolls");
 const PlayerScores = require("./gameLogic/playerScores");
+const Tricks = require("./gameLogic/tricks");
 const { parseActionCount } = require("./actionCount");
 const {
   ACTION_ERROR_MESSAGES: SHARED_ACTION_ERROR_MESSAGES,
@@ -29,6 +30,8 @@ const {
   withGameDocumentLock,
 } = require("./gameDocumentLock");
 
+const TRICK_ACTIONS = new Set(["collect_trick", "undo_trick"]);
+const TRICK_SOURCES = new Set(["board", "playareas"]);
 const HAND_ACTIONS = new Set(["play", "discard", "show", "pass", "return"]);
 const VISUAL_ACTIONS = new Set([
   "deal",
@@ -40,6 +43,8 @@ const VISUAL_ACTIONS = new Set([
   "pass",
   "return",
   "roll",
+  "collect_trick",
+  "undo_trick",
 ]);
 const PLAY_DESTINATIONS = new Set(["gameboard", "playarea"]);
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -122,6 +127,24 @@ function parseVisualActionBody(body = {}) {
       scores: parseVisualScoreMap(body.scores),
       requestId,
     };
+  }
+  if (action === "collect_trick") {
+    const winnerUserId =
+      typeof body.winnerUserId === "string" ? body.winnerUserId.trim() : "";
+    if (!winnerUserId) {
+      return {
+        error: "missing_winner",
+        status: 400,
+        message: ACTION_ERROR_MESSAGES.missing_winner,
+      };
+    }
+    const rawSource = String(body.source || "").trim().toLowerCase();
+    const parsed = { action, winnerUserId, requestId };
+    if (TRICK_SOURCES.has(rawSource)) parsed.source = rawSource;
+    return parsed;
+  }
+  if (action === "undo_trick") {
+    return { action, requestId };
   }
   if (action === "roll") {
     if (body.customDie !== undefined && body.customDie !== null) {
@@ -491,10 +514,59 @@ function applyVisualHandAction(
   };
 }
 
+function applyVisualTrickAction(
+  gameData,
+  { action, winnerUserId, source, actor, playerNames } = {}
+) {
+  const result =
+    action === "collect_trick"
+      ? Tricks.collectTrick(gameData, {
+          winnerUserId,
+          source,
+          actor,
+          playerNames,
+        })
+      : Tricks.undoLastCollect(gameData, { actor, playerNames });
+  if (!result.ok) {
+    const status = result.error === "not_a_player" ? 403 : 409;
+    return {
+      ok: false,
+      status,
+      error: result.error,
+      content: result.content,
+    };
+  }
+  return {
+    ok: true,
+    content: result.content,
+  };
+}
+
 function applyVisualCardAction(
   gameData,
-  { action, deckName, count, cardId, actor, userId, destination, targetUserId }
+  {
+    action,
+    deckName,
+    count,
+    cardId,
+    actor,
+    userId,
+    destination,
+    targetUserId,
+    winnerUserId,
+    source,
+    playerNames,
+  }
 ) {
+  if (TRICK_ACTIONS.has(action)) {
+    return applyVisualTrickAction(gameData, {
+      action,
+      winnerUserId,
+      source,
+      actor,
+      playerNames,
+    });
+  }
   if (HAND_ACTIONS.has(action)) {
     return applyVisualHandAction(gameData, {
       action,
@@ -866,6 +938,8 @@ async function runVisualCardAction({
   cardId,
   destination,
   targetUserId,
+  winnerUserId,
+  source,
   user,
   member,
   guildId,
@@ -938,6 +1012,8 @@ async function runVisualCardAction({
                   cardId,
                   destination,
                   targetUserId,
+                  winnerUserId,
+                  source,
                   actor,
                   guildId: gid,
                   channelId: cid,
@@ -1039,14 +1115,16 @@ async function runVisualCardAction({
       detail:
         idempotencyDetail != null
           ? String(idempotencyDetail)
-          : cardId
-            ? visualHandIdempotencyDetail({
-                action,
-                cardId,
-                destination,
-                targetUserId,
-              })
-            : `${deckName}:${count}`,
+          : TRICK_ACTIONS.has(action)
+            ? `${action}:${String(winnerUserId || "")}:${String(source || "")}`
+            : cardId
+              ? visualHandIdempotencyDetail({
+                  action,
+                  cardId,
+                  destination,
+                  targetUserId,
+                })
+              : `${deckName}:${count}`,
     });
   }
   return execute();
@@ -1059,6 +1137,8 @@ async function runVisualCardActionOnce({
   cardId,
   destination,
   targetUserId,
+  winnerUserId,
+  source,
   actor,
   guildId,
   channelId,
@@ -1095,6 +1175,24 @@ async function runVisualCardActionOnce({
       displayName: actor.displayName,
     });
   }
+  let playerNames;
+  if (TRICK_ACTIONS.has(action) && Array.isArray(gameData?.players)) {
+    const userIds = gameData.players
+      .map((player) => String(player?.userId || ""))
+      .filter(Boolean);
+    const displays = await resolvePlayerDisplays({
+      discordClient,
+      guildId,
+      userIds,
+      fetchMissing: false,
+    });
+    playerNames = {};
+    for (const [id, info] of Object.entries(displays)) {
+      if (typeof info?.name === "string" && info.name.trim()) {
+        playerNames[id] = info.name.trim();
+      }
+    }
+  }
   const applied = applyVisualCardAction(gameData, {
     action,
     deckName,
@@ -1102,6 +1200,9 @@ async function runVisualCardActionOnce({
     cardId,
     destination,
     targetUserId,
+    winnerUserId,
+    source,
+    playerNames,
     actor,
     userId,
   });
@@ -1493,6 +1594,7 @@ module.exports = {
   actorFromDiscordUser,
   applyVisualCardAction,
   applyVisualScoreAction,
+  applyVisualTrickAction,
   createActionIdempotencyCache,
   createGameChannelLock,
   createVisualChannelPostQueue,

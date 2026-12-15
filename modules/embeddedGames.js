@@ -12,6 +12,7 @@ const {
 } = require("./embeddedHostImages");
 const DeckBack = require("./DeckBack");
 const DiceRolls = require("./gameLogic/diceRolls");
+const Tricks = require("./gameLogic/tricks");
 
 const GAME_COLLECTION = GameDB.ACTION_CATEGORIES.GAME;
 const GUILD_DATA_COLLECTION = "custom_data";
@@ -285,6 +286,7 @@ function tablePlayersSummary(data, userId, displays) {
         userId: id,
         name,
         handCount: publicHandCount(data, player),
+        tricksWon: Tricks.tricksWonCount(data, id),
         avatarUrl,
         teamId: teamIdForPlayer(data, player),
         teamName: teamNameForPlayer(data, player),
@@ -375,6 +377,7 @@ function playerStatusRow(data, player, viewerId, displays) {
     score: player?.score == null ? "" : String(player.score),
     handCount: publicHandCount(data, player),
     playAreaCount: Array.isArray(player?.playArea) ? player.playArea.length : 0,
+    tricksWon: Tricks.tricksWonCount(data, id),
     teamName: teamNameForPlayer(data, player),
     color: typeof player?.color === "string" && player.color.trim() ? player.color : null,
     isYou: id === String(viewerId || ""),
@@ -529,6 +532,42 @@ function snapshotBoard(data, hostBoardImages) {
   return copyCards(hostBoardImages);
 }
 
+function tricksSummary(data, displays) {
+  const playerNames = {};
+  if (displays && typeof displays === "object") {
+    for (const [uid, info] of Object.entries(displays)) {
+      if (typeof info?.name === "string" && info.name.trim()) {
+        playerNames[uid] = info.name.trim();
+      }
+    }
+  }
+  const state = Tricks.readTricksState(data);
+  const preview = Tricks.previewCurrentTrick(data, { playerNames });
+  const last = state.lastCollect;
+  const lastWinnerName = last
+    ? playerNames[last.winnerId] ||
+      last.winnerName ||
+      state.playerNames[last.winnerId] ||
+      last.winnerId
+    : null;
+  return {
+    active: Tricks.isTricksActive(data),
+    round: state.round,
+    source: state.source,
+    canCollect: preview.cards.length > 0,
+    canUndo: last != null,
+    lastCollectSummary: last
+      ? `Trick #${last.trickNumber} won by ${lastWinnerName}`
+      : null,
+    boardPreview: preview.cards.map((item) => ({
+      cardId: item.cardId,
+      cardName: item.cardName,
+      playedBy: item.playedBy,
+      playedByName: item.playedByName,
+    })),
+  };
+}
+
 function snapshotFromGameData(
   data,
   { channelId, guildId, userId, playerDisplays, hostBoardImages, guildData, customDice } = {}
@@ -552,6 +591,7 @@ function snapshotFromGameData(
     otherPlayers: tablePlayersSummary(data, uid, displays),
     decks: deckSummaries(data),
     customDice: resolvedCustomDice,
+    tricks: tricksSummary(data, displays),
     status: statusSummary(data, uid, displays),
   };
 }

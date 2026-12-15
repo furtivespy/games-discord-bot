@@ -3,6 +3,7 @@ const GameHelper = require('../../modules/GlobalGameHelper')
 const GameDB = require('../../db/anygame.js')
 const { find, remove } = require('lodash')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
+const Tricks = require('../../modules/gameLogic/tricks')
 
 class DeckRemove {
     async execute(interaction, client) {
@@ -59,6 +60,9 @@ class DeckRemove {
                 removeCardsFromLocation(player.playArea);
             }
         });
+
+        removeCardsFromLocation(gameData.gameBoard);
+        Tricks.removeDeckCardsFromTricks(gameData, deck.name);
 
         const deckName = deck.name;
         // Now remove the deck

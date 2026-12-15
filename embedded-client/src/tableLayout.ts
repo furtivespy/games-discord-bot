@@ -134,6 +134,7 @@ export type OtherPlayer = {
   userId?: string;
   name?: string;
   handCount?: number | string;
+  tricksWon?: number;
   avatarUrl?: string | null;
   teamId?: string;
   teamName?: string;
@@ -148,10 +149,28 @@ export type StatusPlayer = {
   score?: string;
   handCount?: number | string;
   playAreaCount?: number | string;
+  tricksWon?: number;
   teamName?: string;
   color?: string | null;
   isYou?: boolean;
   tokens?: Record<string, number | string>;
+};
+
+export type TrickPreviewCard = {
+  cardId?: string;
+  cardName?: string;
+  playedBy?: string | null;
+  playedByName?: string;
+};
+
+export type SnapshotTricks = {
+  active?: boolean;
+  round?: number;
+  source?: "board" | "playareas";
+  canCollect?: boolean;
+  canUndo?: boolean;
+  lastCollectSummary?: string | null;
+  boardPreview?: TrickPreviewCard[];
 };
 
 export type StatusToken = {
@@ -259,6 +278,12 @@ export function handCountLabel(count: unknown): string {
   const n = Number(count);
   if (!Number.isFinite(n)) return "0 cards";
   return n === 1 ? "1 card" : `${n} cards`;
+}
+
+export function tricksCountLabel(count: unknown): string {
+  const n = Number(count);
+  if (!Number.isFinite(n) || n <= 0) return "0 tricks";
+  return n === 1 ? "1 trick" : `${n} tricks`;
 }
 
 export function initialsFromName(name: unknown): string {

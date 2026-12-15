@@ -3,6 +3,7 @@ const GameDB = require('../../db/anygame.js')
 const {find, findIndex, remove, cloneDeep, shuffle } = require('lodash')
 const Formatter = require('../../modules/GameFormatter')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
+const Tricks = require('../../modules/gameLogic/tricks')
 const { StringSelectMenuBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags} = require('discord.js')
 
 class DeckPrune {
@@ -223,6 +224,11 @@ class DeckPrune {
                 removeCardsFromLocation(player.playArea)
             }
         })
+
+        if (Array.isArray(gameData.gameBoard)) {
+            remove(gameData.gameBoard, card => card.origin === deck.name)
+        }
+        Tricks.removeDeckCardsFromTricks(gameData, deck.name)
 
         // Clear discard pile and reshuffle the deck with the new composition
         deck.piles.discard.cards = []

@@ -68,6 +68,12 @@ const GameBoardDiscard = require('../../subcommands/cards/gameboarddiscard')
 const GameBoardMove = require('../../subcommands/cards/gameboardmove')
 const GameBoardView = require('../../subcommands/cards/gameboardview')
 const GameBoardClear = require('../../subcommands/cards/gameboardclear')
+// Tricks
+const TrickCollect = require('../../subcommands/cards/trickcollect')
+const TrickSummary = require('../../subcommands/cards/tricksummary')
+const TrickEndRound = require('../../subcommands/cards/trickendround')
+const TrickUndo = require('../../subcommands/cards/trickundo')
+const TrickSetup = require('../../subcommands/cards/tricksetup')
 
 class Cards extends SlashCommand {
     constructor(client){
@@ -540,6 +546,51 @@ class Cards extends SlashCommand {
                     .setDescription("Clear all cards from the game board to discard piles")
             )
         );
+        this.data.addSubcommandGroup(group =>
+            group.setName("trick").setDescription("Collect and track tricks for trick-taking games")
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("collect")
+                    .setDescription("Collect all cards from the board (or play areas) into a player's tricks pile")
+                    .addUserOption(option => option.setName('winner').setDescription('Player who won the trick').setRequired(true))
+                    .addStringOption(option => option.setName('source').setDescription('Where to collect trick cards from')
+                        .addChoices(
+                            { name: "Game Board", value: "board" },
+                            { name: "Play Areas", value: "playareas" }
+                        ))
+            )
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("summary")
+                    .setDescription("Show tricks won per player this round")
+                    .addBooleanOption(option => option.setName('showcards').setDescription("Show the cards in each player's tricks"))
+            )
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("endround")
+                    .setDescription("Post round summary, return trick cards to decks, reshuffle, and start the next round")
+            )
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("undo")
+                    .setDescription("Undo the last collected trick and restore its cards")
+            )
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("setup")
+                    .setDescription("Configure trick-taking options (winner-leads ping and default source)")
+                    .addStringOption(option => option.setName('lead').setDescription('Ping the trick winner to lead next')
+                        .addChoices(
+                            { name: "Winner leads", value: "winner" },
+                            { name: "Off", value: "off" }
+                        ))
+                    .addStringOption(option => option.setName('source').setDescription('Default source for collecting tricks')
+                        .addChoices(
+                            { name: "Game Board", value: "board" },
+                            { name: "Play Areas", value: "playareas" }
+                        ))
+            )
+        );
     }
 
     async execute(interaction) {
@@ -783,6 +834,27 @@ class Cards extends SlashCommand {
                             break
                         default:
                             await interaction.reply({ content: "Unknown gameboard command.", flags: MessageFlags.Ephemeral })
+                    }
+                    break
+                case "trick":
+                    switch (interaction.options.getSubcommand()) {
+                        case "collect":
+                            await TrickCollect.execute(interaction, this.client)
+                            break
+                        case "summary":
+                            await TrickSummary.execute(interaction, this.client)
+                            break
+                        case "endround":
+                            await TrickEndRound.execute(interaction, this.client)
+                            break
+                        case "undo":
+                            await TrickUndo.execute(interaction, this.client)
+                            break
+                        case "setup":
+                            await TrickSetup.execute(interaction, this.client)
+                            break
+                        default:
+                            await interaction.reply({ content: "Unknown trick command.", flags: MessageFlags.Ephemeral })
                     }
                     break
                 default: // Handles commands without a group, like /cards help

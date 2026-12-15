@@ -128,7 +128,17 @@
             </div>
             <section id="board-row" class="row board-row">
               <section class="zone" data-zone="board">
-                <h2>Game Board</h2>
+                <div class="board-header">
+                  <h2>Game Board</h2>
+                  <div class="board-trick-actions">
+                    <button type="button" id="collect-trick-btn" class="board-trick-btn" hidden>
+                      Collect trick
+                    </button>
+                    <button type="button" id="undo-trick-btn" class="board-trick-btn board-trick-undo" hidden>
+                      Undo trick
+                    </button>
+                  </div>
+                </div>
                 <div class="cards board-spread" id="board-cards"></div>
               </section>
               <section class="zone play-drop-zone" data-zone="play" aria-hidden="true"></section>
@@ -282,6 +292,21 @@
         <div class="action-dialog-buttons">
           <button type="submit" id="action-confirm">Deal</button>
           <button type="button" id="action-cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="trick-dialog" aria-labelledby="trick-dialog-title">
+      <form id="trick-form" method="dialog">
+        <h2 id="trick-dialog-title">Collect trick</h2>
+        <ul id="trick-dialog-cards" class="trick-dialog-cards"></ul>
+        <label id="trick-winner-label" for="trick-winner-select">Who won this trick?</label>
+        <select id="trick-winner-select" name="winnerUserId" required>
+          <option value="">Pick winner…</option>
+        </select>
+        <p id="trick-dialog-error" hidden></p>
+        <div class="action-dialog-buttons">
+          <button type="submit" id="trick-confirm">Collect</button>
+          <button type="button" id="trick-cancel">Cancel</button>
         </div>
       </form>
     </dialog>
