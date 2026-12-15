@@ -697,4 +697,92 @@ describe("Tricks shared logic & slash commands (FUR-361)", () => {
     expect(giantChunks.every((c) => c.length <= 1950)).toBe(true);
     expect(giantChunks.join("")).toBe(giantLine);
   });
+
+  test("board attribution matches details.cardIds from multi-card board moves/flips", () => {
+    const gameData = makeTrickGame();
+    const c1 = createCard({ id: "flip-1", name: "♠A", origin: "Main" });
+    const c2 = createCard({ id: "flip-2", name: "♥K", origin: "Main" });
+    gameData.gameBoard.push(c1, c2);
+    gameData.history.push({
+      id: "h-multi-1",
+      timestamp: new Date().toISOString(),
+      actor: { userId: "user-3", username: "jo", displayName: "Jo" },
+      action: { category: "card", type: "flip" },
+      summary: "Jo flipped 2 cards to Game Board",
+      details: {
+        cardIds: ["flip-1", "flip-2"],
+        destination: "Game Board",
+        destinationType: "gameboard",
+      },
+    });
+
+    const preview = Tricks.previewCurrentTrick(gameData);
+    expect(preview.cards).toHaveLength(2);
+    expect(preview.cards[0].playedBy).toBe("user-3");
+    expect(preview.cards[0].playedByName).toBe("Jo");
+    expect(preview.cards[1].playedBy).toBe("user-3");
+    expect(preview.cards[1].playedByName).toBe("Jo");
+  });
+
+  test("/cards deck remove and /cards deck prune clear board and trick piles for that deck", async () => {
+    // /cards deck remove
+    const removeGame = makeTrickGame();
+    removeGame.gameBoard.push(createCard({ id: "c-spade-q", name: "♠Q", origin: "Main" }));
+    Tricks.collectTrick(removeGame, {
+      winnerUserId: "user-1",
+      actor: { id: "user-1", username: "alex", displayName: "Alex" },
+    });
+    removeGame.gameBoard.push(
+      createCard({ id: "c-spade-k", name: "♠K", origin: "Main" }),
+      createCard({ id: "task-keep", name: "Task: ♠Q", origin: "Tasks" })
+    );
+
+    const removeRes = await runSlashCommand(CardsCommand, {
+      gameData: removeGame,
+      user: createUser({ id: "user-1", username: "alex" }),
+      options: {
+        subcommandGroup: "deck",
+        subcommand: "remove",
+        strings: { deckname: "Main", confirm: "delete" },
+      },
+    });
+    expect(removeRes.saved.decks.map((d) => d.name)).toEqual(["Tasks"]);
+    expect(removeRes.saved.gameBoard.map((c) => c.id)).toEqual(["task-keep"]);
+    expect(Tricks.tricksWonCount(removeRes.saved, "user-1")).toBe(0);
+    expect(removeRes.saved.tricks.lastCollect).toBeNull();
+
+    // /cards deck prune
+    const DeckPrune = require("../subcommands/cards/deckprune");
+    const origPaginated = DeckPrune.paginatedCardSelection;
+    DeckPrune.paginatedCardSelection = async () => ["c-spade-q"];
+    try {
+      const pruneGame = makeTrickGame();
+      pruneGame.gameBoard.push(createCard({ id: "c-spade-q", name: "♠Q", origin: "Main" }));
+      Tricks.collectTrick(pruneGame, {
+        winnerUserId: "user-2",
+        actor: { id: "user-1", username: "alex", displayName: "Alex" },
+      });
+      pruneGame.gameBoard.push(
+        createCard({ id: "c-spade-k", name: "♠K", origin: "Main" }),
+        createCard({ id: "task-keep", name: "Task: ♠Q", origin: "Tasks" })
+      );
+
+      const pruneRes = await runSlashCommand(CardsCommand, {
+        gameData: pruneGame,
+        user: createUser({ id: "user-1", username: "alex" }),
+        member: createMember({ id: "user-1", username: "alex", displayName: "Alex" }),
+        options: {
+          subcommandGroup: "deck",
+          subcommand: "prune",
+          strings: { deck: "Main" },
+        },
+      });
+      expect(pruneRes.saved.gameBoard.map((c) => c.id)).toEqual(["task-keep"]);
+      expect(Tricks.tricksWonCount(pruneRes.saved, "user-2")).toBe(0);
+      expect(pruneRes.saved.tricks.lastCollect).toBeNull();
+      expect(pruneRes.saved.decks[0].allCards.some((c) => c.id === "c-spade-q")).toBe(false);
+    } finally {
+      DeckPrune.paginatedCardSelection = origPaginated;
+    }
+  });
 });

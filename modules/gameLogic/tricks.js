@@ -189,6 +189,16 @@ function isBoardPlayHistoryEntry(entry) {
   return false;
 }
 
+function historyEntryMatchesCardId(entry, cardId) {
+  if (!cardId) return false;
+  if (String(entry?.details?.cardId || "") === cardId) return true;
+  const ids = entry?.details?.cardIds;
+  if (Array.isArray(ids)) {
+    return ids.some((id) => String(id || "") === cardId);
+  }
+  return false;
+}
+
 function resolveCardAttribution(
   gameData,
   card,
@@ -201,7 +211,7 @@ function resolveCardAttribution(
     if (cardId) {
       for (let i = history.length - 1; i >= 0; i--) {
         const entry = history[i];
-        if (String(entry?.details?.cardId || "") !== cardId) continue;
+        if (!historyEntryMatchesCardId(entry, cardId)) continue;
         const destType = String(entry?.details?.destinationType || "").toLowerCase();
         if (destType === "playarea" && entry?.actor?.userId) {
           const uid = String(entry.actor.userId);
@@ -230,7 +240,7 @@ function resolveCardAttribution(
   if (cardId) {
     for (let i = history.length - 1; i >= 0; i--) {
       const entry = history[i];
-      if (String(entry?.details?.cardId || "") !== cardId) continue;
+      if (!historyEntryMatchesCardId(entry, cardId)) continue;
       if (!isBoardPlayHistoryEntry(entry)) continue;
       const uid = entry?.actor?.userId ? String(entry.actor.userId) : null;
       if (uid) {
