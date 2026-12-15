@@ -13,6 +13,7 @@ const WRAPPED_COLORS = Object.freeze({
 });
 
 const FIELD_VALUE_MAX = 1024;
+const DESCRIPTION_MAX = 4096;
 const PREVIEW_FOOTER = "Ephemeral preview · run /wrapped post to publish";
 const WORDLE_AVG_FOOTNOTE = "Fails (X/6) count as 7 for averaging.";
 
@@ -179,10 +180,15 @@ function buildCardLookup(gameData, deckTemplateByName) {
   return byId;
 }
 
+function normalizeId(value) {
+  if (value == null) return "";
+  return String(value).trim();
+}
+
 function extractWinnerIds(gameData) {
   const fromField = gameData?.winner;
   if (Array.isArray(fromField) && fromField.length > 0) {
-    return [...new Set(fromField.map((id) => String(id).trim()).filter(Boolean))];
+    return [...new Set(fromField.map(normalizeId).filter(Boolean))];
   }
   if (typeof fromField === "string" && fromField.trim()) {
     return [fromField.trim()];
@@ -198,7 +204,7 @@ function extractWinnerIds(gameData) {
       entry.details.winnerUserIds.length > 0
     ) {
       latestWinners = entry.details.winnerUserIds
-        .map((id) => String(id).trim())
+        .map(normalizeId)
         .filter(Boolean);
     }
   }
@@ -455,7 +461,7 @@ function computeWordleWrapped(wordleResults, { year }) {
   for (const day of byDate.values()) {
     const monthKey = day.puzzleDate.slice(0, 7);
     const activeInMonth = activeUsersByMonth.get(monthKey);
-    if (!activeInMonth || activeInMonth.size < 2) continue;
+    if (!activeInMonth || activeInMonth.size === 0) continue;
     let allSubmitted = true;
     for (const uid of activeInMonth) {
       if (!day.userIds.has(uid)) {
@@ -672,11 +678,7 @@ function computeWrappedStats({
     // Players at the table
     const rawPlayers = Array.isArray(data.players) ? data.players : [];
     const gamePlayerIds = [
-      ...new Set(
-        rawPlayers
-          .map((p) => String(p?.userId ?? "").trim())
-          .filter(Boolean)
-      ),
+      ...new Set(rawPlayers.map((p) => normalizeId(p?.userId)).filter(Boolean)),
     ];
 
     if (gamePlayerIds.length > biggestTableCount) {
@@ -810,13 +812,18 @@ function computeWrappedStats({
       if (type === "draw" || type === "deal") {
         if (Number.isInteger(details.cardCount) && details.cardCount > 0) {
           totalCardsDrawn += details.cardCount;
+        } else if (
+          Number.isInteger(details.totalCardsDealt) &&
+          details.totalCardsDealt > 0
+        ) {
+          totalCardsDrawn += details.totalCardsDealt;
         } else if (Array.isArray(details.cardIds) && details.cardIds.length > 0) {
           totalCardsDrawn += details.cardIds.length;
         } else {
           totalCardsDrawn += 1;
         }
 
-        if (type === "draw") {
+        if (type === "draw" && details.isSecret !== true) {
           const deckName = String(details.deckName || "").trim();
           const fallbackTemplate =
             deckTemplateByName.get(deckName.toLowerCase()) || deckName || "";
@@ -919,36 +926,37 @@ function computeWrappedStats({
     }
   }
 
-  // Crowns & champions (respecting opt-out for named highlights)
-  const visibleCrownCounts = new Map();
-  for (const [uid, count] of crownsByUser.entries()) {
-    if (count > 0 && !isUserOptedOut(uid, optedOutIds)) {
-      visibleCrownCounts.set(uid, count);
-    }
-  }
-  const mostCrowns = topTiedEntries(visibleCrownCounts);
+  // Crowns & champions (compute true top including opted-out players so opt-out never promotes a runner-up)
+  const trueMostCrowns = topTiedEntries(crownsByUser);
+  const visibleTopCrownKeys = trueMostCrowns.keys.filter(
+    (uid) => !isUserOptedOut(uid, optedOutIds)
+  );
+  const mostCrowns =
+    visibleTopCrownKeys.length > 0
+      ? { count: trueMostCrowns.count, keys: visibleTopCrownKeys }
+      : { count: 0, keys: [] };
 
   const championsByGame = [];
   for (const game of topGames) {
-    const visibleWinners = new Map();
-    for (const [uid, count] of game.winnersByUser.entries()) {
-      if (count > 0 && !isUserOptedOut(uid, optedOutIds)) {
-        visibleWinners.set(uid, count);
-      }
-    }
-    const top = topTiedEntries(visibleWinners);
-    if (top.count > 0) {
+    const trueTop = topTiedEntries(game.winnersByUser);
+    if (trueTop.count <= 0) continue;
+    const visibleWinners = trueTop.keys.filter(
+      (uid) => !isUserOptedOut(uid, optedOutIds)
+    );
+    if (visibleWinners.length > 0) {
       championsByGame.push({
         gameKey: game.key,
         displayName: game.displayName,
-        wins: top.count,
-        winnerIds: top.keys,
+        wins: trueTop.count,
+        winnerIds: visibleWinners,
       });
     }
   }
 
   // Everyone who won something (visible, sorted later by resolved display name)
-  const allWinnerIds = [...visibleCrownCounts.keys()];
+  const allWinnerIds = [...crownsByUser.entries()]
+    .filter(([uid, count]) => count > 0 && !isUserOptedOut(uid, optedOutIds))
+    .map(([uid]) => uid);
 
   // Tablemate pairs (top 1-3 pairs; prefer pairs with >= 2 games together, else >= 1)
   const sortedPairs = [...pairCounts.values()].sort((a, b) => {
@@ -987,8 +995,7 @@ function computeWrappedStats({
 
   const wordle = computeWordleWrapped(wordleResults, { year: targetYear });
 
-  const hasAnyData =
-    gamesInYear.length > 0 || gathersInYear.length > 0 || wordle !== null;
+  const hasAnyData = gamesInYear.length > 0 || wordle !== null;
 
   return {
     guildId: String(guildId ?? ""),
@@ -1203,12 +1210,19 @@ function buildWrappedEmbeds(stats, { guildName = "Server", resolveName, isPrevie
       const topNames = cr.mostCrowns.keys
         .map(nameOf)
         .sort((a, b) => a.localeCompare(b));
-      const formatted = formatNameList(topNames.map((n) => `**${n}**`));
+      const formatted =
+        topNames.length <= 5
+          ? formatNameList(topNames.map((n) => `**${n}**`))
+          : joinItemsWithinLimit(
+              topNames.map((n) => `**${n}**`),
+              ", ",
+              500
+            );
       introParts.push(
         `${formatted} collected the most crowns this year (${cr.mostCrowns.count}) 👑`
       );
     }
-    card3.setDescription(introParts.join("\n"));
+    card3.setDescription(introParts.join("\n").slice(0, DESCRIPTION_MAX));
 
     if (cr.championsByGame.length > 0) {
       const champLines = cr.championsByGame.map((item) => {

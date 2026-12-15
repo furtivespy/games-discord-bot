@@ -85,7 +85,7 @@ function readCatalogData(client, guildId) {
   return { templates, approvedRequests };
 }
 
-function collectOptedOutUserIds(client, gameDocs, gatherDocs) {
+function collectOptedOutUserIds(client, gameDocs, gatherDocs, approvedRequests = []) {
   const optedOut = new Set();
   const prefs = client?.userPreferences;
   if (!prefs || typeof prefs.get !== "function") return optedOut;
@@ -95,22 +95,48 @@ function collectOptedOutUserIds(client, gameDocs, gatherDocs) {
     const data = doc?.data;
     if (!data || typeof data !== "object") continue;
     for (const p of data.players || []) {
-      if (p?.userId) candidateIds.add(String(p.userId));
+      if (p?.userId != null && String(p.userId).trim()) {
+        candidateIds.add(String(p.userId).trim());
+      }
     }
     if (Array.isArray(data.winner)) {
       for (const uid of data.winner) {
-        if (uid) candidateIds.add(String(uid));
+        if (uid != null && String(uid).trim()) {
+          candidateIds.add(String(uid).trim());
+        }
       }
-    } else if (typeof data.winner === "string" && data.winner) {
-      candidateIds.add(data.winner);
+    } else if (typeof data.winner === "string" && data.winner.trim()) {
+      candidateIds.add(data.winner.trim());
+    }
+    for (const entry of data.history || []) {
+      if (
+        entry?.action?.category === "game" &&
+        entry?.action?.type === "note" &&
+        Array.isArray(entry?.details?.winnerUserIds)
+      ) {
+        for (const uid of entry.details.winnerUserIds) {
+          if (uid != null && String(uid).trim()) {
+            candidateIds.add(String(uid).trim());
+          }
+        }
+      }
     }
   }
   for (const doc of gatherDocs || []) {
     const gather = doc?.data;
     if (!gather || typeof gather !== "object") continue;
-    if (gather.hostUserId) candidateIds.add(String(gather.hostUserId));
+    if (gather.hostUserId != null && String(gather.hostUserId).trim()) {
+      candidateIds.add(String(gather.hostUserId).trim());
+    }
     for (const uid of gather.seatedUserIds || []) {
-      if (uid) candidateIds.add(String(uid));
+      if (uid != null && String(uid).trim()) {
+        candidateIds.add(String(uid).trim());
+      }
+    }
+  }
+  for (const req of approvedRequests || []) {
+    if (req?.requesterId != null && String(req.requesterId).trim()) {
+      candidateIds.add(String(req.requesterId).trim());
     }
   }
 
@@ -255,7 +281,8 @@ class Wrapped extends SlashCommand {
     const optedOutIds = collectOptedOutUserIds(
       this.client,
       gameDocs,
-      gatherDocs
+      gatherDocs,
+      approvedRequests
     );
 
     const stats = computeWrappedStats({

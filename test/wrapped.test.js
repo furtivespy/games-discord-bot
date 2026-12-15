@@ -716,6 +716,173 @@ describe("modules/wrapped computeWrappedStats & buildWrappedEmbeds", () => {
     expect(allText).not.toContain("PrivatePerson");
     expect(allText).toContain("OpenPerson");
   });
+
+  test("opt-out does not promote runner-up to champion or most crowns", () => {
+    const gameDocs = [
+      {
+        channelId: "ch-1",
+        updatedAt: "2026-07-01 20:00:00",
+        data: createActiveGame({
+          name: "Root",
+          isCustomGame: true,
+          winner: ["u-private"],
+          players: [
+            createPlayer({ userId: "u-private", name: "PrivateChamp" }),
+            createPlayer({ userId: "u-open", name: "RunnerUp" }),
+          ],
+          history: [
+            makeHistoryEntry({
+              timestamp: "2026-07-01T18:00:00.000Z",
+              category: "game",
+              type: "create",
+            }),
+          ],
+        }),
+      },
+      {
+        channelId: "ch-2",
+        updatedAt: "2026-07-02 20:00:00",
+        data: createActiveGame({
+          name: "Root",
+          isCustomGame: true,
+          winner: ["u-private"],
+          players: [
+            createPlayer({ userId: "u-private", name: "PrivateChamp" }),
+            createPlayer({ userId: "u-open", name: "RunnerUp" }),
+          ],
+          history: [
+            makeHistoryEntry({
+              timestamp: "2026-07-02T18:00:00.000Z",
+              category: "game",
+              type: "create",
+            }),
+          ],
+        }),
+      },
+      {
+        channelId: "ch-3",
+        updatedAt: "2026-07-03 20:00:00",
+        data: createActiveGame({
+          name: "Root",
+          isCustomGame: true,
+          winner: ["u-open"],
+          players: [
+            createPlayer({ userId: "u-private", name: "PrivateChamp" }),
+            createPlayer({ userId: "u-open", name: "RunnerUp" }),
+          ],
+          history: [
+            makeHistoryEntry({
+              timestamp: "2026-07-03T18:00:00.000Z",
+              category: "game",
+              type: "create",
+            }),
+          ],
+        }),
+      },
+    ];
+
+    const stats = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+      optedOutIds: new Set(["u-private"]),
+    });
+
+    expect(stats.crowns.totalCrowns).toBe(3);
+    expect(stats.crowns.mostCrowns.keys).toEqual([]);
+    expect(stats.crowns.championsByGame).toEqual([]);
+    expect(stats.crowns.allWinnerIds).toEqual(["u-open"]);
+
+    const embeds = buildWrappedEmbeds(stats, { guildName: "Guild" });
+    const crownsEmbed = embeds.find((e) => e.data.title === "Crowns & Champions");
+    const crownsText = embedPlainText(crownsEmbed);
+    expect(crownsText).not.toContain("PrivateChamp");
+    expect(crownsText).not.toContain("collected the most crowns");
+    expect(crownsText).not.toContain("champion:");
+    expect(crownsText).toContain("Everyone Who Won Something\nRunnerUp");
+  });
+
+  test("counts totalCardsDealt for draft deals, hides secret pile draw names, and ignores null winner entries", () => {
+    const secretCard = createCard({
+      id: "c-secret",
+      name: "Hidden Trap",
+      origin: "Main",
+    });
+    const deck = createDeck({ name: "Main", draw: [secretCard] });
+    const gameDocs = [
+      {
+        channelId: "ch-draft",
+        updatedAt: "2026-08-01 20:00:00",
+        data: createActiveGame({
+          name: "7 Wonders",
+          isCustomGame: true,
+          winner: [null],
+          decks: [deck],
+          players: [createPlayer({ userId: "u1", name: "Alex" })],
+          history: [
+            makeHistoryEntry({
+              timestamp: "2026-08-01T18:00:00.000Z",
+              category: "game",
+              type: "create",
+            }),
+            makeHistoryEntry({
+              timestamp: "2026-08-01T18:01:00.000Z",
+              category: "card",
+              type: "deal",
+              details: { deckName: "Main", totalCardsDealt: 14 },
+            }),
+            makeHistoryEntry({
+              timestamp: "2026-08-01T18:02:00.000Z",
+              category: "card",
+              type: "draw",
+              details: { cardId: "c-secret", isSecret: true, pileName: "Secret" },
+            }),
+          ],
+        }),
+      },
+    ];
+
+    const stats = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+
+    expect(stats.overview.totalCardsDrawn).toBe(15);
+    expect(stats.overview.mostDrawnCards).toEqual([]);
+    expect(stats.crowns.totalCrowns).toBe(0);
+  });
+
+  test("treats a year with only started gathers (no games, no Wordle) as empty", () => {
+    const gatherDocs = [
+      {
+        channelId: "gather-only",
+        updatedAt: "2026-05-01 12:00:00",
+        data: {
+          id: "gather-only",
+          status: "started",
+          startedAt: "2026-05-01T18:00:00.000Z",
+          hostUserId: "u1",
+          game: { bggId: "266192", name: "Wingspan" },
+          seatedUserIds: ["u1", "u2"],
+        },
+      },
+    ];
+
+    const stats = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gatherDocs,
+    });
+
+    expect(stats.hasAnyData).toBe(false);
+  });
 });
 
 describe("/wrapped slash command", () => {
@@ -979,5 +1146,89 @@ describe("/wrapped slash command", () => {
     expect(edits[0].content).toContain("missing permission(s)");
     expect(edits[0].content).toContain("Send Messages");
     expect(edits[0].content).toContain("Embed Links");
+  });
+
+  test("collects userPreferences opt-out for history-only winners and catalog requesters", async () => {
+    const prefs = new Map([
+      ["u-hist-win", { wrappedOptOut: true }],
+      ["u-req", { wrappedOptOut: true }],
+    ]);
+
+    const cmd = new WrappedCommand({
+      config: { botOwnerId: "owner-1" },
+      userPreferences: prefs,
+      db: {
+        listGameDocuments: (_gid, col) =>
+          col === "game"
+            ? [
+                {
+                  channelId: "ch-1",
+                  updatedAt: "2026-09-01 18:00:00",
+                  data: createActiveGame({
+                    name: "Arcs",
+                    isCustomGame: true,
+                    winner: null,
+                    players: [createPlayer({ userId: "u-open", name: "OpenPlayer" })],
+                    history: [
+                      makeHistoryEntry({
+                        timestamp: "2026-09-01T18:00:00.000Z",
+                        category: "game",
+                        type: "create",
+                      }),
+                      makeHistoryEntry({
+                        timestamp: "2026-09-01T19:00:00.000Z",
+                        category: "game",
+                        type: "note",
+                        details: {
+                          winnerUserIds: ["u-hist-win"],
+                          winnerUsernames: ["HiddenWinner"],
+                        },
+                      }),
+                    ],
+                  }),
+                },
+              ]
+            : [],
+      },
+      deckCatalog: {
+        listTemplates: () => [
+          {
+            id: "arcs-court",
+            name: "Arcs Court",
+            created_by: "u-req",
+            created_at: "2026-04-01 12:00:00",
+          },
+        ],
+        listApprovedPublishRequests: () => [
+          {
+            requesterId: "u-req",
+            guildId: "guild-1",
+            status: "approved",
+            reviewedAt: "2026-04-01 12:00:00",
+          },
+        ],
+      },
+    });
+
+    const membersCache = new Map([
+      ["u-hist-win", createMember({ id: "u-hist-win", displayName: "HiddenWinner" })],
+      ["u-req", createMember({ id: "u-req", displayName: "HiddenRequester" })],
+      ["u-open", createMember({ id: "u-open", displayName: "OpenPlayer" })],
+    ]);
+
+    const { interaction, edits } = createMockInteraction({
+      subcommand: "preview",
+      year: 2026,
+      userId: "owner-1",
+      guildId: "guild-1",
+      membersCache,
+    });
+
+    await cmd.execute(interaction);
+    const combined = edits[0].embeds.map(embedPlainText).join("\n");
+    expect(combined).toContain("Arcs Court");
+    expect(combined).toContain("OpenPlayer");
+    expect(combined).not.toContain("HiddenWinner");
+    expect(combined).not.toContain("HiddenRequester");
   });
 });
