@@ -37,7 +37,11 @@ class TrickSummary {
       playerNames,
     });
 
-    await interaction.reply({ content: summary.content });
+    const chunks = Tricks.splitDiscordChunks(summary.content);
+    await interaction.reply({ content: chunks[0] });
+    for (let i = 1; i < chunks.length; i++) {
+      await interaction.followUp({ content: chunks[i] });
+    }
   }
 }
 

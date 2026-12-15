@@ -532,6 +532,8 @@ function undoLastCollect(gameData, { actor, playerNames } = {}) {
   }
 
   const restoredCards = Array.isArray(last.cards) ? last.cards : [];
+  let restoredToPlayAreas = 0;
+  let restoredToBoard = 0;
   if (last.source === TRICK_SOURCES.PLAYAREAS) {
     for (const item of restoredCards) {
       if (!item?.card) continue;
@@ -541,15 +543,20 @@ function undoLastCollect(gameData, { actor, playerNames } = {}) {
       if (targetPlayer) {
         if (!Array.isArray(targetPlayer.playArea)) targetPlayer.playArea = [];
         targetPlayer.playArea.push(item.card);
+        restoredToPlayAreas++;
       } else {
         if (!Array.isArray(gameData.gameBoard)) gameData.gameBoard = [];
         gameData.gameBoard.push(item.card);
+        restoredToBoard++;
       }
     }
   } else {
     if (!Array.isArray(gameData.gameBoard)) gameData.gameBoard = [];
     for (const item of restoredCards) {
-      if (item?.card) gameData.gameBoard.push(item.card);
+      if (item?.card) {
+        gameData.gameBoard.push(item.card);
+        restoredToBoard++;
+      }
     }
   }
 
@@ -563,7 +570,13 @@ function undoLastCollect(gameData, { actor, playerNames } = {}) {
     last.winnerName
   );
   const destinationLabel =
-    last.source === TRICK_SOURCES.PLAYAREAS ? "play areas" : "the Game Board";
+    last.source === TRICK_SOURCES.PLAYAREAS
+      ? restoredToBoard > 0
+        ? restoredToPlayAreas > 0
+          ? "play areas and the Game Board"
+          : "the Game Board"
+        : "play areas"
+      : "the Game Board";
 
   try {
     GameHelper.recordMove(
@@ -861,6 +874,55 @@ function removeDeckCardsFromTricks(gameData, deckName) {
   return removed;
 }
 
+/**
+ * Split a long Discord message into line-boundary chunks that each fit
+ * safely under Discord's 2000-character message content limit.
+ */
+function splitDiscordChunks(text, maxLength = 1950) {
+  const limit = Math.max(1, Number(maxLength) || 1950);
+  const raw = String(text || "");
+  if (raw.length <= limit) return [raw];
+
+  const lines = raw.split("\n");
+  const chunks = [];
+  let current = "";
+
+  const pushLine = (line) => {
+    if (line.length <= limit) {
+      if (!current) {
+        current = line;
+      } else if (current.length + 1 + line.length <= limit) {
+        current += `\n${line}`;
+      } else {
+        chunks.push(current);
+        current = line;
+      }
+      return;
+    }
+
+    if (current) {
+      chunks.push(current);
+      current = "";
+    }
+    for (let i = 0; i < line.length; i += limit) {
+      const slice = line.slice(i, i + limit);
+      if (slice.length === limit) {
+        chunks.push(slice);
+      } else {
+        current = slice;
+      }
+    }
+  };
+
+  for (const line of lines) {
+    pushLine(line);
+  }
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks.length > 0 ? chunks : [""];
+}
+
 module.exports = {
   TRICK_ACTION_TYPES,
   TRICK_SOURCES,
@@ -875,6 +937,7 @@ module.exports = {
   readTricksState,
   removeDeckCardsFromTricks,
   resolveCardAttribution,
+  splitDiscordChunks,
   totalTricksWon,
   tricksWonCount,
   undoLastCollect,

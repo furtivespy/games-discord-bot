@@ -30,6 +30,7 @@ async function runSlashCommand(CommandClass, opts) {
     return {
       replies: harness.calls.reply,
       editReplies: harness.calls.editReply,
+      followUps: harness.calls.followUp,
       lastPayload: harness.lastPayload(),
       lastContent: harness.lastContent(),
       persistCount: harness.persistCalls.length,
@@ -600,5 +601,100 @@ describe("Tricks shared logic & slash commands (FUR-361)", () => {
       TableRenderer.prototype.generateTable = origGen;
       TableRenderer.prototype.renderToBuffer = origBuf;
     }
+  });
+
+  test("long /cards trick summary showcards:true (26 tricks, 4 players, long names) splits under 2000 chars", async () => {
+    const players = [
+      createPlayer({ userId: "p1", name: "Commander Alexandra Vance", order: 0 }),
+      createPlayer({ userId: "p2", name: "Navigator Bartholomew Sterling", order: 1 }),
+      createPlayer({ userId: "p3", name: "Engineer Clementine Hawthorne", order: 2 }),
+      createPlayer({ userId: "p4", name: "Specialist Demetrius Kensington", order: 3 }),
+    ];
+    const mainDeck = createDeck({ name: "Main", draw: [], discard: [] });
+    const gameData = createActiveGame({
+      name: "Long Crew Stress",
+      players,
+      decks: [mainDeck],
+      gameBoard: [],
+    });
+
+    const suits = ["Spades", "Hearts", "Diamonds", "Clubs"];
+    for (let t = 1; t <= 26; t++) {
+      for (let p = 0; p < 4; p++) {
+        const card = createCard({
+          id: `t${t}-p${p}`,
+          name: `Card ${t}-${p + 1} of ${suits[(t + p) % 4]}`,
+          origin: "Main",
+        });
+        gameData.gameBoard.push(card);
+        gameData.history.push({
+          id: `h-${t}-${p}`,
+          timestamp: new Date().toISOString(),
+          actor: {
+            userId: players[p].userId,
+            username: players[p].name,
+            displayName: players[p].name,
+          },
+          action: { category: "card", type: "play" },
+          summary: `${players[p].name} played ${card.name} to Game Board`,
+          details: {
+            cardId: card.id,
+            cardName: card.name,
+            destination: "Game Board",
+            destinationType: "gameboard",
+          },
+        });
+      }
+      const winner = players[(t - 1) % 4];
+      const collected = Tricks.collectTrick(gameData, {
+        winnerUserId: winner.userId,
+        actor: {
+          id: players[0].userId,
+          username: players[0].name,
+          displayName: players[0].name,
+        },
+      });
+      expect(collected.ok).toBe(true);
+    }
+
+    const fullSummary = Tricks.formatTrickSummary(gameData, { showCards: true });
+    expect(fullSummary.content.length).toBeGreaterThan(2000);
+
+    const res = await runSlashCommand(CardsCommand, {
+      gameData,
+      user: createUser({ id: "p1", username: "p1" }),
+      member: createMember({ id: "p1", username: "p1", displayName: players[0].name }),
+      members: players.map((p) =>
+        createMember({ id: p.userId, username: p.userId, displayName: p.name })
+      ),
+      options: {
+        subcommandGroup: "trick",
+        subcommand: "summary",
+        booleans: { showcards: true },
+      },
+    });
+
+    expect(res.replies).toHaveLength(1);
+    expect(res.followUps.length).toBeGreaterThan(0);
+    const allMessages = [
+      res.replies[0].content,
+      ...res.followUps.map((f) => f.content),
+    ];
+    for (const msg of allMessages) {
+      expect(msg.length).toBeGreaterThan(0);
+      expect(msg.length).toBeLessThanOrEqual(2000);
+    }
+    const combined = allMessages.join("\n");
+    expect(combined).toContain("Round 1 Trick Summary");
+    expect(combined).toContain("26 tricks won");
+    expect(combined).toContain("Trick #1:");
+    expect(combined).toContain("Trick #26:");
+
+    // Edge case: single line longer than maxLength still chunks safely
+    const giantLine = "x".repeat(4500);
+    const giantChunks = Tricks.splitDiscordChunks(giantLine, 1950);
+    expect(giantChunks).toHaveLength(3);
+    expect(giantChunks.every((c) => c.length <= 1950)).toBe(true);
+    expect(giantChunks.join("")).toBe(giantLine);
   });
 });
