@@ -240,6 +240,16 @@ Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap
 - Tests: `test/wordle-command.test.js`, `test/wordle-weekly-recap.test.js`
 - Subcommands: `setup`, `status`, `reactions`, `pick`, `stats`, `leaderboard`, `recap`, `backfill`
 
+## /wrapped
+
+Year-in-review summary for this server (Bot Owner only)
+
+- Source: `slashcommands/util/wrapped.js`
+- Permission: Bot Owner
+- Handlers: `subcommands/catalog/`
+- Tests: `test/wrapped.test.js`
+- Subcommands: `preview`, `post`
+
 ## /yahtzee
 
 Roll some six sided dice
