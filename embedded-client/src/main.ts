@@ -61,8 +61,10 @@ import {
   tryOpenExternalLink,
   visualActionBody,
   visualActionErrorMessage,
+  visualCollectTrickBody,
   visualRollActionBody,
   visualRollDiceRequests,
+  visualUndoTrickBody,
   type DeckActionKind,
   type DiceRollSource,
   type HandActionKind,
@@ -121,6 +123,7 @@ import {
   rotateDeckWindow,
   syncCustomDiceSelect,
   tablePlayersInSeatOrder,
+  tricksCountLabel,
   suitColorClass,
   suitGlyph,
   visibleDecks,
@@ -128,6 +131,7 @@ import {
   type GameStatus,
   type OtherPlayer,
   type SnapshotDeck,
+  type SnapshotTricks,
   type StatusHistory,
   type StatusPile,
   type StatusPlayer,
@@ -150,6 +154,9 @@ let activeSession: {
   };
 } | null = null;
 let actionDialogBound = false;
+let trickDialogBound = false;
+let lastTricksSnapshot: SnapshotTricks | null = null;
+let lastSeatedPlayers: OtherPlayer[] = [];
 let deckNavBound = false;
 let diceToolbarBound = false;
 let diceRollInFlight = false;
@@ -198,6 +205,7 @@ type GameSnapshot = {
   otherPlayers?: OtherPlayer[];
   decks?: SnapshotDeck[];
   customDice?: CustomDieOption[];
+  tricks?: SnapshotTricks;
   status?: GameStatus;
   error?: string;
   channelPosted?: boolean;
@@ -298,6 +306,12 @@ function setDeckActionsLocked(locked: boolean) {
   if (select) select.disabled = locked;
   const { confirm } = actionDialogElements();
   if (confirm) confirm.disabled = locked;
+  const collectBtn = document.getElementById("collect-trick-btn") as HTMLButtonElement | null;
+  if (collectBtn) collectBtn.disabled = locked;
+  const undoBtn = document.getElementById("undo-trick-btn") as HTMLButtonElement | null;
+  if (undoBtn) undoBtn.disabled = locked;
+  const trickConfirm = document.getElementById("trick-confirm") as HTMLButtonElement | null;
+  if (trickConfirm) trickConfirm.disabled = locked;
 }
 
 function setTableVisible(visible: boolean) {
@@ -879,6 +893,237 @@ function onDeckActionButtonClick(event: Event) {
   openActionDialog(parsed.action, parsed.deckName);
 }
 
+function trickDialogElements() {
+  return {
+    dialog: document.getElementById("trick-dialog") as HTMLDialogElement | null,
+    cardsList: document.getElementById("trick-dialog-cards"),
+    select: document.getElementById("trick-winner-select") as HTMLSelectElement | null,
+    confirm: document.getElementById("trick-confirm") as HTMLButtonElement | null,
+    cancel: document.getElementById("trick-cancel") as HTMLButtonElement | null,
+    error: document.getElementById("trick-dialog-error"),
+    form: document.getElementById("trick-form") as HTMLFormElement | null,
+  };
+}
+
+function setTrickDialogError(message: string | null) {
+  const { error } = trickDialogElements();
+  if (!error) return;
+  const text = typeof message === "string" ? message.trim() : "";
+  error.textContent = text;
+  error.hidden = !text;
+}
+
+function closeTrickDialog() {
+  const { dialog, confirm } = trickDialogElements();
+  if (confirm && !actionInFlight) confirm.disabled = false;
+  setTrickDialogError(null);
+  dialog?.close?.();
+}
+
+function openTrickDialog() {
+  if (actionInFlight) return;
+  const els = trickDialogElements();
+  if (!els.dialog || !els.select || !els.cardsList) return;
+  els.cardsList.replaceChildren();
+  const preview = lastTricksSnapshot?.boardPreview || [];
+  if (preview.length === 0) {
+    const empty = document.createElement("li");
+    empty.textContent = "No cards to collect.";
+    els.cardsList.append(empty);
+  } else {
+    for (const item of preview) {
+      const li = document.createElement("li");
+      const who = item.playedByName || "unknown";
+      const cardName = item.cardName || "Card";
+      li.textContent = `${who}: ${cardName}`;
+      els.cardsList.append(li);
+    }
+  }
+  els.select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Pick winner…";
+  els.select.append(placeholder);
+  for (const player of tablePlayersInSeatOrder(lastSeatedPlayers)) {
+    const uid = typeof player.userId === "string" ? player.userId.trim() : "";
+    if (!uid) continue;
+    const opt = document.createElement("option");
+    opt.value = uid;
+    opt.textContent =
+      typeof player.name === "string" && player.name.trim()
+        ? player.name.trim()
+        : uid;
+    els.select.append(opt);
+  }
+  els.select.value = "";
+  setTrickDialogError(null);
+  if (els.confirm) els.confirm.disabled = actionInFlight;
+  if (typeof els.dialog.showModal === "function") {
+    if (!els.dialog.open) els.dialog.showModal();
+  } else {
+    els.dialog.setAttribute("open", "");
+  }
+  els.select.focus();
+}
+
+async function submitTrickAction(
+  body: Record<string, string>,
+  { reopenDialogOnError = false } = {}
+) {
+  const session = activeSession;
+  if (!session) {
+    if (reopenDialogOnError) setTrickDialogError("Could not reach the game.");
+    else setActionNotice("Could not reach the game.");
+    return;
+  }
+  if (actionInFlight) return;
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  actionRequestId = newActionRequestId();
+  setDeckActionsLocked(true);
+  if (reopenDialogOnError) {
+    setTrickDialogError(null);
+    closeTrickDialog();
+  }
+  const stillThisGame = () =>
+    shouldApplySnapshot({
+      isCurrent: true,
+      selectedChannelId: liveSelectedChannelId(session.config.channelId),
+      requestedChannelId: channelId,
+    });
+  const handleError = (message: string) => {
+    if (!stillThisGame()) return;
+    setDeckActionsLocked(false);
+    if (reopenDialogOnError) {
+      openTrickDialog();
+      setTrickDialogError(message);
+    } else {
+      setActionNotice(message);
+    }
+  };
+  try {
+    const response = await fetch(
+      actionRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...body, requestId: actionRequestId }),
+      }
+    );
+    let payload: GameSnapshot & {
+      message?: string;
+      error?: string;
+      channelPosted?: boolean;
+    } = {};
+    try {
+      payload = (await response.json()) as GameSnapshot & {
+        message?: string;
+        error?: string;
+        channelPosted?: boolean;
+      };
+    } catch {
+      payload = {};
+    }
+    if (!response.ok) {
+      handleError(visualActionErrorMessage(payload.error, payload.message));
+      return;
+    }
+    if (!stillThisGame()) return;
+    applySnapshot(session.config, payload);
+    setActionNotice(
+      payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null
+    );
+  } catch {
+    handleError(visualActionErrorMessage("action_failed"));
+  } finally {
+    actionRequestId = null;
+    setDeckActionsLocked(false);
+  }
+}
+
+function bindTrickDialog() {
+  if (trickDialogBound) return;
+  const els = trickDialogElements();
+  const collectBtn = document.getElementById("collect-trick-btn");
+  const undoBtn = document.getElementById("undo-trick-btn");
+  if (!els.form || !els.dialog) return;
+  trickDialogBound = true;
+
+  collectBtn?.addEventListener("click", (event) => {
+    event.preventDefault();
+    openTrickDialog();
+  });
+
+  undoBtn?.addEventListener("click", (event) => {
+    event.preventDefault();
+    const session = activeSession;
+    if (!session || actionInFlight) return;
+    const channelId = liveSelectedChannelId(session.config.channelId);
+    const guildId = session.guildId || session.config.guildId;
+    void submitTrickAction(
+      visualUndoTrickBody({
+        channelId,
+        guildId,
+        fixture: session.config.mock ? readFixture() : undefined,
+      })
+    );
+  });
+
+  els.cancel?.addEventListener("click", () => {
+    closeTrickDialog();
+  });
+
+  els.dialog.addEventListener("close", () => {
+    setTrickDialogError(null);
+    const { confirm } = trickDialogElements();
+    if (confirm && !actionInFlight) confirm.disabled = false;
+    flushDeferredSnapshot();
+  });
+
+  els.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (actionInFlight || !activeSession) return;
+    const winnerUserId = String(els.select?.value || "").trim();
+    if (!winnerUserId) {
+      setTrickDialogError(ACTION_ERROR_MESSAGES.missing_winner);
+      return;
+    }
+    const channelId = liveSelectedChannelId(activeSession.config.channelId);
+    const guildId = activeSession.guildId || activeSession.config.guildId;
+    void submitTrickAction(
+      visualCollectTrickBody({
+        winnerUserId,
+        source: lastTricksSnapshot?.source,
+        channelId,
+        guildId,
+        fixture: activeSession.config.mock ? readFixture() : undefined,
+      }),
+      { reopenDialogOnError: true }
+    );
+  });
+}
+
+function renderTrickControls(tricks: SnapshotTricks | undefined) {
+  lastTricksSnapshot = tricks ?? null;
+  const collectBtn = document.getElementById("collect-trick-btn") as HTMLButtonElement | null;
+  const undoBtn = document.getElementById("undo-trick-btn") as HTMLButtonElement | null;
+  if (collectBtn) {
+    collectBtn.hidden = !tricks?.canCollect;
+    collectBtn.disabled = actionInFlight || !tricks?.canCollect;
+  }
+  if (undoBtn) {
+    undoBtn.hidden = !tricks?.canUndo;
+    undoBtn.disabled = actionInFlight || !tricks?.canUndo;
+    if (tricks?.lastCollectSummary) {
+      undoBtn.title = `Undo: ${tricks.lastCollectSummary}`;
+    } else {
+      undoBtn.title = "Undo last collected trick";
+    }
+  }
+}
+
 function bindGameSelect(
   config: EmbeddedConfig,
   accessToken: string,
@@ -1123,7 +1368,8 @@ function renderCards(
 function appendPlayerChip(
   config: EmbeddedConfig,
   parent: HTMLElement,
-  player: OtherPlayer
+  player: OtherPlayer,
+  showTricks = false
 ) {
   const chip = document.createElement("article");
   chip.className = `player-chip${player.isYou ? " is-you" : ""}`;
@@ -1156,19 +1402,27 @@ function appendPlayerChip(
   countEl.className = "player-count";
   countEl.textContent = handCountLabel(player.handCount);
   chip.append(nameEl, countEl);
+  if (showTricks || Number(player.tricksWon) > 0) {
+    const tricksEl = document.createElement("div");
+    tricksEl.className = "player-tricks";
+    tricksEl.textContent = tricksCountLabel(player.tricksWon);
+    chip.append(tricksEl);
+  }
   parent.append(chip);
 }
 
 function renderOtherPlayers(
   config: EmbeddedConfig,
   players: OtherPlayer[] | undefined,
-  teams?: StatusTeam[]
+  teams?: StatusTeam[],
+  showTricks = false
 ) {
   const row = document.getElementById("other-players");
   const list = document.getElementById("other-players-list");
   if (!row || !list) return;
   list.replaceChildren();
   const seated = tablePlayersInSeatOrder(players);
+  lastSeatedPlayers = seated;
   if (!seated.length) {
     list.classList.remove("has-teams");
     row.hidden = true;
@@ -1178,7 +1432,7 @@ function renderOtherPlayers(
   if (!groups) {
     list.classList.remove("has-teams");
     for (const player of seated) {
-      appendPlayerChip(config, list, player);
+      appendPlayerChip(config, list, player, showTricks);
     }
   } else {
     list.classList.add("has-teams");
@@ -1194,7 +1448,7 @@ function renderOtherPlayers(
       const members = document.createElement("div");
       members.className = "player-team-members";
       for (const player of group.players) {
-        appendPlayerChip(config, members, player);
+        appendPlayerChip(config, members, player, showTricks);
       }
       block.append(label, members);
       list.append(block);
@@ -1336,7 +1590,8 @@ function appendStatusLines(parent: HTMLElement, lines: string[]) {
 function renderGameStatus(
   status: GameStatus | undefined,
   fallbackName: string,
-  highlightKeys: Set<string> = new Set()
+  highlightKeys: Set<string> = new Set(),
+  showTricks = false
 ) {
   const root = document.getElementById("game-status");
   if (!root) return;
@@ -1355,6 +1610,7 @@ function renderGameStatus(
   if (players.length) {
     const block = renderPlayerScoreBlock(players, {
       onSave: submitScoreEdits,
+      showTricks,
     });
     playerScoreBlock = block;
     root.append(block);
@@ -1575,9 +1831,11 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   const sideScroll = captureScrollTop(sidePanel);
   const statusScroll = captureScrollTop(statusRoot);
   const historyScroll = captureScrollTop(historyList);
+  const showTricks = Boolean(payload.tricks?.active);
   renderGameChannelLink(payload.guildId || config.guildId, payload.channelId);
-  renderGameStatus(payload.status, payload.gameName || "", highlightKeys);
-  renderOtherPlayers(config, payload.otherPlayers, payload.status?.teams);
+  renderGameStatus(payload.status, payload.gameName || "", highlightKeys, showTricks);
+  renderOtherPlayers(config, payload.otherPlayers, payload.status?.teams, showTricks);
+  renderTrickControls(payload.tricks);
   renderCustomDiceDropdown(payload.customDice);
   renderDecks(config, payload.decks);
   renderCards(config, "board-cards", payload.gameBoard, cardPositions);
@@ -1963,6 +2221,7 @@ async function bootstrap() {
   setOrigin(originLine(payload.origin_channel_name));
   setConnected(true);
   bindActionDialog();
+  bindTrickDialog();
   bindDeckNav();
   bindDiceToolbar();
   enableCardInspectDialog();

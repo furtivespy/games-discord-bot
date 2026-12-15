@@ -115,7 +115,7 @@ const COMMAND_BLURBS = {
   visual: "Open visual mode in this channel",
   players: "Add/remove seats, first player, score, color",
   team: "Team names, colors, join, randomize",
-  cards: "Decks, hands, piles, play area, draft, board",
+  cards: "Decks, hands, piles, play area, draft, board, tricks",
   catalog: "Request a deck publish; owner tools for global templates",
   bgg: "Look up a game on Board Game Geek",
   rules: "Ask an AI rules question for the current game",
@@ -283,7 +283,7 @@ const TOPICS = {
     label: "Cards & decks",
     emoji: "🃏",
     description: "All /cards groups",
-    aliases: ["hand", "pile", "playarea", "draft", "gameboard"],
+    aliases: ["hand", "pile", "playarea", "draft", "gameboard", "trick", "tricks"],
     kind: "area",
     area: "cards",
     intro:

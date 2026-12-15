@@ -550,6 +550,8 @@ function createMockGameSession() {
     cardId,
     destination,
     targetUserId,
+    winnerUserId,
+    source,
     scores,
     sides,
     expression,
@@ -667,6 +669,8 @@ function createMockGameSession() {
               cardId,
               destination,
               targetUserId,
+              winnerUserId,
+              source,
               actor: mockActor(),
               userId: MOCK_USER.id,
             });
@@ -715,9 +719,11 @@ function createMockGameSession() {
               : `d${sides}`
           : action === "scores"
             ? scoresIdempotencyKey(scores)
-            : cardId
-              ? String(cardId)
-              : `${deckName}:${count}`,
+            : action === "collect_trick" || action === "undo_trick"
+              ? `${action}:${String(winnerUserId || "")}:${String(source || "")}`
+              : cardId
+                ? String(cardId)
+                : `${deckName}:${count}`,
     });
   }
 

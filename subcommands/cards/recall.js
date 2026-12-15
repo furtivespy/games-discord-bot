@@ -2,6 +2,7 @@ const GameHelper = require('../../modules/GlobalGameHelper')
 const GameDB = require('../../db/anygame.js')
 const { remove, cloneDeep, shuffle } = require('lodash')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
+const Tricks = require('../../modules/gameLogic/tricks')
 
 class Recall {
     async execute(interaction, client) {
@@ -56,6 +57,11 @@ class Recall {
                 removeCardsFromLocation(player.playArea);
             }
         });
+
+        if (Array.isArray(gameData.gameBoard)) {
+            remove(gameData.gameBoard, card => card.origin === deck.name);
+        }
+        Tricks.removeDeckCardsFromTricks(gameData, deck.name);
 
         deck.piles.discard.cards = []
         deck.piles.draw.cards = cloneDeep(shuffle(deck.allCards))

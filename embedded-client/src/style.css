@@ -575,6 +575,135 @@ body {
   color: #d9ecdf;
 }
 
+.player-tricks {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #f3d98c;
+}
+
+.status-player-tricks {
+  margin: 0.1rem 0 0;
+  font-size: 0.75rem;
+  color: #f3d98c;
+}
+
+.board-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.board-header h2 {
+  margin: 0;
+}
+
+.board-trick-actions {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.board-trick-btn {
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.35rem;
+  border: 1px solid #e6c35c;
+  background: #5a1420;
+  color: #f8e7a1;
+  cursor: pointer;
+}
+
+.board-trick-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.board-trick-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.board-trick-undo {
+  border-color: #6d5a2c;
+  background: #231d15;
+  color: var(--ink);
+}
+
+#trick-dialog {
+  width: min(22rem, calc(100% - 2rem));
+  padding: 1rem 1.05rem 1.05rem;
+  border: 1px solid #6d5a2c;
+  border-radius: 12px;
+  background: #1b1711;
+  color: var(--ink);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+#trick-dialog::backdrop {
+  background: rgba(8, 14, 12, 0.55);
+}
+
+#trick-dialog h2 {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  color: #f3d98c;
+}
+
+.trick-dialog-cards {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.65rem;
+  background: #120e0a;
+  border: 1px solid #3f3520;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+#trick-winner-label {
+  display: block;
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+#trick-winner-select {
+  width: 100%;
+  box-sizing: border-box;
+  background: #120e0a;
+  color: var(--ink);
+  border: 1px solid #6d5a2c;
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+#trick-dialog-error {
+  margin: 0.45rem 0 0;
+  font-size: 0.78rem;
+  color: #ffb4a2;
+}
+
+#trick-confirm {
+  border: 1px solid #e6c35c;
+  background: #5a1420;
+  color: #f8e7a1;
+}
+
+#trick-cancel {
+  border: 1px solid #6d5a2c;
+  background: transparent;
+  color: var(--ink);
+}
+
 .board-row {
   position: relative;
   grid-column: 1 / -1;

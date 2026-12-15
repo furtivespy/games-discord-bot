@@ -74,6 +74,12 @@ class GameFormatter {
       columns.push({ title: "Play Area", options: { textAlign: "right" } });
     }
 
+    const Tricks = require("./gameLogic/tricks");
+    const showTricksColumn = Tricks.isTricksActive(gameData);
+    if (showTricksColumn) {
+      columns.push({ title: "Tricks", options: { textAlign: "right" } });
+    }
+
     const options = {
       borders: {
         table: { color: "#aaa", width: 1 },
@@ -177,6 +183,10 @@ class GameFormatter {
         rowData.push(String(playAreaCount));
       }
 
+      if (showTricksColumn) {
+        rowData.push(String(Tricks.tricksWonCount(gameData, play.userId)));
+      }
+
       data.push(rowData);
     });
 
@@ -218,6 +228,10 @@ class GameFormatter {
         }
       });
       totalsRowData.push(String(totalPlayAreaCards));
+    }
+
+    if (showTricksColumn) {
+      totalsRowData.push(String(Tricks.totalTricksWon(gameData)));
     }
 
     // Add to Data for CanvasTable
