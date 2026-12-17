@@ -475,6 +475,7 @@ function mockActor() {
 function createMockGameSession() {
   const games = new Map();
   const suggestions = [];
+  const chatMessages = [];
   const idempotency = createActionIdempotencyCache();
 
   function stateKey(name, channelId, guildId) {
@@ -750,7 +751,56 @@ function createMockGameSession() {
     return suggestions.map((entry) => ({ ...entry }));
   }
 
-  return { getSnapshot, getVersion, applyAction, addSuggestion, getSuggestions };
+  function addChatMessage({ fixture, channelId, guildId, text } = {}) {
+    const name = sanitizeFixtureName(fixture);
+    if (!name) {
+      return { status: 400, body: { error: "unknown_fixture" } };
+    }
+    if (name === "no-game") {
+      return {
+        status: 404,
+        body: { error: "no_game", message: visualActionErrorMessage("no_game") },
+      };
+    }
+    if (name === "not-a-player") {
+      return {
+        status: 403,
+        body: {
+          error: "not_a_player",
+          message: visualActionErrorMessage("not_a_player"),
+        },
+      };
+    }
+    const actor = mockActor();
+    const entry = {
+      id: nanoid(),
+      channelId: channelId || DEFAULT_MOCK_CHANNEL_ID,
+      guildId: guildId || DEFAULT_MOCK_GUILD_ID,
+      user: actor.displayName,
+      userId: actor.id,
+      message: text,
+      createdAt: new Date(),
+    };
+    chatMessages.push(entry);
+    return {
+      status: 200,
+      body: { ok: true, delivery: "mock" },
+    };
+  }
+
+  function getChatMessages() {
+    return chatMessages.map((entry) => ({ ...entry }));
+  }
+
+  return {
+    getSnapshot,
+    getVersion,
+    applyAction,
+    addSuggestion,
+    getSuggestions,
+    addChatMessage,
+    getChatMessages,
+  };
 }
 
 function mockUserTokenBody({ originChannelName } = {}) {

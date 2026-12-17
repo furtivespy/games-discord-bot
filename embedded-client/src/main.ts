@@ -5,6 +5,7 @@ import {
 } from "@discord/embedded-app-sdk";
 import {
   actionRequestUrl,
+  chatRequestUrl,
   resolveCardImageUrl,
   firstNonEmptyName,
   GAMES_EMPTY_MESSAGE,
@@ -28,6 +29,12 @@ import {
   type FeedbackDrawerController,
   type FeedbackSubmitResult,
 } from "./feedbackDrawer";
+import {
+  bindChatDrawer,
+  chatErrorMessage,
+  type ChatDrawerController,
+  type ChatSubmitResult,
+} from "./chatDrawer";
 import {
   HISTORY_CHANGED_CLASS,
   HISTORY_FLASH_MS,
@@ -185,6 +192,7 @@ let snapshotPoller: ReturnType<typeof createSnapshotPoller> | null = null;
 let snapshotPollVisibilityBound = false;
 let snapshotApplyResumeBound = false;
 let feedbackDrawer: FeedbackDrawerController | null = null;
+let chatDrawer: ChatDrawerController | null = null;
 
 type EmbeddedConfig = {
   clientId: string;
@@ -263,6 +271,9 @@ function setGreeting(text: string | null) {
 function setConnected(connected: boolean) {
   document.getElementById("app")?.classList.toggle("connected", connected);
   feedbackDrawer?.setVisible(connected);
+  if (!connected) {
+    chatDrawer?.setVisible(false);
+  }
 }
 
 function setOrigin(text: string | null) {
@@ -330,7 +341,9 @@ function setTableVisible(visible: boolean) {
   }
   const table = document.getElementById("table");
   if (table) table.hidden = !visible;
+  chatDrawer?.setVisible(visible);
   if (!visible) {
+    chatDrawer?.reset();
     stopSnapshotPolling();
     pendingSnapshot = null;
     resetHistoryHighlightState();
@@ -2180,9 +2193,68 @@ async function submitVisualSuggestion(text: string): Promise<FeedbackSubmitResul
   }
 }
 
+async function submitVisualChatMessage(
+  text: string
+): Promise<ChatSubmitResult> {
+  const session = activeSession;
+  if (!session) {
+    return { ok: false, message: chatErrorMessage("unauthorized") };
+  }
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  if (!channelId) {
+    return { ok: false, message: chatErrorMessage("missing_channel") };
+  }
+  const guildId = session.guildId || session.config.guildId;
+  try {
+    const response = await fetch(
+      chatRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message: text,
+          channelId,
+          ...(guildId ? { guildId } : {}),
+          ...(session.config.mock ? { fixture: readFixture() } : {}),
+        }),
+      }
+    );
+    let payload: { ok?: boolean; error?: string; message?: string } = {};
+    try {
+      payload = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+    } catch {
+      payload = {};
+    }
+    if (!response.ok || payload.ok !== true) {
+      return {
+        ok: false,
+        message: chatErrorMessage(payload.error, payload.message),
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, message: chatErrorMessage("chat_send_failed") };
+  }
+}
+
 function ensureFeedbackDrawerBound() {
-  if (feedbackDrawer) return;
-  feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion);
+  if (!feedbackDrawer) {
+    feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion, {
+      onOpen: () => chatDrawer?.setOpen(false),
+    });
+  }
+  if (!chatDrawer) {
+    chatDrawer = bindChatDrawer(document, submitVisualChatMessage, {
+      onOpen: () => feedbackDrawer?.setOpen(false),
+    });
+  }
 }
 
 function createSdk(config: EmbeddedConfig) {

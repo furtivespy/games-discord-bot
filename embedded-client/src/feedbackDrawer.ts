@@ -22,6 +22,10 @@ export type FeedbackDrawerController = {
   isOpen: () => boolean;
 };
 
+export type FeedbackDrawerOptions = {
+  onOpen?: () => void;
+};
+
 export function validateFeedbackInput(raw: unknown): FeedbackValidation {
   if (typeof raw !== "string") {
     return { ok: false, error: FEEDBACK_EMPTY_ERROR };
@@ -57,7 +61,8 @@ export function feedbackErrorMessage(
 
 export function bindFeedbackDrawer(
   doc: Document,
-  onSubmit: (text: string) => Promise<FeedbackSubmitResult>
+  onSubmit: (text: string) => Promise<FeedbackSubmitResult>,
+  options: FeedbackDrawerOptions = {}
 ): FeedbackDrawerController {
   const widget = doc.getElementById("feedback-widget");
   const toggle = doc.getElementById(
@@ -97,7 +102,11 @@ export function bindFeedbackDrawer(
   }
 
   function setOpen(next: boolean, { restoreFocus = false } = {}) {
+    const wasOpen = open;
     open = next;
+    if (next && !wasOpen) {
+      options.onOpen?.();
+    }
     drawer?.classList.toggle("is-open", next);
     widget?.classList.toggle("is-open", next);
     toggle?.setAttribute("aria-expanded", next ? "true" : "false");
