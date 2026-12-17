@@ -1,22 +1,16 @@
 const SlashCommand = require("../../base/SlashCommand.js");
 const {SlashCommandBuilder, MessageFlags} = require("discord.js");
 const { cloneDeep } = require("lodash");
-const { nanoid } = require("nanoid");
-
-// Status constants with emojis
-const SUGGESTION_STATUS = {
-  SUGGESTED: 'SUGGESTED',
-  IN_PROGRESS: 'IN_PROGRESS',
-  COMPLETED: 'COMPLETED',
-  REJECTED: 'REJECTED'
-};
-
-const STATUS_EMOJIS = {
-  [SUGGESTION_STATUS.SUGGESTED]: '💡',
-  [SUGGESTION_STATUS.IN_PROGRESS]: '🔨',
-  [SUGGESTION_STATUS.COMPLETED]: '✅',
-  [SUGGESTION_STATUS.REJECTED]: '❌'
-};
+const {
+  ADMIN_USER_ID,
+  GLOBAL_SUGGESTIONS_GUILD_ID,
+  STATUS_EMOJIS,
+  SUGGESTION_STATUS,
+  SUGGESTIONS_CHANNEL_ID,
+  addGlobalSuggestion,
+  defaultSuggestionsObject,
+  migrateSuggestion,
+} = require("../../modules/suggestions");
 
 // Status colors for embeds (decimal values)
 const STATUS_COLORS = {
@@ -38,30 +32,6 @@ const ACTIVE_STATUSES = [SUGGESTION_STATUS.SUGGESTED, SUGGESTION_STATUS.IN_PROGR
 
 // Pagination
 const SUGGESTIONS_PER_PAGE = 10;
-
-// Admin user ID for notifications
-const ADMIN_USER_ID = '84025085047869440'; // TODO: Replace with actual admin ID
-
-const defaultSuggestionObject = {
-  id: '',
-  user: '',
-  userId: '',
-  suggestion: '',
-  status: SUGGESTION_STATUS.SUGGESTED,
-  votes: {
-    count: 0,
-    voters: []
-  },
-  createdAt: null,
-  updatedAt: null
-};
-
-const defaultSuggestionsObject = {
-  suggestions: [],
-};
-
-const GLOBAL_SUGGESTIONS_GUILD_ID = "global";
-const SUGGESTIONS_CHANNEL_ID = "x";
 
 class Suggest extends SlashCommand {
   constructor(client) {
@@ -159,23 +129,7 @@ class Suggest extends SlashCommand {
   }
 
   migrateSuggestion(oldSuggestion) {
-    // If the suggestion already has an id, it's probably already migrated
-    if (oldSuggestion.id) {
-      return oldSuggestion;
-    }
-
-    // Create a new suggestion with all required fields
-    const now = new Date();
-    return Object.assign({}, cloneDeep(defaultSuggestionObject), {
-      id: nanoid(),
-      user: oldSuggestion.user || 'Unknown User',
-      userId: oldSuggestion.userId || '',
-      suggestion: oldSuggestion.suggestion || '',
-      status: oldSuggestion.status || SUGGESTION_STATUS.SUGGESTED,
-      votes: oldSuggestion.votes || { count: 0, voters: [] },
-      createdAt: oldSuggestion.createdAt || now,
-      updatedAt: oldSuggestion.updatedAt || now
-    });
+    return migrateSuggestion(oldSuggestion);
   }
 
   sortSuggestions(suggestions, sortBy = 'VOTES') {
@@ -290,34 +244,16 @@ class Suggest extends SlashCommand {
 
       if (subcommand === 'add') {
         const suggestion = interaction.options.getString('suggestion');
-        // Create new suggestion using the default object as base
-        const now = new Date();
-        const newSuggestion = Object.assign({}, cloneDeep(defaultSuggestionObject), {
-          id: nanoid(),
+        const added = await addGlobalSuggestion({
+          suggestion,
           user: interaction.member.displayName,
           userId: interaction.user.id,
-          suggestion: suggestion,
-          createdAt: now,
-          updatedAt: now
+          discordClient: this.client,
+          notifyClient: interaction.client,
+          logger: this.client.logger,
+          existingData: suggestionData,
         });
-
-        suggestionData.suggestions.push(newSuggestion);
-        await this.client.setGameDataV2(
-          GLOBAL_SUGGESTIONS_GUILD_ID,
-          "suggest",
-          SUGGESTIONS_CHANNEL_ID,
-          suggestionData
-        );
-
-        // Notify admin of new suggestion
-        if (ADMIN_USER_ID !== 'your-discord-id') {
-          try {
-            const admin = await interaction.client.users.fetch(ADMIN_USER_ID);
-            await admin.send(`New suggestion from ${interaction.member.displayName}: ${suggestion}`);
-          } catch (e) {
-            this.client.logger.log('Failed to send admin notification: ' + e, 'error');
-          }
-        }
+        suggestionData = added.suggestionData;
       } else if (subcommand === 'vote') {
         const suggestionId = interaction.options.getString('suggestion');
         const userId = interaction.user.id;

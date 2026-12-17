@@ -1932,3 +1932,234 @@ body {
     transition: none;
   }
 }
+
+.feedback-widget {
+  position: fixed;
+  right: 0.85rem;
+  bottom: 0.85rem;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.feedback-widget[hidden] {
+  display: none;
+}
+
+.feedback-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0.35rem;
+  border-radius: 10px;
+  border: 1px solid rgba(201, 162, 39, 0.7);
+  background: rgba(27, 23, 17, 0.92);
+  color: #f0b232;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.feedback-toggle svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.feedback-toggle:hover,
+.feedback-toggle:focus-visible,
+.feedback-widget.is-open .feedback-toggle {
+  background: rgba(48, 34, 18, 0.98);
+  border-color: #f3d98c;
+  color: #ffd778;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.feedback-toggle:active {
+  transform: translateY(0);
+}
+
+.feedback-drawer {
+  position: fixed;
+  right: 0.85rem;
+  bottom: 3.65rem;
+  width: min(20rem, calc(100vw - 1.7rem));
+  box-sizing: border-box;
+  padding: 0.85rem 0.95rem 0.9rem;
+  border: 1px solid #6d5a2c;
+  border-radius: 12px;
+  background: #1b1711;
+  color: var(--ink);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(calc(100% + 1.5rem));
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    visibility 0s linear 200ms;
+}
+
+.feedback-drawer.is-open {
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    visibility 0s linear 0s;
+}
+
+.feedback-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.feedback-header h2 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f3d98c;
+}
+
+.feedback-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  padding: 0.2rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.feedback-close svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.feedback-close:hover,
+.feedback-close:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(201, 162, 39, 0.45);
+  color: var(--ink);
+  outline: none;
+}
+
+.feedback-description {
+  margin: 0 0 0.6rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.feedback-input {
+  width: 100%;
+  min-height: 4.5rem;
+  max-height: 10rem;
+  box-sizing: border-box;
+  resize: vertical;
+  background: #120e0a;
+  color: var(--ink);
+  border: 1px solid #6d5a2c;
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.feedback-input:focus-visible {
+  border-color: #f3d98c;
+  outline: none;
+}
+
+.feedback-input:disabled {
+  opacity: 0.6;
+}
+
+.feedback-status {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: #9be0b0;
+}
+
+.feedback-status.is-error {
+  color: #ffb4a2;
+}
+
+.feedback-status[hidden] {
+  display: none;
+}
+
+.feedback-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.feedback-submit {
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.38rem 0.8rem;
+  border-radius: 0.35rem;
+  border: 1px solid #e6c35c;
+  background: #5a1420;
+  color: #f8e7a1;
+  cursor: pointer;
+  transition:
+    filter 120ms ease,
+    border-color 120ms ease;
+}
+
+.feedback-submit:hover:not(:disabled),
+.feedback-submit:focus-visible:not(:disabled) {
+  filter: brightness(1.12);
+  border-color: #fff2b2;
+  outline: none;
+}
+
+.feedback-submit:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feedback-toggle,
+  .feedback-drawer,
+  .feedback-drawer.is-open,
+  .feedback-submit,
+  .feedback-close {
+    transition: none;
+  }
+}

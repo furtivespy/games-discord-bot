@@ -13,6 +13,9 @@ const {
   parseRollExpression,
   rollCustomDie,
 } = require("./gameLogic/diceRolls");
+const { cloneDeep } = require("lodash");
+const { nanoid } = require("nanoid");
+const { defaultSuggestionObject } = require("./suggestions");
 
 const ENV_NAME = "EMBEDDED_APP_MOCK";
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
@@ -471,6 +474,7 @@ function mockActor() {
 
 function createMockGameSession() {
   const games = new Map();
+  const suggestions = [];
   const idempotency = createActionIdempotencyCache();
 
   function stateKey(name, channelId, guildId) {
@@ -727,7 +731,26 @@ function createMockGameSession() {
     });
   }
 
-  return { getSnapshot, getVersion, applyAction };
+  function addSuggestion(text) {
+    const now = new Date();
+    const actor = mockActor();
+    const entry = Object.assign({}, cloneDeep(defaultSuggestionObject), {
+      id: nanoid(),
+      user: actor.displayName,
+      userId: actor.id,
+      suggestion: text,
+      createdAt: now,
+      updatedAt: now,
+    });
+    suggestions.push(entry);
+    return entry;
+  }
+
+  function getSuggestions() {
+    return suggestions.map((entry) => ({ ...entry }));
+  }
+
+  return { getSnapshot, getVersion, applyAction, addSuggestion, getSuggestions };
 }
 
 function mockUserTokenBody({ originChannelName } = {}) {

@@ -97,6 +97,10 @@ export function actionRequestUrl(apiHost: string, protocol: string): string {
   return apiUrl(apiHost, protocol, "/api/game/action");
 }
 
+export function suggestionsRequestUrl(apiHost: string, protocol: string): string {
+  return apiUrl(apiHost, protocol, "/api/suggestions");
+}
+
 export function gamesRequestUrl(
   apiHost: string,
   protocol: string,

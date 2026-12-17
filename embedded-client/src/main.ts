@@ -17,10 +17,17 @@ import {
   originLine,
   OUTSIDE_DISCORD_FALLBACK,
   snapshotRequestUrl,
+  suggestionsRequestUrl,
   tokenRequestUrl,
   urlMappingsForApiHost,
   versionRequestUrl,
 } from "./handshake";
+import {
+  bindFeedbackDrawer,
+  feedbackErrorMessage,
+  type FeedbackDrawerController,
+  type FeedbackSubmitResult,
+} from "./feedbackDrawer";
 import {
   HISTORY_CHANGED_CLASS,
   HISTORY_FLASH_MS,
@@ -177,6 +184,7 @@ let historyFlashTimer: number | null = null;
 let snapshotPoller: ReturnType<typeof createSnapshotPoller> | null = null;
 let snapshotPollVisibilityBound = false;
 let snapshotApplyResumeBound = false;
+let feedbackDrawer: FeedbackDrawerController | null = null;
 
 type EmbeddedConfig = {
   clientId: string;
@@ -254,6 +262,7 @@ function setGreeting(text: string | null) {
 
 function setConnected(connected: boolean) {
   document.getElementById("app")?.classList.toggle("connected", connected);
+  feedbackDrawer?.setVisible(connected);
 }
 
 function setOrigin(text: string | null) {
@@ -2128,6 +2137,46 @@ function bindDiceToolbar() {
   });
 }
 
+async function submitVisualSuggestion(text: string): Promise<FeedbackSubmitResult> {
+  const session = activeSession;
+  if (!session) {
+    return { ok: false, message: feedbackErrorMessage("unauthorized") };
+  }
+  try {
+    const response = await fetch(
+      suggestionsRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ suggestion: text }),
+      }
+    );
+    let payload: { error?: string; message?: string } = {};
+    try {
+      payload = (await response.json()) as { error?: string; message?: string };
+    } catch {
+      payload = {};
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        message: feedbackErrorMessage(payload.error, payload.message),
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, message: feedbackErrorMessage("suggestion_failed") };
+  }
+}
+
+function ensureFeedbackDrawerBound() {
+  if (feedbackDrawer) return;
+  feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion);
+}
+
 function createSdk(config: EmbeddedConfig) {
   if (config.mock) {
     return new MockDiscordSDK(config.clientId, {
@@ -2219,6 +2268,7 @@ async function bootstrap() {
   }
   setGreeting(null);
   setOrigin(originLine(payload.origin_channel_name));
+  ensureFeedbackDrawerBound();
   setConnected(true);
   bindActionDialog();
   bindTrickDialog();

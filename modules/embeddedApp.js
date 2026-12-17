@@ -41,6 +41,12 @@ const {
   deriveImageProxyKey,
   proxySnapshotImages,
 } = require("./embeddedImageProxy");
+const {
+  SUGGESTION_MAX_LENGTH,
+  addGlobalSuggestion,
+  hasSuggestionsStore,
+  validateSuggestionText,
+} = require("./suggestions");
 
 const DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token";
 const DISCORD_ME_URL = "https://discord.com/api/v10/users/@me";
@@ -351,6 +357,7 @@ function createEmbeddedApp({
   discordClient,
   fetchChannelName,
   getGameData,
+  setGameData,
   getGuildData,
   botToken,
   env = process.env,
@@ -788,6 +795,110 @@ function createEmbeddedApp({
 
   app.post(["/api/game/action", "/.proxy/api/game/action"], sendGameAction);
 
+  async function sendSuggestion(req, res) {
+    const accessToken = bearerTokenFromHeader(req.get("authorization"));
+    let user = null;
+    if (mockEnabled) {
+      if (accessToken !== MOCK_ACCESS_TOKEN) {
+        res.status(401).json({
+          error: "unauthorized",
+          message: visualActionErrorMessage("unauthorized"),
+        });
+        return;
+      }
+    } else {
+      if (!accessToken) {
+        res.status(401).json({
+          error: "unauthorized",
+          message: visualActionErrorMessage("unauthorized"),
+        });
+        return;
+      }
+      user = await resolveDiscordUser({
+        accessToken,
+        fetchImpl,
+        cache: discordUserCache,
+        logger,
+      });
+      if (!user?.id) {
+        res.status(401).json({
+          error: "unauthorized",
+          message: visualActionErrorMessage("unauthorized"),
+        });
+        return;
+      }
+    }
+
+    const validation = validateSuggestionText(req.body?.suggestion);
+    if (!validation.ok) {
+      const message =
+        validation.error === "suggestion_too_long"
+          ? `Suggestions must be ${SUGGESTION_MAX_LENGTH} characters or fewer.`
+          : "Please enter a bug report or suggestion.";
+      res.status(400).json({ error: validation.error, message });
+      return;
+    }
+
+    if (mockEnabled) {
+      const created = mockSession.addSuggestion(validation.text);
+      res.status(201).json({
+        ok: true,
+        suggestion: {
+          id: created.id,
+          user: created.user,
+          userId: created.userId,
+          suggestion: created.suggestion,
+          status: created.status,
+          createdAt: created.createdAt,
+        },
+      });
+      return;
+    }
+
+    if (!hasSuggestionsStore({ discordClient, gameStore, setGameData })) {
+      res.status(503).json({
+        error: "suggestions_unavailable",
+        message: "Could not save your feedback right now.",
+      });
+      return;
+    }
+
+    try {
+      const { suggestion: created } = await addGlobalSuggestion({
+        suggestion: validation.text,
+        user: displayNameFromDiscordUser(user) || "Unknown User",
+        userId: user.id,
+        discordClient,
+        gameStore,
+        getGameData,
+        setGameData,
+        logger,
+      });
+      res.status(201).json({
+        ok: true,
+        suggestion: {
+          id: created.id,
+          user: created.user,
+          userId: created.userId,
+          suggestion: created.suggestion,
+          status: created.status,
+          createdAt: created.createdAt,
+        },
+      });
+    } catch (err) {
+      logger?.log?.(
+        `Embedded app suggestion submit failed: ${err?.message || err}`,
+        "error"
+      );
+      res.status(500).json({
+        error: "suggestion_failed",
+        message: "Could not save your feedback right now.",
+      });
+    }
+  }
+
+  app.post(["/api/suggestions", "/.proxy/api/suggestions"], sendSuggestion);
+
   app.get(
     [CARD_IMAGE_PATH, `/.proxy${CARD_IMAGE_PATH}`],
     createCardImageHandler({
@@ -858,6 +969,7 @@ function startEmbeddedAppServer({
   discordClient,
   fetchChannelName,
   getGameData,
+  setGameData,
   getGuildData,
   botToken,
 } = {}) {
@@ -883,6 +995,7 @@ function startEmbeddedAppServer({
     discordClient,
     fetchChannelName,
     getGameData,
+    setGameData,
     getGuildData,
     botToken,
     env,

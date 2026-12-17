@@ -184,7 +184,7 @@ Manage suggestions
 
 - Source: `slashcommands/info/suggestions.js`
 - Permission: User
-- Tests: `test/suggestions-global-store.test.js`
+- Tests: `test/embedded-feedback-drawer.test.js`, `test/suggestions-global-store.test.js`
 - Subcommands: `add`, `list`, `vote`, `status`
 
 ## /team

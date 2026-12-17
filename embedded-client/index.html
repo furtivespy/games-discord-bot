@@ -275,6 +275,82 @@
         <div id="dice-stage" class="dice-stage" aria-hidden="true"></div>
       </div>
     </div>
+    <div id="feedback-widget" class="feedback-widget" hidden>
+      <section
+        id="feedback-drawer"
+        class="feedback-drawer"
+        aria-labelledby="feedback-title"
+        aria-hidden="true"
+        inert
+      >
+        <div class="feedback-header">
+          <h2 id="feedback-title">Bug or suggestion</h2>
+          <button
+            type="button"
+            id="feedback-close"
+            class="feedback-close"
+            aria-label="Close feedback drawer"
+            title="Close"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path
+                d="M6 6l12 12M18 6L6 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.25"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+        <p class="feedback-description">
+          Submit a bug or suggestion found in visual mode. It goes straight to the Game Bot suggestions inbox.
+        </p>
+        <form id="feedback-form" class="feedback-form" novalidate>
+          <textarea
+            id="feedback-input"
+            class="feedback-input"
+            name="suggestion"
+            rows="3"
+            maxlength="1000"
+            placeholder="Describe the bug or suggestion…"
+            aria-label="Bug or suggestion"
+            required
+          ></textarea>
+          <p id="feedback-status" class="feedback-status" role="status" aria-live="polite" hidden></p>
+          <div class="feedback-actions">
+            <button type="submit" id="feedback-submit" class="feedback-submit">Submit</button>
+          </div>
+        </form>
+      </section>
+      <button
+        type="button"
+        id="feedback-toggle"
+        class="feedback-toggle"
+        aria-expanded="false"
+        aria-controls="feedback-drawer"
+        aria-label="Report a bug or suggestion"
+        title="Report a bug or suggestion"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M12 3.2L21.5 19.6a1.1 1.1 0 0 1-.95 1.65H3.45a1.1 1.1 0 0 1-.95-1.65L12 3.2z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M12 9.2v4.8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.1"
+            stroke-linecap="round"
+          />
+          <circle cx="12" cy="17.2" r="1.15" fill="currentColor" />
+        </svg>
+      </button>
+    </div>
     <dialog id="action-dialog">
       <form id="action-form" method="dialog">
         <h2 id="action-dialog-title">Deal cards</h2>
