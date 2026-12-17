@@ -52,15 +52,15 @@ function cdnAvatarUrl({ userId, guildId, memberAvatar, userAvatar }) {
   const uid = String(userId || "").trim();
   if (!uid) return null;
   const gid = String(guildId || "").trim();
+  // Discord webhooks reject animated .gif avatar_url overrides and fall back
+  // to the default avatar; always request static .png frames.
   if (gid && typeof memberAvatar === "string" && memberAvatar.trim()) {
     const hash = memberAvatar.trim();
-    const ext = hash.startsWith("a_") ? "gif" : "png";
-    return `https://cdn.discordapp.com/guilds/${encodeURIComponent(gid)}/users/${encodeURIComponent(uid)}/avatars/${encodeURIComponent(hash)}.${ext}?size=128`;
+    return `https://cdn.discordapp.com/guilds/${encodeURIComponent(gid)}/users/${encodeURIComponent(uid)}/avatars/${encodeURIComponent(hash)}.png?size=128`;
   }
   if (typeof userAvatar === "string" && userAvatar.trim()) {
     const hash = userAvatar.trim();
-    const ext = hash.startsWith("a_") ? "gif" : "png";
-    return `https://cdn.discordapp.com/avatars/${encodeURIComponent(uid)}/${encodeURIComponent(hash)}.${ext}?size=128`;
+    return `https://cdn.discordapp.com/avatars/${encodeURIComponent(uid)}/${encodeURIComponent(hash)}.png?size=128`;
   }
   return null;
 }
@@ -120,7 +120,11 @@ async function resolvePlayerChatProfile({
   });
   if (!avatarURL && typeof cachedMember?.displayAvatarURL === "function") {
     try {
-      const resolved = cachedMember.displayAvatarURL({ size: 128 });
+      const resolved = cachedMember.displayAvatarURL({
+        extension: "png",
+        forceStatic: true,
+        size: 128,
+      });
       if (typeof resolved === "string" && resolved.trim()) {
         avatarURL = resolved.trim();
       }

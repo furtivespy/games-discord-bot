@@ -13,6 +13,7 @@ const {
 const {
   CHAT_MESSAGE_MAX_LENGTH,
   GAMEBOT_WEBHOOK_NAME,
+  cdnAvatarUrl,
   formatFallbackChatContent,
   validateChatMessage,
 } = require("../modules/embeddedChat");
@@ -427,7 +428,7 @@ describe("embedded chat API", () => {
       expect(createCalls).toBe(1);
       expect(webhookSends).toHaveLength(2);
       expect(webhookSends[0].avatarURL).toBe(
-        "https://cdn.discordapp.com/avatars/user-42/a_animatedhash.gif?size=128"
+        "https://cdn.discordapp.com/avatars/user-42/a_animatedhash.png?size=128"
       );
       expect(webhookSends[1].content).toBe("Second message");
     });
@@ -810,6 +811,131 @@ describe("embedded chat API", () => {
           channelId: "thread-missing",
         },
       ]);
+    });
+  });
+
+  test("uses static .png URLs for animated guild/user avatars and cachedMember fallback", async () => {
+    expect(
+      cdnAvatarUrl({
+        userId: "user-42",
+        guildId: "guild-1",
+        memberAvatar: "a_guildanim",
+        userAvatar: "a_useranim",
+      })
+    ).toBe(
+      "https://cdn.discordapp.com/guilds/guild-1/users/user-42/avatars/a_guildanim.png?size=128"
+    );
+    expect(
+      cdnAvatarUrl({
+        userId: "user-42",
+        guildId: "guild-1",
+        memberAvatar: null,
+        userAvatar: "a_useranim",
+      })
+    ).toBe(
+      "https://cdn.discordapp.com/avatars/user-42/a_useranim.png?size=128"
+    );
+
+    const webhookSends = [];
+    const displayAvatarCalls = [];
+    const reusableWebhook = {
+      id: "wh-bot",
+      name: GAMEBOT_WEBHOOK_NAME,
+      token: "secret-wh-token",
+      owner: { id: "bot-1" },
+      applicationId: "bot-1",
+      send: async (payload) => {
+        webhookSends.push(payload);
+      },
+    };
+    const parentChannel = {
+      id: "parent-1",
+      guildId: "guild-1",
+      guild: { members: { me: { id: "bot-1" } } },
+      permissionsFor: () => ({
+        has: (flag) => flag === PermissionFlagsBits.ManageWebhooks,
+      }),
+      fetchWebhooks: async () => [reusableWebhook],
+      createWebhook: async () => reusableWebhook,
+    };
+    const threadChannel = {
+      id: "thread-1",
+      guildId: "guild-1",
+      parentId: "parent-1",
+      parent: parentChannel,
+      type: ChannelType.PublicThread,
+      isThread: () => true,
+      send: async () => {
+        throw new Error("should not fall back");
+      },
+    };
+    const cachedMember = {
+      displayName: "Animated Player",
+      displayAvatarURL: (opts) => {
+        displayAvatarCalls.push(opts);
+        return "https://cdn.discordapp.com/avatars/user-42/a_cached.png?size=128";
+      },
+    };
+
+    const app = createEmbeddedApp({
+      clientId: "test-client",
+      clientSecret: "test-secret",
+      botToken: "bot-token",
+      discordClient: {
+        user: { id: "bot-1" },
+        token: "bot-token",
+        guilds: {
+          cache: new Map([
+            [
+              "guild-1",
+              {
+                members: {
+                  cache: new Map([["user-42", cachedMember]]),
+                },
+              },
+            ],
+          ]),
+        },
+        channels: { cache: new Map([["thread-1", threadChannel]]) },
+      },
+      getGameData: async () => makeGameData("user-42"),
+      fetchImpl: makeDiscordGuardFetch({
+        user: {
+          id: "user-42",
+          username: "player42",
+          global_name: "Player 42",
+          avatar: null,
+        },
+        member: {
+          user: { id: "user-42", username: "player42", global_name: "Player 42" },
+          nick: null,
+          avatar: null,
+          roles: [],
+        },
+      }),
+    });
+
+    await withServer(app, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/game/chat`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          guildId: "guild-1",
+          channelId: "thread-1",
+          message: "Animated avatar fallback check",
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, delivery: "webhook" });
+      expect(displayAvatarCalls).toEqual([
+        { extension: "png", forceStatic: true, size: 128 },
+      ]);
+      expect(webhookSends[0].avatarURL).toBe(
+        "https://cdn.discordapp.com/avatars/user-42/a_cached.png?size=128"
+      );
     });
   });
 });
