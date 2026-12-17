@@ -473,6 +473,82 @@ describe("embedded suggestions API", () => {
       "Second concurrent suggestion",
     ]);
   });
+
+  test("/suggest autocomplete strips newlines and clamps choice names to 100 chars", async () => {
+    await withHarness(
+      {
+        isAutocomplete: true,
+        options: {
+          subcommand: "vote",
+          strings: { suggestion: "" },
+        },
+      },
+      async (harness) => {
+        harness.seedCollection(
+          SUGGESTIONS_COLLECTION,
+          {
+            suggestions: [
+              {
+                id: "multiline-id",
+                user: "Alice",
+                userId: "u1",
+                suggestion: `layout\nbreaks the picker ${"x".repeat(120)}`,
+                status: SUGGESTION_STATUS.SUGGESTED,
+                votes: { count: 12345, voters: [] },
+              },
+            ],
+          },
+          {
+            serverId: GLOBAL_SUGGESTIONS_GUILD_ID,
+            channel: SUGGESTIONS_CHANNEL_ID,
+          }
+        );
+
+        const command = new Suggest(harness.client);
+        await command.execute(harness.interaction);
+
+        expect(harness.calls.respond).toHaveLength(1);
+        const choice = harness.calls.respond[0][0];
+        expect(choice.value).toBe("multiline-id");
+        expect(choice.name).not.toMatch(/[\r\n]/);
+        expect(choice.name.length).toBeLessThanOrEqual(100);
+      }
+    );
+  });
+
+  test("/suggest list keeps embed description within Discord 4096-char limit for max-length rows", async () => {
+    await withHarness(
+      { options: { subcommand: "list" } },
+      async (harness) => {
+        const longSuggestions = Array.from({ length: 10 }, (_, idx) => ({
+          id: `long-${idx}`,
+          user: `Player ${idx}`,
+          userId: `u-${idx}`,
+          suggestion: `Line 1\nLine 2 ${"a".repeat(980)}`,
+          status: SUGGESTION_STATUS.SUGGESTED,
+          votes: { count: idx, voters: [] },
+        }));
+
+        harness.seedCollection(
+          SUGGESTIONS_COLLECTION,
+          { suggestions: longSuggestions },
+          {
+            serverId: GLOBAL_SUGGESTIONS_GUILD_ID,
+            channel: SUGGESTIONS_CHANNEL_ID,
+          }
+        );
+
+        const command = new Suggest(harness.client);
+        await command.execute(harness.interaction);
+
+        expect(harness.calls.editReply).toHaveLength(1);
+        const description = harness.calls.editReply[0].embeds[0].description;
+        expect(description.length).toBeLessThanOrEqual(4096);
+        expect(description).toContain("Player 9: Line 1 Line 2");
+        expect(description).toContain("...");
+      }
+    );
+  });
 });
 
 describe("embedded client feedback drawer", () => {

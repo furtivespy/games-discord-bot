@@ -33,6 +33,9 @@ const ACTIVE_STATUSES = [SUGGESTION_STATUS.SUGGESTED, SUGGESTION_STATUS.IN_PROGR
 
 // Pagination
 const SUGGESTIONS_PER_PAGE = 10;
+const MAX_AUTOCOMPLETE_NAME_CHARS = 100;
+const MAX_LIST_SUGGESTION_CHARS = 300;
+const MAX_EMBED_DESCRIPTION_CHARS = 4096;
 
 class Suggest extends SlashCommand {
   constructor(client) {
@@ -204,10 +207,19 @@ class Suggest extends SlashCommand {
           .slice(0, 25); // Limit to 25 results
 
         await interaction.respond(
-          filteredSuggestions.map(s => ({
-            name: `${STATUS_EMOJIS[s.status]} ${s.suggestion.slice(0, 80)}${s.suggestion.length > 80 ? '...' : ''} (${s.votes.count} votes)`,
-            value: s.id
-          }))
+          filteredSuggestions.map(s => {
+            const prefix = `${STATUS_EMOJIS[s.status] || ''} `;
+            const suffix = ` (${s.votes?.count ?? 0} votes)`;
+            const maxTextLen = Math.max(1, MAX_AUTOCOMPLETE_NAME_CHARS - prefix.length - suffix.length);
+            const singleLine = String(s.suggestion || '').replace(/\s+/g, ' ').trim();
+            const clamped = singleLine.length > maxTextLen
+              ? `${singleLine.slice(0, Math.max(0, maxTextLen - 3))}...`
+              : singleLine;
+            return {
+              name: `${prefix}${clamped}${suffix}`.slice(0, MAX_AUTOCOMPLETE_NAME_CHARS),
+              value: s.id
+            };
+          })
         );
         return;
       }
@@ -376,11 +388,18 @@ class Suggest extends SlashCommand {
       suggestions += paginatedSuggestions.map(suggestion => {
         const voteCount = suggestion.votes?.count || 0;
         const status = suggestion.status || SUGGESTION_STATUS.SUGGESTED;
-        return ` - ${STATUS_EMOJIS[status]} ${suggestion.user}: ${suggestion.suggestion} (👍 ${voteCount})`;
+        const singleLine = String(suggestion.suggestion || '').replace(/\r?\n+/g, ' ').trim();
+        const displayText = singleLine.length > MAX_LIST_SUGGESTION_CHARS
+          ? `${singleLine.slice(0, MAX_LIST_SUGGESTION_CHARS - 3)}...`
+          : singleLine;
+        return ` - ${STATUS_EMOJIS[status]} ${suggestion.user}: ${displayText} (👍 ${voteCount})`;
       }).join("\n");
 
       if (paginatedSuggestions.length === 0) {
         suggestions += "\nNo suggestions found.";
+      }
+      if (suggestions.length > MAX_EMBED_DESCRIPTION_CHARS) {
+        suggestions = `${suggestions.slice(0, MAX_EMBED_DESCRIPTION_CHARS - 3)}...`;
       }
 
       let embedItem = {
