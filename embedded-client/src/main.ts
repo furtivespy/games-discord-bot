@@ -2143,6 +2143,7 @@ async function submitVisualSuggestion(text: string): Promise<FeedbackSubmitResul
     return { ok: false, message: feedbackErrorMessage("unauthorized") };
   }
   try {
+    const guildId = session.guildId || session.config.guildId || undefined;
     const response = await fetch(
       suggestionsRequestUrl(session.config.apiHost, window.location.protocol),
       {
@@ -2151,16 +2152,23 @@ async function submitVisualSuggestion(text: string): Promise<FeedbackSubmitResul
           Authorization: `Bearer ${session.accessToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ suggestion: text }),
+        body: JSON.stringify({
+          suggestion: text,
+          ...(guildId ? { guildId } : {}),
+        }),
       }
     );
-    let payload: { error?: string; message?: string } = {};
+    let payload: { ok?: boolean; error?: string; message?: string } = {};
     try {
-      payload = (await response.json()) as { error?: string; message?: string };
+      payload = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
     } catch {
       payload = {};
     }
-    if (!response.ok) {
+    if (!response.ok || payload.ok !== true) {
       return {
         ok: false,
         message: feedbackErrorMessage(payload.error, payload.message),

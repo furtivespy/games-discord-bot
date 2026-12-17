@@ -95,6 +95,30 @@ function displayNameFromDiscordUser(user) {
   return null;
 }
 
+async function resolveSuggestionDisplayName({ discordClient, guildId, user }) {
+  const cleanGuildId = sanitizeHostChannelId(guildId);
+  if (cleanGuildId && user?.id && discordClient?.guilds) {
+    try {
+      let guild = discordClient.guilds.cache?.get?.(cleanGuildId) || null;
+      if (!guild && typeof discordClient.guilds.fetch === "function") {
+        guild = await discordClient.guilds.fetch(cleanGuildId);
+      }
+      if (guild?.members) {
+        let member = guild.members.cache?.get?.(user.id) || null;
+        if (!member && typeof guild.members.fetch === "function") {
+          member = await guild.members.fetch(user.id);
+        }
+        if (typeof member?.displayName === "string" && member.displayName.trim()) {
+          return member.displayName.trim();
+        }
+      }
+    } catch {
+      // Fall back to the Discord user's global_name / username.
+    }
+  }
+  return displayNameFromDiscordUser(user) || "Unknown User";
+}
+
 function isDiscordProxyHost(host) {
   const hostname = String(host || "")
     .split(":")[0]
@@ -864,9 +888,14 @@ function createEmbeddedApp({
     }
 
     try {
+      const displayName = await resolveSuggestionDisplayName({
+        discordClient,
+        guildId: req.body?.guildId,
+        user,
+      });
       const { suggestion: created } = await addGlobalSuggestion({
         suggestion: validation.text,
-        user: displayNameFromDiscordUser(user) || "Unknown User",
+        user: displayName,
         userId: user.id,
         discordClient,
         gameStore,

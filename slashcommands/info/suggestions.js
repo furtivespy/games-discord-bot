@@ -10,6 +10,7 @@ const {
   addGlobalSuggestion,
   defaultSuggestionsObject,
   migrateSuggestion,
+  withSuggestionsLock,
 } = require("../../modules/suggestions");
 
 // Status colors for embeds (decimal values)
@@ -212,35 +213,38 @@ class Suggest extends SlashCommand {
       }
 
       const subcommand = interaction.options.getSubcommand();
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-      const [, rawSuggestionData] = await Promise.all([
-        interaction.deferReply({ flags: MessageFlags.Ephemeral }),
-        this.client.getGameDataV2(
+      const loadAndMigrateSuggestions = async () => {
+        const rawSuggestionData = await this.client.getGameDataV2(
           GLOBAL_SUGGESTIONS_GUILD_ID,
           "suggest",
           SUGGESTIONS_CHANNEL_ID
-        )
-      ]);
-      let suggestionData = Object.assign(
-        {},
-        cloneDeep(defaultSuggestionsObject),
-        rawSuggestionData
-      );
+        );
+        const data = Object.assign(
+          {},
+          cloneDeep(defaultSuggestionsObject),
+          rawSuggestionData
+        );
 
-      // Migrate any existing suggestions that don't have all fields
-      if (suggestionData.suggestions.length > 0) {
-        const migratedSuggestions = suggestionData.suggestions.map(s => this.migrateSuggestion(s));
-        if (JSON.stringify(migratedSuggestions) !== JSON.stringify(suggestionData.suggestions)) {
-          suggestionData.suggestions = migratedSuggestions;
-          await this.client.setGameDataV2(
-            GLOBAL_SUGGESTIONS_GUILD_ID,
-            "suggest",
-            SUGGESTIONS_CHANNEL_ID,
-            suggestionData
-          );
-          this.client.logger.log('Migrated suggestions data to new format', 'debug');
+        // Migrate any existing suggestions that don't have all fields
+        if (data.suggestions.length > 0) {
+          const migratedSuggestions = data.suggestions.map(s => this.migrateSuggestion(s));
+          if (JSON.stringify(migratedSuggestions) !== JSON.stringify(data.suggestions)) {
+            data.suggestions = migratedSuggestions;
+            await this.client.setGameDataV2(
+              GLOBAL_SUGGESTIONS_GUILD_ID,
+              "suggest",
+              SUGGESTIONS_CHANNEL_ID,
+              data
+            );
+            this.client.logger.log('Migrated suggestions data to new format', 'debug');
+          }
         }
-      }
+        return data;
+      };
+
+      let suggestionData;
 
       if (subcommand === 'add') {
         const suggestion = interaction.options.getString('suggestion');
@@ -251,45 +255,49 @@ class Suggest extends SlashCommand {
           discordClient: this.client,
           notifyClient: interaction.client,
           logger: this.client.logger,
-          existingData: suggestionData,
         });
         suggestionData = added.suggestionData;
       } else if (subcommand === 'vote') {
         const suggestionId = interaction.options.getString('suggestion');
         const userId = interaction.user.id;
-        
-        // Find the suggestion
-        const suggestionIndex = suggestionData.suggestions.findIndex(s => s.id === suggestionId);
-        if (suggestionIndex === -1) {
+        let replyMessage = null;
+
+        const result = await withSuggestionsLock(async () => {
+          const data = await loadAndMigrateSuggestions();
+          const suggestionIndex = data.suggestions.findIndex(s => s.id === suggestionId);
+          if (suggestionIndex === -1) {
+            return { notFound: true, data };
+          }
+
+          const suggestion = data.suggestions[suggestionIndex];
+          if (suggestion.votes.voters.includes(userId)) {
+            suggestion.votes.voters = suggestion.votes.voters.filter(id => id !== userId);
+            suggestion.votes.count = Math.max(0, suggestion.votes.count - 1);
+            suggestion.updatedAt = new Date();
+            replyMessage = 'Your vote has been removed.';
+          } else {
+            suggestion.votes.voters.push(userId);
+            suggestion.votes.count = suggestion.votes.count + 1;
+            suggestion.updatedAt = new Date();
+            replyMessage = 'Your vote has been added!';
+          }
+
+          data.suggestions[suggestionIndex] = suggestion;
+          await this.client.setGameDataV2(
+            GLOBAL_SUGGESTIONS_GUILD_ID,
+            "suggest",
+            SUGGESTIONS_CHANNEL_ID,
+            data
+          );
+          return { notFound: false, data };
+        });
+
+        if (result.notFound) {
           await interaction.editReply({ content: 'Could not find that suggestion.'});
           return;
         }
-
-        const suggestion = suggestionData.suggestions[suggestionIndex];
-        
-        // Check if user has already voted
-        if (suggestion.votes.voters.includes(userId)) {
-          // Remove vote
-          suggestion.votes.voters = suggestion.votes.voters.filter(id => id !== userId);
-          suggestion.votes.count = Math.max(0, suggestion.votes.count - 1);
-          suggestion.updatedAt = new Date();
-          await interaction.editReply({ content: 'Your vote has been removed.'});
-        } else {
-          // Add vote
-          suggestion.votes.voters.push(userId);
-          suggestion.votes.count = suggestion.votes.count + 1;
-          suggestion.updatedAt = new Date();
-          await interaction.editReply({ content: 'Your vote has been added!'});
-        }
-
-        // Update the suggestion in the data
-        suggestionData.suggestions[suggestionIndex] = suggestion;
-        await this.client.setGameDataV2(
-          GLOBAL_SUGGESTIONS_GUILD_ID,
-          "suggest",
-          SUGGESTIONS_CHANNEL_ID,
-          suggestionData
-        );
+        suggestionData = result.data;
+        await interaction.editReply({ content: replyMessage });
       } else if (subcommand === 'status') {
         // Check if user is admin
         if (interaction.user.id !== ADMIN_USER_ID || interaction.member.permissions.level < 3) {
@@ -299,37 +307,45 @@ class Suggest extends SlashCommand {
 
         const suggestionId = interaction.options.getString('suggestion');
         const newStatus = interaction.options.getString('status');
-        
-        // Find the suggestion
-        const suggestionIndex = suggestionData.suggestions.findIndex(s => s.id === suggestionId);
-        if (suggestionIndex === -1) {
+
+        const result = await withSuggestionsLock(async () => {
+          const data = await loadAndMigrateSuggestions();
+          const suggestionIndex = data.suggestions.findIndex(s => s.id === suggestionId);
+          if (suggestionIndex === -1) {
+            return { notFound: true, data };
+          }
+
+          const suggestion = data.suggestions[suggestionIndex];
+          const oldStatus = suggestion.status;
+          suggestion.status = newStatus;
+          suggestion.updatedAt = new Date();
+          data.suggestions[suggestionIndex] = suggestion;
+          await this.client.setGameDataV2(
+            GLOBAL_SUGGESTIONS_GUILD_ID,
+            "suggest",
+            SUGGESTIONS_CHANNEL_ID,
+            data
+          );
+          return { notFound: false, data, suggestion, oldStatus };
+        });
+
+        if (result.notFound) {
           await interaction.editReply({ content: 'Could not find that suggestion.'});
           return;
         }
-
-        const suggestion = suggestionData.suggestions[suggestionIndex];
-        const oldStatus = suggestion.status;
-        
-        // Update status
-        suggestion.status = newStatus;
-        suggestion.updatedAt = new Date();
-        suggestionData.suggestions[suggestionIndex] = suggestion;
-        await this.client.setGameDataV2(
-          GLOBAL_SUGGESTIONS_GUILD_ID,
-          "suggest",
-          SUGGESTIONS_CHANNEL_ID,
-          suggestionData
-        );
+        suggestionData = result.data;
 
         // Try to notify the original suggester
         try {
-          const suggester = await interaction.client.users.fetch(suggestion.userId);
-          await suggester.send(`Your suggestion "${suggestion.suggestion}" has been updated from ${STATUS_EMOJIS[oldStatus]} ${oldStatus} to ${STATUS_EMOJIS[newStatus]} ${newStatus}`);
+          const suggester = await interaction.client.users.fetch(result.suggestion.userId);
+          await suggester.send(`Your suggestion "${result.suggestion.suggestion}" has been updated from ${STATUS_EMOJIS[result.oldStatus]} ${result.oldStatus} to ${STATUS_EMOJIS[newStatus]} ${newStatus}`);
         } catch (e) {
           this.client.logger.log('Failed to send status update notification: ' + e, 'error');
         }
 
-        await interaction.editReply({ content: `Status updated from ${STATUS_EMOJIS[oldStatus]} ${oldStatus} to ${STATUS_EMOJIS[newStatus]} ${newStatus}`});
+        await interaction.editReply({ content: `Status updated from ${STATUS_EMOJIS[result.oldStatus]} ${result.oldStatus} to ${STATUS_EMOJIS[newStatus]} ${newStatus}`});
+      } else {
+        suggestionData = await withSuggestionsLock(loadAndMigrateSuggestions);
       }
 
       // Show suggestions list for all commands

@@ -42,6 +42,17 @@ const defaultSuggestionsObject = {
   suggestions: [],
 };
 
+let suggestionsWriteQueue = Promise.resolve();
+
+function withSuggestionsLock(fn) {
+  const run = suggestionsWriteQueue.then(fn, fn);
+  suggestionsWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 function migrateSuggestion(oldSuggestion) {
   if (oldSuggestion.id) {
     return oldSuggestion;
@@ -180,43 +191,51 @@ async function addGlobalSuggestion({
   getGameData,
   setGameData,
   logger,
-  existingData,
   notifyClient,
 } = {}) {
-  const suggestionData = existingData
-    ? normalizeSuggestionsData(existingData)
-    : normalizeSuggestionsData(
+  const displayName =
+    typeof user === "string" && user.trim() ? user.trim() : "Unknown User";
+
+  const { newSuggestion, suggestionData } = await withSuggestionsLock(
+    async () => {
+      const suggestionData = normalizeSuggestionsData(
         await readRawSuggestionsData({ discordClient, gameStore, getGameData })
       );
 
-  if (suggestionData.suggestions.length > 0) {
-    suggestionData.suggestions = suggestionData.suggestions.map((s) =>
-      migrateSuggestion(s)
-    );
-  }
+      if (suggestionData.suggestions.length > 0) {
+        suggestionData.suggestions = suggestionData.suggestions.map((s) =>
+          migrateSuggestion(s)
+        );
+      }
 
-  const now = new Date();
-  const displayName =
-    typeof user === "string" && user.trim() ? user.trim() : "Unknown User";
-  const newSuggestion = Object.assign({}, cloneDeep(defaultSuggestionObject), {
-    id: nanoid(),
-    user: displayName,
-    userId: String(userId || ""),
-    suggestion,
-    createdAt: now,
-    updatedAt: now,
-  });
+      const now = new Date();
+      const newSuggestion = Object.assign(
+        {},
+        cloneDeep(defaultSuggestionObject),
+        {
+          id: nanoid(),
+          user: displayName,
+          userId: String(userId || ""),
+          suggestion,
+          createdAt: now,
+          updatedAt: now,
+        }
+      );
 
-  suggestionData.suggestions.push(newSuggestion);
-  const persisted = await persistSuggestionsData({
-    discordClient,
-    gameStore,
-    setGameData,
-    suggestionData,
-  });
-  if (!persisted) {
-    throw new Error("suggestions_store_unavailable");
-  }
+      suggestionData.suggestions.push(newSuggestion);
+      const persisted = await persistSuggestionsData({
+        discordClient,
+        gameStore,
+        setGameData,
+        suggestionData,
+      });
+      if (!persisted) {
+        throw new Error("suggestions_store_unavailable");
+      }
+
+      return { newSuggestion, suggestionData };
+    }
+  );
 
   await notifyAdminOfSuggestion({
     discordClient: notifyClient || discordClient,
@@ -246,4 +265,5 @@ module.exports = {
   persistSuggestionsData,
   readRawSuggestionsData,
   validateSuggestionText,
+  withSuggestionsLock,
 };

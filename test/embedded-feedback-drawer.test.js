@@ -14,6 +14,7 @@ const {
   SUGGESTION_STATUS,
   SUGGESTIONS_CHANNEL_ID,
   SUGGESTIONS_COLLECTION,
+  addGlobalSuggestion,
   validateSuggestionText,
 } = require("../modules/suggestions");
 const GameStore = require("../db/gameStore");
@@ -376,6 +377,101 @@ describe("embedded suggestions API", () => {
       error: "suggestion_too_long",
       maxLength: SUGGESTION_MAX_LENGTH,
     });
+  });
+
+  test("POST /api/suggestions prefers guild member displayName when guildId is provided", async () => {
+    const saved = [];
+    const discordClient = {
+      guilds: {
+        cache: new Map([
+          [
+            "guild-123",
+            {
+              members: {
+                cache: new Map([
+                  ["user-42", { displayName: "Server Nickname" }],
+                ]),
+              },
+            },
+          ],
+        ]),
+      },
+      getGameDataV2: async () => ({ suggestions: [] }),
+      setGameDataV2: async (_g, _c, _ch, data) => {
+        saved.push(data);
+      },
+      logger: { log: () => {} },
+    };
+
+    const fetchImpl = async (url) => {
+      if (String(url) === DISCORD_ME_URL) {
+        return jsonResponse(200, {
+          id: "user-42",
+          username: "player42",
+          global_name: "Global Name",
+        });
+      }
+      return jsonResponse(404, {});
+    };
+
+    const app = createEmbeddedApp({
+      clientId: "test-client",
+      clientSecret: "test-secret",
+      discordClient,
+      fetchImpl,
+    });
+
+    await withServer(app, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/suggestions`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          suggestion: "Use my guild nickname",
+          guildId: "guild-123",
+        }),
+      });
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.suggestion.user).toBe("Server Nickname");
+      expect(saved[0].suggestions[0].user).toBe("Server Nickname");
+    });
+  });
+
+  test("addGlobalSuggestion serializes concurrent writes so no suggestion is lost", async () => {
+    let persisted = { suggestions: [] };
+    const getGameData = async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      return JSON.parse(JSON.stringify(persisted));
+    };
+    const setGameData = async (_g, _c, _ch, data) => {
+      await new Promise((r) => setTimeout(r, 10));
+      persisted = JSON.parse(JSON.stringify(data));
+    };
+
+    await Promise.all([
+      addGlobalSuggestion({
+        suggestion: "First concurrent suggestion",
+        user: "Alice",
+        userId: "u1",
+        getGameData,
+        setGameData,
+      }),
+      addGlobalSuggestion({
+        suggestion: "Second concurrent suggestion",
+        user: "Bob",
+        userId: "u2",
+        getGameData,
+        setGameData,
+      }),
+    ]);
+
+    expect(persisted.suggestions.map((s) => s.suggestion)).toEqual([
+      "First concurrent suggestion",
+      "Second concurrent suggestion",
+    ]);
   });
 });
 
