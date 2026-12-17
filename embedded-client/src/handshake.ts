@@ -101,6 +101,10 @@ export function suggestionsRequestUrl(apiHost: string, protocol: string): string
   return apiUrl(apiHost, protocol, "/api/suggestions");
 }
 
+export function chatRequestUrl(apiHost: string, protocol: string): string {
+  return apiUrl(apiHost, protocol, "/api/game/chat");
+}
+
 export function gamesRequestUrl(
   apiHost: string,
   protocol: string,

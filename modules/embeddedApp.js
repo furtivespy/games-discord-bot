@@ -47,6 +47,11 @@ const {
   hasSuggestionsStore,
   validateSuggestionText,
 } = require("./suggestions");
+const {
+  chatErrorMessage,
+  sendVisualChatMessage,
+  validateChatMessage,
+} = require("./embeddedChat");
 
 const DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token";
 const DISCORD_ME_URL = "https://discord.com/api/v10/users/@me";
@@ -411,6 +416,7 @@ function createEmbeddedApp({
   const hostImageLookupCache = createDiscordLookupCache({
     ttlMs: HOST_IMAGE_CACHE_TTL_MS,
   });
+  const inflightWebhooks = new Map();
 
   const app = express();
   app.disable("x-powered-by");
@@ -927,6 +933,113 @@ function createEmbeddedApp({
   }
 
   app.post(["/api/suggestions", "/.proxy/api/suggestions"], sendSuggestion);
+
+  async function sendGameChat(req, res) {
+    const accessToken = bearerTokenFromHeader(req.get("authorization"));
+    const requestedChannelId = sanitizeHostChannelId(req.body?.channelId);
+    const requestedGuildId = sanitizeHostChannelId(req.body?.guildId);
+
+    if (mockEnabled) {
+      if (accessToken !== MOCK_ACCESS_TOKEN) {
+        res.status(401).json({
+          error: "unauthorized",
+          message: chatErrorMessage("unauthorized"),
+        });
+        return;
+      }
+      const validation = validateChatMessage(req.body?.message);
+      if (!validation.ok) {
+        res.status(400).json({
+          error: validation.error,
+          message: chatErrorMessage(validation.error),
+        });
+        return;
+      }
+      const result = mockSession.addChatMessage({
+        fixture: req.body?.fixture || firstQueryValue(req.query?.fixture),
+        channelId: requestedChannelId || resolvedMockChannelId,
+        guildId: requestedGuildId || resolvedMockGuildId,
+        text: validation.text,
+      });
+      res.status(result.status).json(result.body);
+      return;
+    }
+
+    if (!accessToken) {
+      res.status(401).json({
+        error: "unauthorized",
+        message: chatErrorMessage("unauthorized"),
+      });
+      return;
+    }
+    const user = await resolveDiscordUser({
+      accessToken,
+      fetchImpl,
+      cache: discordUserCache,
+      logger,
+    });
+    if (!user?.id) {
+      res.status(401).json({
+        error: "unauthorized",
+        message: chatErrorMessage("unauthorized"),
+      });
+      return;
+    }
+    const validation = validateChatMessage(req.body?.message);
+    if (!validation.ok) {
+      res.status(400).json({
+        error: validation.error,
+        message: chatErrorMessage(validation.error),
+      });
+      return;
+    }
+    if (!requestedGuildId) {
+      res.status(400).json({
+        error: "missing_guild",
+        message: chatErrorMessage("missing_guild"),
+      });
+      return;
+    }
+    if (!requestedChannelId) {
+      res.status(400).json({
+        error: "missing_channel",
+        message: chatErrorMessage("missing_channel"),
+      });
+      return;
+    }
+    const guard = await requiredDiscordAccessGuard({
+      fetchImpl,
+      botToken,
+      discordClient,
+      guildId: requestedGuildId,
+      channelId: requestedChannelId,
+      userId: user.id,
+      lookupCache: discordLookupCache,
+    });
+    if (!guard.ok) {
+      res.status(guard.status).json({
+        ...guard.body,
+        message: chatErrorMessage(guard.body?.error),
+      });
+      return;
+    }
+
+    const result = await sendVisualChatMessage({
+      discordClient,
+      gameStore,
+      getGameData,
+      guildId: requestedGuildId,
+      channelId: requestedChannelId,
+      user,
+      member: guard.member,
+      message: validation.text,
+      logger,
+      inflightWebhooks,
+    });
+    res.status(result.status).json(result.body);
+  }
+
+  app.post(["/api/game/chat", "/.proxy/api/game/chat"], sendGameChat);
 
   app.get(
     [CARD_IMAGE_PATH, `/.proxy${CARD_IMAGE_PATH}`],
