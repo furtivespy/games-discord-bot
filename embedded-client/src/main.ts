@@ -343,7 +343,7 @@ function setTableVisible(visible: boolean) {
   if (table) table.hidden = !visible;
   chatDrawer?.setVisible(visible);
   if (!visible) {
-    chatDrawer?.clearStatus();
+    chatDrawer?.reset();
     stopSnapshotPolling();
     pendingSnapshot = null;
     resetHistoryHighlightState();

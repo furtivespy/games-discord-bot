@@ -2,6 +2,7 @@
 
 const { ChannelType, PermissionFlagsBits } = require("discord.js");
 const {
+  GAME_COLLECTION,
   isMissingGame,
   resolveGetGameData,
   userIsPlayer,
@@ -274,7 +275,7 @@ async function sendVisualChatMessage({
   let gameData = null;
   if (typeof loadGame === "function") {
     try {
-      gameData = await loadGame(guildId, channelId);
+      gameData = await loadGame(guildId, GAME_COLLECTION, channelId);
     } catch (err) {
       logger?.log?.(
         `Visual chat game lookup failed for ${channelId}: ${err?.message || err}`,

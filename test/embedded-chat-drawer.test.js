@@ -8,6 +8,9 @@ const {
 } = require("../modules/embeddedApp");
 const { MOCK_ACCESS_TOKEN } = require("../modules/embeddedAppMock");
 const {
+  GAME_COLLECTION,
+} = require("../modules/embeddedGames");
+const {
   CHAT_MESSAGE_MAX_LENGTH,
   GAMEBOT_WEBHOOK_NAME,
   formatFallbackChatContent,
@@ -586,7 +589,7 @@ describe("embedded chat API", () => {
         token: "bot-token",
         channels: { cache: new Map() },
       },
-      getGameData: async (_g, channelId) =>
+      getGameData: async (_g, _collection, channelId) =>
         channelId === "thread-other" ? makeGameData("other-user") : null,
       fetchImpl: makeDiscordGuardFetch({ channelId: "thread-other" }),
     });
@@ -692,6 +695,123 @@ describe("embedded chat API", () => {
       expect(noGame.status).toBe(404);
     });
   });
+
+  test("resolves games through 3-arg discordClient.getGameDataV2 (production loader path)", async () => {
+    const channelSends = [];
+    const lookupCalls = [];
+    const threadChannel = {
+      id: "thread-live",
+      guildId: "guild-1",
+      parentId: "parent-1",
+      parent: {
+        id: "parent-1",
+        guildId: "guild-1",
+        permissionsFor: () => ({ has: () => false }),
+      },
+      type: ChannelType.PublicThread,
+      isThread: () => true,
+      send: async (payload) => {
+        channelSends.push(payload);
+      },
+    };
+    const missingChannel = {
+      id: "thread-missing",
+      guildId: "guild-1",
+      parentId: "parent-1",
+      type: ChannelType.PublicThread,
+      isThread: () => true,
+      send: async () => {},
+    };
+
+    const discordClient = {
+      user: { id: "bot-1" },
+      token: "bot-token",
+      getGameDataV2: async (guildId, collection, channelId) => {
+        lookupCalls.push({ guildId, collection, channelId });
+        if (
+          guildId === "guild-1" &&
+          collection === GAME_COLLECTION &&
+          channelId === "thread-live"
+        ) {
+          return makeGameData("user-42");
+        }
+        return null;
+      },
+      channels: {
+        cache: new Map([
+          ["thread-live", threadChannel],
+          ["thread-missing", missingChannel],
+        ]),
+      },
+    };
+
+    const baseFetch = makeDiscordGuardFetch({ channelId: "thread-live" });
+    const fetchImpl = async (url) => {
+      if (String(url).endsWith("/channels/thread-missing")) {
+        return jsonResponse(200, {
+          id: "thread-missing",
+          guild_id: "guild-1",
+          parent_id: "parent-1",
+          type: ChannelType.PublicThread,
+        });
+      }
+      return baseFetch(url);
+    };
+
+    const app = createEmbeddedApp({
+      clientId: "test-client",
+      clientSecret: "test-secret",
+      botToken: "bot-token",
+      discordClient,
+      fetchImpl,
+    });
+
+    await withServer(app, async (baseUrl) => {
+      const okRes = await fetch(`${baseUrl}/api/game/chat`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          guildId: "guild-1",
+          channelId: "thread-live",
+          message: "Using real 3-arg loader",
+        }),
+      });
+      expect(okRes.status).toBe(200);
+      expect(await okRes.json()).toEqual({ ok: true, delivery: "bot" });
+      expect(channelSends).toHaveLength(1);
+
+      const missingRes = await fetch(`${baseUrl}/api/game/chat`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          guildId: "guild-1",
+          channelId: "thread-missing",
+          message: "No game here",
+        }),
+      });
+      expect(missingRes.status).toBe(404);
+      expect((await missingRes.json()).error).toBe("no_game");
+
+      expect(lookupCalls).toEqual([
+        {
+          guildId: "guild-1",
+          collection: GAME_COLLECTION,
+          channelId: "thread-live",
+        },
+        {
+          guildId: "guild-1",
+          collection: GAME_COLLECTION,
+          channelId: "thread-missing",
+        },
+      ]);
+    });
+  });
 });
 
 describe("chat drawer client module", () => {
@@ -789,6 +909,45 @@ describe("chat drawer client module", () => {
     expect(controller.isOpen()).toBe(false);
     expect(elements["chat-drawer"].hasAttribute("inert")).toBe(true);
     expect(elements["chat-toggle"].focused).toBe(true);
+  });
+
+  test("reset clears draft and ignores stale in-flight completion across game switches", async () => {
+    const { doc, elements } = makeFakeDrawersDoc();
+    let resolveStale;
+
+    const controller = bindChatDrawer(
+      doc,
+      () =>
+        new Promise((resolve) => {
+          resolveStale = resolve;
+        })
+    );
+
+    controller.setVisible(true);
+    controller.setOpen(true);
+    elements["chat-input"].value = "Message for Game A";
+    elements["chat-form"].dispatch("submit");
+    expect(elements["chat-submit"].disabled).toBe(true);
+
+    // Simulate switching games while Game A's POST is still in flight
+    controller.setVisible(false);
+    controller.reset();
+    expect(elements["chat-input"].value).toBe("");
+    expect(elements["chat-submit"].disabled).toBe(false);
+    expect(elements["chat-submit"].textContent).toBe(CHAT_SUBMIT_LABEL);
+    expect(elements["chat-status"].hidden).toBe(true);
+
+    // Game B opens and player starts typing a new draft
+    controller.setVisible(true);
+    controller.setOpen(true);
+    elements["chat-input"].value = "Draft for Game B";
+
+    // Stale Game A request finishes — must NOT clear Game B's draft or write status
+    resolveStale({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(elements["chat-input"].value).toBe("Draft for Game B");
+    expect(elements["chat-status"].hidden).toBe(true);
+    expect(elements["chat-submit"].disabled).toBe(false);
   });
 
   test("only one bottom-right pull-out drawer can be open at a time", () => {

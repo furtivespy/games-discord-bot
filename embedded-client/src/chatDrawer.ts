@@ -23,6 +23,7 @@ export type ChatDrawerController = {
   setOpen: (open: boolean) => void;
   isOpen: () => boolean;
   clearStatus: () => void;
+  reset: () => void;
 };
 
 export type ChatDrawerOptions = {
@@ -83,6 +84,7 @@ export function bindChatDrawer(
 
   let open = false;
   let submitting = false;
+  let submitSeq = 0;
 
   function setStatus(message: string | null, isError = false) {
     if (!statusEl) return;
@@ -133,6 +135,13 @@ export function bindChatDrawer(
     }
   }
 
+  function reset() {
+    submitSeq += 1;
+    setSubmitting(false);
+    setStatus(null);
+    if (input) input.value = "";
+  }
+
   function submitCurrentInput() {
     if (submitting) return;
     const validation = validateChatInput(input?.value ?? "");
@@ -141,10 +150,12 @@ export function bindChatDrawer(
       input?.focus();
       return;
     }
+    const seq = ++submitSeq;
     setStatus(null);
     setSubmitting(true);
     void onSubmit(validation.text)
       .then((result) => {
+        if (seq !== submitSeq) return;
         if (result.ok) {
           if (input) input.value = "";
           setStatus(CHAT_SUCCESS_MESSAGE, false);
@@ -153,9 +164,11 @@ export function bindChatDrawer(
         }
       })
       .catch(() => {
+        if (seq !== submitSeq) return;
         setStatus(CHAT_FAILED_ERROR, true);
       })
       .finally(() => {
+        if (seq !== submitSeq) return;
         setSubmitting(false);
       });
   }
@@ -195,5 +208,6 @@ export function bindChatDrawer(
     setOpen: (next: boolean) => setOpen(next),
     isOpen: () => open,
     clearStatus: () => setStatus(null),
+    reset,
   };
 }
