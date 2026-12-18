@@ -42,6 +42,25 @@ export type CustomDieOption = {
   source?: string;
 };
 
+export type SnapshotDicePoolDie = {
+  id: string;
+  label: string | null;
+  color: string | null;
+  kind: "standard" | "custom";
+  sides: number;
+  customDieName: string | null;
+  value: number | string | null;
+  zone: "active" | "kept" | "platter";
+};
+
+export type SnapshotDicePool = {
+  id: string;
+  name: string;
+  rollCount: number;
+  zones: Array<"active" | "kept" | "platter">;
+  dice: SnapshotDicePoolDie[];
+};
+
 export function parseCustomDiceOptions(value: unknown): CustomDieOption[] {
   if (!Array.isArray(value)) return [];
   const options: CustomDieOption[] = [];

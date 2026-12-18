@@ -14,6 +14,7 @@ export const SNAPSHOT_FIXTURES = [
   "team-game",
   "host-images",
   "hidden-decks",
+  "dice-pool",
   "no-game",
   "not-a-player",
 ] as const;

@@ -2209,3 +2209,228 @@ body {
     transition: none;
   }
 }
+
+/* Dice Pool Tray */
+.dice-pool-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background: rgba(18, 15, 11, 0.72);
+  border: 1.5px solid rgba(201, 162, 39, 0.45);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.dice-pool-tray[hidden] {
+  display: none;
+}
+
+.dice-pool-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+}
+
+.dice-pool-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.dice-pool-title-group h2 {
+  margin: 0;
+}
+
+.dice-pool-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.dice-pool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.dice-pool-action-btn {
+  padding: 0.36rem 0.75rem;
+  border-radius: 7px;
+  border: 1.5px solid rgba(201, 162, 39, 0.65);
+  background: #2b2316;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 120ms ease, transform 120ms ease;
+}
+
+.dice-pool-roll-btn {
+  background: #3f0542;
+  border-color: #d6a9ff;
+  color: #f9ecff;
+}
+
+.dice-pool-action-btn:hover:not(:disabled),
+.dice-pool-action-btn:focus-visible:not(:disabled) {
+  filter: brightness(1.15);
+  outline: none;
+}
+
+.dice-pool-action-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dice-pool-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.dice-pool-tab {
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 162, 39, 0.4);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dice-pool-tab.is-selected {
+  background: rgba(201, 162, 39, 0.25);
+  border-color: var(--panel-edge);
+  color: var(--ink);
+}
+
+.dice-pool-zones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.65rem;
+}
+
+.dice-pool-zone {
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.dice-pool-zone-kept {
+  border-color: rgba(86, 194, 113, 0.45);
+}
+
+.dice-pool-zone-platter {
+  border-color: rgba(114, 168, 255, 0.45);
+}
+
+.dice-pool-zone-title {
+  margin: 0;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.dice-pool-dice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-height: 3.1rem;
+  align-items: center;
+}
+
+.dice-pool-empty {
+  font-size: 0.8rem;
+  color: rgba(203, 185, 146, 0.65);
+  font-style: italic;
+}
+
+.dice-pool-die {
+  min-width: 3.4rem;
+  min-height: 3.4rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 9px;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12rem;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.32);
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.dice-pool-die:hover:not(:disabled),
+.dice-pool-die:focus-visible:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+  outline: none;
+}
+
+.dice-pool-die:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.dice-pool-die-face {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.dice-pool-die-custom .dice-pool-die-face {
+  font-size: 1.05rem;
+}
+
+.dice-pool-die-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  opacity: 0.88;
+  max-width: 5.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dice-pool-color-default { background: #f2ead8; color: #1d150c; border-color: #c9a227; }
+.dice-pool-color-white { background: #f8f9fa; color: #1a1d20; border-color: #cbd3da; }
+.dice-pool-color-yellow { background: #ffd43b; color: #241a00; border-color: #e6ac00; }
+.dice-pool-color-blue { background: #339af0; color: #ffffff; border-color: #74c0fc; }
+.dice-pool-color-green { background: #40c057; color: #0b2410; border-color: #8ce99a; }
+.dice-pool-color-orange { background: #ff922b; color: #241000; border-color: #ffc078; }
+.dice-pool-color-purple { background: #9c36b5; color: #ffffff; border-color: #da77f2; }
+.dice-pool-color-red { background: #e03131; color: #ffffff; border-color: #ffa8a8; }
+.dice-pool-color-black { background: #212529; color: #f8f9fa; border-color: #6c757d; }
+.dice-pool-color-brown { background: #8d5524; color: #fff4e6; border-color: #d4a373; }
+.dice-pool-color-pink { background: #f06595; color: #2b0615; border-color: #fcc2d7; }
+.dice-pool-color-teal { background: #20c997; color: #05261d; border-color: #96f2d7; }
+.dice-pool-color-gold { background: #fab005; color: #241800; border-color: #ffe066; }
+.dice-pool-color-gray { background: #868e96; color: #ffffff; border-color: #ced4da; }
+
+@keyframes dice-pool-tumble {
+  0% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(1.12) rotate(-14deg); }
+  55% { transform: scale(0.95) rotate(12deg); }
+  80% { transform: scale(1.06) rotate(-5deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.dice-pool-die-rolling {
+  animation: dice-pool-tumble 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dice-pool-die-rolling {
+    animation: none;
+  }
+}

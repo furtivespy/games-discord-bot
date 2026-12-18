@@ -1,6 +1,8 @@
 const { snapshotFromGameData, snapshotVersion, userIsPlayer } = require("./embeddedGames");
 const {
+  DICEPOOL_ACTIONS,
   applyVisualCardAction,
+  applyVisualDicePoolAction,
   applyVisualScoreAction,
   createActionIdempotencyCache,
   scoresIdempotencyKey,
@@ -32,6 +34,7 @@ const MOCK_FIXTURE_NAMES = Object.freeze([
   "team-game",
   "host-images",
   "hidden-decks",
+  "dice-pool",
   "no-game",
   "not-a-player",
 ]);
@@ -399,6 +402,38 @@ function teamGameSeed() {
   return seed;
 }
 
+function dicePoolSeed() {
+  const seed = populatedSeed();
+  seed.name = "Clever Dice Table";
+  seed.dicePools = [
+    {
+      id: "pool-clever",
+      name: "That's Pretty Clever",
+      rollCount: 2,
+      zones: ["active", "kept", "platter"],
+      dice: [
+        { id: "1", label: "White", color: "white", kind: "standard", sides: 6, customDieName: null, customSides: null, value: 5, zone: "active" },
+        { id: "2", label: "Yellow", color: "yellow", kind: "standard", sides: 6, customDieName: null, customSides: null, value: 4, zone: "kept" },
+        { id: "3", label: "Blue", color: "blue", kind: "standard", sides: 6, customDieName: null, customSides: null, value: 6, zone: "active" },
+        { id: "4", label: "Green", color: "green", kind: "standard", sides: 6, customDieName: null, customSides: null, value: 2, zone: "platter" },
+        { id: "5", label: "Orange", color: "orange", kind: "standard", sides: 6, customDieName: null, customSides: null, value: 3, zone: "active" },
+        { id: "6", label: "Purple", color: "purple", kind: "standard", sides: 6, customDieName: null, customSides: null, value: 1, zone: "platter" },
+      ],
+    },
+    {
+      id: "pool-weather",
+      name: "Weather Dice",
+      rollCount: 1,
+      zones: ["active", "kept"],
+      dice: [
+        { id: "1", label: "Weather 1", color: "teal", kind: "custom", sides: 6, customDieName: "Weather", customSides: ["☀️", "🌧️", "⛈️", "❄️", "💨", "🌫️"], value: "☀️", zone: "active" },
+        { id: "2", label: "Weather 2", color: "teal", kind: "custom", sides: 6, customDieName: "Weather", customSides: ["☀️", "🌧️", "⛈️", "❄️", "💨", "🌫️"], value: "⛈️", zone: "kept" },
+      ],
+    },
+  ];
+  return seed;
+}
+
 function mockGuildData() {
   return {
     customDice: MOCK_SERVER_CUSTOM_DICE.map((die) => ({
@@ -486,6 +521,7 @@ function createMockGameSession() {
     if (name === "team-game") return teamGameSeed();
     if (name === "host-images") return hostImagesSeed();
     if (name === "hidden-decks") return hiddenDecksSeed();
+    if (name === "dice-pool") return dicePoolSeed();
     return populatedSeed();
   }
 
@@ -561,6 +597,9 @@ function createMockGameSession() {
     sides,
     expression,
     customDie,
+    poolId,
+    dieId,
+    zone,
     requestId,
   } = {}) {
     const name = sanitizeFixtureName(fixture);
@@ -661,8 +700,18 @@ function createMockGameSession() {
           },
         };
       }
+      const guildData = mockGuildData();
       const applied =
-        action === "scores"
+        DICEPOOL_ACTIONS.has(action)
+          ? applyVisualDicePoolAction(gameData, {
+              action,
+              poolId,
+              dieId,
+              zone,
+              guildData,
+              actor: mockActor(),
+            })
+          : action === "scores"
           ? applyVisualScoreAction(gameData, {
               scores,
               actor: mockActor(),
@@ -689,7 +738,6 @@ function createMockGameSession() {
         };
       }
       const hostBoardImages = hostBoardImagesForFixture(name);
-      const guildData = mockGuildData();
       const version = snapshotVersion(gameData, {
         channelId: cid,
         guildId: gid,
@@ -709,6 +757,7 @@ function createMockGameSession() {
           }),
           version,
           message: applied.content,
+          ...(applied.rolledDice ? { rolledDice: applied.rolledDice } : {}),
           channelPosted: true,
         },
       };
@@ -716,7 +765,9 @@ function createMockGameSession() {
     return idempotency.run(requestId, MOCK_USER.id, gid, cid, run, {
       action,
       detail:
-        action === "roll"
+        DICEPOOL_ACTIONS.has(action)
+          ? `${action}:${String(poolId || "")}:${String(dieId || "")}:${String(zone || "")}`
+          : action === "roll"
           ? customDie !== undefined && customDie !== null
             ? `custom:${(parseCustomDieName(customDie) ?? String(customDie).trim()).toLowerCase()}`
             : expression !== undefined && expression !== null

@@ -65,6 +65,13 @@ Server-wide and per-game custom dice: add, remove and list.
 - Seed: guild data with a `customDice` array. Per-game dice need an active game.
 - Reach: `scripts/control-fixtures/dice.js` adds a server die and lists it. `sides` is a comma-separated string, not a number.
 
+## /dicepool
+
+Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with presets (`Yahtzee`, `That's Pretty Clever`, `Qwixx`, `Farkle`), custom specs (standard or custom dice), interactive tray buttons, pure-command fallbacks (`create`, `delete`, `list`, `roll`, `keep`, `unkeep`, `platter`, `reset`, `status`), and visual mode Dice Tray support (FUR-370).
+
+- Seed: an active game in the channel (`ctx.game.createActiveGame()`). Custom-die specs also read `gameData.customDice` and guild data `customDice` (`ctx.stubs.guildStore({ customDice })`).
+- Reach: `test/dicepool-command.test.js` and `test/dice-pools-logic.test.js` cover creation, rolling, keeping, platter, reset, delete, autocomplete, and button interactions. `bun run control browse --path "/?fixture=dice-pool"` renders the visual mode Dice Tray. Real Discord button clicks and embed rendering are for human/QA verification.
+
 ## /game
 
 Create, advance, inspect and finish games: new game, next and reverse turn, status, winner, history, links and images.

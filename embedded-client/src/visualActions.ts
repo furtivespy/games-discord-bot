@@ -236,6 +236,70 @@ export function visualUndoTrickBody(opts: {
   return body;
 }
 
+export function visualDicePoolRollBody(opts: {
+  poolId: string;
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: "dicepool_roll",
+    poolId: opts.poolId,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
+export function visualDicePoolMoveBody(opts: {
+  poolId: string;
+  dieId: string;
+  zone?: "active" | "kept" | "platter";
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: "dicepool_move",
+    poolId: opts.poolId,
+    dieId: opts.dieId,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  if (opts.zone) body.zone = opts.zone;
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
+export function visualDicePoolResetBody(opts: {
+  poolId: string;
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: "dicepool_reset",
+    poolId: opts.poolId,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
 /**
  * HTTP 200 with `{}` or a non-object body is not a table snapshot. Applying it
  * would wipe the hand/board via `asCardList(undefined) === []`.

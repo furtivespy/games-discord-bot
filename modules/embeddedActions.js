@@ -6,6 +6,7 @@ const GameHelper = require("./GlobalGameHelper");
 const GameStatusHelper = require("./GameStatusHelper");
 const Formatter = require("./GameFormatter");
 const CardMoves = require("./gameLogic/cardMoves");
+const DicePools = require("./gameLogic/dicePools");
 const DiceRolls = require("./gameLogic/diceRolls");
 const PlayerScores = require("./gameLogic/playerScores");
 const Tricks = require("./gameLogic/tricks");
@@ -32,6 +33,12 @@ const {
 
 const TRICK_ACTIONS = new Set(["collect_trick", "undo_trick"]);
 const TRICK_SOURCES = new Set(["board", "playareas"]);
+const DICEPOOL_ACTIONS = new Set([
+  "dicepool_roll",
+  "dicepool_move",
+  "dicepool_reset",
+]);
+const DICEPOOL_ZONES = new Set(["active", "kept", "platter"]);
 const HAND_ACTIONS = new Set(["play", "discard", "show", "pass", "return"]);
 const VISUAL_ACTIONS = new Set([
   "deal",
@@ -45,6 +52,9 @@ const VISUAL_ACTIONS = new Set([
   "roll",
   "collect_trick",
   "undo_trick",
+  "dicepool_roll",
+  "dicepool_move",
+  "dicepool_reset",
 ]);
 const PLAY_DESTINATIONS = new Set(["gameboard", "playarea"]);
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -145,6 +155,40 @@ function parseVisualActionBody(body = {}) {
   }
   if (action === "undo_trick") {
     return { action, requestId };
+  }
+  if (DICEPOOL_ACTIONS.has(action)) {
+    const poolId = typeof body.poolId === "string" ? body.poolId.trim() : "";
+    if (!poolId) {
+      return {
+        error: "missing_pool",
+        status: 400,
+        message: ACTION_ERROR_MESSAGES.missing_pool,
+      };
+    }
+    if (action === "dicepool_move") {
+      const dieId = typeof body.dieId === "string" ? body.dieId.trim() : "";
+      if (!dieId) {
+        return {
+          error: "missing_die",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.missing_die,
+        };
+      }
+      const parsed = { action, poolId, dieId, requestId };
+      if (body.zone !== undefined && body.zone !== null && String(body.zone).trim() !== "") {
+        const zone = String(body.zone).trim().toLowerCase();
+        if (!DICEPOOL_ZONES.has(zone)) {
+          return {
+            error: "invalid_zone",
+            status: 400,
+            message: ACTION_ERROR_MESSAGES.invalid_zone,
+          };
+        }
+        parsed.zone = zone;
+      }
+      return parsed;
+    }
+    return { action, poolId, requestId };
   }
   if (action === "roll") {
     if (body.customDie !== undefined && body.customDie !== null) {
@@ -1034,6 +1078,7 @@ async function runVisualCardAction({
               content: persisted.applied.content,
               card: persisted.applied.card,
               revealCard: persisted.applied.revealCard,
+              rolledDice: persisted.applied.rolledDice || null,
             };
           } catch (err) {
             releaseHttp.reject(err);
@@ -1073,6 +1118,7 @@ async function runVisualCardAction({
             ...snapshotBody,
             version,
             message: pendingPost.content,
+            ...(pendingPost.rolledDice ? { rolledDice: pendingPost.rolledDice } : {}),
           },
         });
       } catch (err) {
@@ -1345,6 +1391,204 @@ async function runVisualScoreAction({
   });
 }
 
+function dicePoolErrorStatus(error) {
+  if (error === "no_game" || error === "no_pools" || error === "pool_not_found" || error === "die_not_found" || error === "unknown_custom_die") {
+    return 404;
+  }
+  return 400;
+}
+
+function applyVisualDicePoolAction(
+  gameData,
+  { action, poolId, dieId, zone, guildData, actor, rng } = {}
+) {
+  let result;
+  if (action === "dicepool_roll") {
+    result = DicePools.rollActive(gameData, {
+      poolNameOrId: poolId,
+      guildData,
+      actor,
+      displayName: actor?.displayName,
+      rng,
+    });
+  } else if (action === "dicepool_move") {
+    result = zone
+      ? DicePools.moveDice(gameData, {
+          poolNameOrId: poolId,
+          selectors: [dieId],
+          targetZone: zone,
+          actor,
+          displayName: actor?.displayName,
+        })
+      : DicePools.cycleDieZone(gameData, {
+          poolNameOrId: poolId,
+          dieId,
+          actor,
+          displayName: actor?.displayName,
+        });
+  } else if (action === "dicepool_reset") {
+    result = DicePools.resetPool(gameData, {
+      poolNameOrId: poolId,
+      actor,
+      displayName: actor?.displayName,
+    });
+  } else {
+    return { ok: false, error: "invalid_action", status: 400 };
+  }
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: result.error || "action_failed",
+      status: dicePoolErrorStatus(result.error),
+      content: result.message,
+    };
+  }
+
+  return {
+    ok: true,
+    content: result.summary,
+    rolledDice: result.rolledDice || null,
+    changed: true,
+  };
+}
+
+async function runVisualDicePoolActionOnce({
+  action,
+  poolId,
+  dieId,
+  zone,
+  actor,
+  guildId,
+  channelId,
+  userId,
+  getGameData,
+  getGuildData,
+  discordClient,
+  gameStore,
+  logger,
+  rng,
+}) {
+  const loader = resolveGetGameData({ getGameData, discordClient, gameStore });
+  if (!loader) {
+    return errorBody("no_game", 404);
+  }
+  let gameData = null;
+  try {
+    gameData = await loader(guildId, GAME_COLLECTION, channelId);
+  } catch (err) {
+    logger?.log?.(
+      `Failed to load game for visual-mode dice pool action: ${err.message || err}`,
+      "error"
+    );
+    return errorBody("action_failed", 500);
+  }
+  if (isMissingGame(gameData)) {
+    return errorBody("no_game", 404);
+  }
+  if (!userIsPlayer(gameData, userId)) {
+    return errorBody("not_a_player", 403);
+  }
+
+  let guildData = null;
+  if (action === "dicepool_roll") {
+    try {
+      guildData = await loadGuildData({
+        getGuildData,
+        discordClient,
+        gameStore,
+        guildId,
+        logger,
+      });
+    } catch {
+      guildData = null;
+    }
+  }
+
+  const applied = applyVisualDicePoolAction(gameData, {
+    action,
+    poolId,
+    dieId,
+    zone,
+    guildData,
+    actor,
+    rng,
+  });
+  if (!applied.ok) {
+    return errorBody(applied.error, applied.status, applied.content);
+  }
+
+  try {
+    await persistGameData({
+      discordClient,
+      gameStore,
+      guildId,
+      channelId,
+      gameData,
+    });
+  } catch (err) {
+    logger?.log?.(
+      `Failed to save visual-mode dice pool action: ${err.message || err}`,
+      "error"
+    );
+    return errorBody("action_failed", 500);
+  }
+
+  return { status: 200, gameData, applied };
+}
+
+async function runVisualDicePoolAction({
+  action,
+  poolId,
+  dieId,
+  zone,
+  user,
+  member,
+  guildId,
+  channelId,
+  getGameData,
+  getGuildData,
+  discordClient,
+  gameStore,
+  logger,
+  requestId,
+  idempotency,
+  gameChannelLock,
+  fetchImpl,
+  botToken,
+  hostImageCache,
+  rng,
+} = {}) {
+  return runVisualCardAction({
+    action,
+    user,
+    member,
+    guildId,
+    channelId,
+    getGameData,
+    getGuildData,
+    discordClient,
+    gameStore,
+    logger,
+    requestId,
+    idempotency,
+    gameChannelLock,
+    fetchImpl,
+    botToken,
+    hostImageCache,
+    idempotencyDetail: `${action}:${String(poolId || "")}:${String(dieId || "")}:${String(zone || "")}`,
+    mutateOnce: (ctx) =>
+      runVisualDicePoolActionOnce({
+        action,
+        poolId,
+        dieId,
+        zone,
+        rng,
+        ...ctx,
+      }),
+  });
+}
+
 async function postRollToGameChannel({
   discordClient,
   channelId,
@@ -1590,9 +1834,11 @@ async function runVisualRollAction({
 module.exports = {
   ACTION_ERROR_MESSAGES,
   ACTION_IDEMPOTENCY_MAX,
+  DICEPOOL_ACTIONS,
   SHOW_COALESCE_TTL_MS,
   actorFromDiscordUser,
   applyVisualCardAction,
+  applyVisualDicePoolAction,
   applyVisualScoreAction,
   applyVisualTrickAction,
   createActionIdempotencyCache,
@@ -1606,6 +1852,7 @@ module.exports = {
   postRollToGameChannel,
   scoresIdempotencyKey,
   runVisualCardAction,
+  runVisualDicePoolAction,
   runVisualRollAction,
   runVisualScoreAction,
   visualActionErrorMessage,
