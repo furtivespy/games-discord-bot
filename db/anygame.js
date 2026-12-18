@@ -43,7 +43,8 @@ class GameDatabase {
         NOTE: 'note',
         RETURN: 'return',
         RECALL: 'recall',
-        STAGE: 'stage'
+        STAGE: 'stage',
+        ROLL: 'roll'
     }
 
     defaultGameData = {
@@ -70,6 +71,7 @@ class GameDatabase {
         pinnedStatusPinned: false,
         gameBoard: [], // Added for game board feature - shared play area for all players
         globalPiles: [], // Added for global piles feature - configurable card piles
+        dicePools: [], // Added for stateful dice pool feature
     }
 
     defaultBGGGameData = {
@@ -157,6 +159,26 @@ class GameDatabase {
         showTopCard: false,
         created: "",
         createdBy: "",
+    }
+
+    defaultDicePool = {
+        id: "",
+        name: "",
+        rollCount: 0,
+        zones: ["active", "kept"],
+        dice: [],
+    }
+
+    defaultDicePoolDie = {
+        id: "1",
+        label: null,
+        color: null,
+        kind: "standard",
+        sides: 6,
+        customDieName: null,
+        customSides: null,
+        value: null,
+        zone: "active",
     }
 
     isEmptyCardSet(cardset) {

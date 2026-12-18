@@ -76,6 +76,9 @@ import {
   visualActionBody,
   visualActionErrorMessage,
   visualCollectTrickBody,
+  visualDicePoolMoveBody,
+  visualDicePoolResetBody,
+  visualDicePoolRollBody,
   visualRollActionBody,
   visualRollDiceRequests,
   visualUndoTrickBody,
@@ -85,6 +88,7 @@ import {
   type StandardDieSides,
 } from "./visualActions";
 import type { DiceSceneController } from "./diceScene";
+import { renderDicePoolTrayElement } from "./dicePoolTray";
 import { submitHandCardAction as postHandCardAction } from "./submitHandCardAction";
 import {
   SNAP_BACK_DURATION_MS,
@@ -145,6 +149,7 @@ import {
   type GameStatus,
   type OtherPlayer,
   type SnapshotDeck,
+  type SnapshotDicePool,
   type SnapshotTricks,
   type StatusHistory,
   type StatusPile,
@@ -193,6 +198,11 @@ let snapshotPollVisibilityBound = false;
 let snapshotApplyResumeBound = false;
 let feedbackDrawer: FeedbackDrawerController | null = null;
 let chatDrawer: ChatDrawerController | null = null;
+let lastDicePools: SnapshotDicePool[] = [];
+let selectedDicePoolId: string | null = null;
+let rollingDicePoolId: string | null = null;
+let rollingDicePoolDieIds: Set<string> | null = null;
+let rollingDicePoolTimer: number | null = null;
 
 type EmbeddedConfig = {
   clientId: string;
@@ -221,6 +231,7 @@ type GameSnapshot = {
   otherPlayers?: OtherPlayer[];
   decks?: SnapshotDeck[];
   customDice?: CustomDieOption[];
+  dicePools?: SnapshotDicePool[];
   tricks?: SnapshotTricks;
   status?: GameStatus;
   error?: string;
@@ -330,6 +341,7 @@ function setDeckActionsLocked(locked: boolean) {
   if (collectBtn) collectBtn.disabled = locked;
   const undoBtn = document.getElementById("undo-trick-btn") as HTMLButtonElement | null;
   if (undoBtn) undoBtn.disabled = locked;
+  renderDicePoolTray(lastDicePools);
   const trickConfirm = document.getElementById("trick-confirm") as HTMLButtonElement | null;
   if (trickConfirm) trickConfirm.disabled = locked;
 }
@@ -1837,6 +1849,8 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
     cardPositions = new Map();
     deckWindowStartIndex = 0;
     lastCustomDiceSignature = "";
+    selectedDicePoolId = null;
+    clearDicePoolRollAnimation();
     diceRollSeq += 1;
     setDiceResult(null);
     setDiceError(null);
@@ -1859,6 +1873,7 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   renderOtherPlayers(config, payload.otherPlayers, payload.status?.teams, showTricks);
   renderTrickControls(payload.tricks);
   renderCustomDiceDropdown(payload.customDice);
+  renderDicePoolTray(asRecordList<SnapshotDicePool>(payload.dicePools));
   renderDecks(config, payload.decks);
   renderCards(config, "board-cards", payload.gameBoard, cardPositions);
   renderCards(config, "play-area-cards", payload.playArea, cardPositions, true);
@@ -1876,6 +1891,153 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
 }
 
 let lastCustomDiceSignature = "";
+
+function clearDicePoolRollAnimation() {
+  if (rollingDicePoolTimer != null) {
+    clearTimeout(rollingDicePoolTimer);
+    rollingDicePoolTimer = null;
+  }
+  rollingDicePoolId = null;
+  rollingDicePoolDieIds = null;
+}
+
+function renderDicePoolTray(pools: SnapshotDicePool[]) {
+  lastDicePools = Array.isArray(pools) ? pools : [];
+  const root = document.getElementById("dice-pool-tray");
+  selectedDicePoolId = renderDicePoolTrayElement(root, lastDicePools, {
+    selectedPoolId: selectedDicePoolId,
+    busy: actionInFlight,
+    rollingPoolId: rollingDicePoolId,
+    rollingDieIds: rollingDicePoolDieIds,
+    callbacks: {
+      onSelectPool: (poolId) => {
+        selectedDicePoolId = poolId;
+        renderDicePoolTray(lastDicePools);
+      },
+      onRoll: (poolId) => {
+        const session = activeSession;
+        if (!session || actionInFlight) return;
+        const channelId = liveSelectedChannelId(session.config.channelId);
+        const guildId = session.guildId || session.config.guildId;
+        void submitDicePoolAction(
+          visualDicePoolRollBody({
+            poolId,
+            channelId,
+            guildId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          }),
+          { animatePoolId: poolId }
+        );
+      },
+      onMove: (poolId, dieId) => {
+        const session = activeSession;
+        if (!session || actionInFlight) return;
+        const channelId = liveSelectedChannelId(session.config.channelId);
+        const guildId = session.guildId || session.config.guildId;
+        void submitDicePoolAction(
+          visualDicePoolMoveBody({
+            poolId,
+            dieId,
+            channelId,
+            guildId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        );
+      },
+      onReset: (poolId) => {
+        const session = activeSession;
+        if (!session || actionInFlight) return;
+        const channelId = liveSelectedChannelId(session.config.channelId);
+        const guildId = session.guildId || session.config.guildId;
+        void submitDicePoolAction(
+          visualDicePoolResetBody({
+            poolId,
+            channelId,
+            guildId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        );
+      },
+    },
+  });
+}
+
+async function submitDicePoolAction(
+  body: Record<string, string>,
+  options: { animatePoolId?: string } = {}
+) {
+  const session = activeSession;
+  if (!session) return;
+  if (actionInFlight) {
+    setActionNotice(ACTION_IN_FLIGHT_NOTICE);
+    return;
+  }
+  const channelId = body.channelId || "";
+  const requestId = newActionRequestId();
+  setDeckActionsLocked(true);
+  const stillThisGame = () =>
+    activeSession === session &&
+    liveSelectedChannelId(session.config.channelId) === channelId;
+  try {
+    const response = await fetch(
+      actionRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...body, requestId }),
+      }
+    );
+    let payload: GameSnapshot & {
+      message?: string;
+      error?: string;
+      channelPosted?: boolean;
+      rolledDice?: Array<{ id?: string }>;
+    } = {};
+    try {
+      payload = (await response.json()) as GameSnapshot & {
+        message?: string;
+        error?: string;
+        channelPosted?: boolean;
+        rolledDice?: Array<{ id?: string }>;
+      };
+    } catch {
+      payload = {};
+    }
+    if (!response.ok) {
+      if (stillThisGame()) {
+        setActionNotice(visualActionErrorMessage(payload.error, payload.message));
+      }
+      return;
+    }
+    if (!stillThisGame()) return;
+    if (options.animatePoolId && Array.isArray(payload.rolledDice) && payload.rolledDice.length > 0) {
+      clearDicePoolRollAnimation();
+      rollingDicePoolId = options.animatePoolId;
+      rollingDicePoolDieIds = new Set(
+        payload.rolledDice
+          .map((d) => (typeof d?.id === "string" ? d.id : ""))
+          .filter(Boolean)
+      );
+      rollingDicePoolTimer = window.setTimeout(() => {
+        clearDicePoolRollAnimation();
+        renderDicePoolTray(lastDicePools);
+      }, 550);
+    }
+    applySnapshot(session.config, payload);
+    setActionNotice(
+      payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null
+    );
+  } catch {
+    if (stillThisGame()) {
+      setActionNotice(visualActionErrorMessage("action_failed"));
+    }
+  } finally {
+    setDeckActionsLocked(false);
+  }
+}
 
 function renderCustomDiceDropdown(rawCustomDice: unknown) {
   const form = document.getElementById("dice-custom-die-form");

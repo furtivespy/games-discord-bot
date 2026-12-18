@@ -63,8 +63,17 @@ Manage custom dice
 
 - Source: `slashcommands/games/dice.js`
 - Permission: User
-- Tests: none
+- Tests: `test/dicepool-command.test.js`
 - Subcommands: `add`, `remove`, `list`
+
+## /dicepool
+
+Stateful dice pools for keep/reroll and roll-and-write games
+
+- Source: `slashcommands/games/dicepool.js`
+- Permission: User
+- Tests: `test/dicepool-command.test.js`
+- Subcommands: `create`, `delete`, `list`, `roll`, `keep`, `unkeep`, `platter`, `reset`, `status`
 
 ## /game
 

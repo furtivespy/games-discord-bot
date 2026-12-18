@@ -11,6 +11,7 @@ const {
   shouldUseHostBoardImages,
 } = require("./embeddedHostImages");
 const DeckBack = require("./DeckBack");
+const DicePools = require("./gameLogic/dicePools");
 const DiceRolls = require("./gameLogic/diceRolls");
 const Tricks = require("./gameLogic/tricks");
 
@@ -591,6 +592,7 @@ function snapshotFromGameData(
     otherPlayers: tablePlayersSummary(data, uid, displays),
     decks: deckSummaries(data),
     customDice: resolvedCustomDice,
+    dicePools: DicePools.summarizeDicePools(data),
     tricks: tricksSummary(data, displays),
     status: statusSummary(data, uid, displays),
   };

@@ -16,9 +16,11 @@ const {
   createMockGameSession,
 } = require("./embeddedAppMock");
 const {
+  DICEPOOL_ACTIONS,
   createActionIdempotencyCache,
   parseVisualActionBody,
   runVisualCardAction,
+  runVisualDicePoolAction,
   runVisualRollAction,
   runVisualScoreAction,
   visualActionErrorMessage,
@@ -698,6 +700,9 @@ function createEmbeddedApp({
         sides: parsed.sides,
         expression: parsed.expression,
         customDie: parsed.customDie,
+        poolId: parsed.poolId,
+        dieId: parsed.dieId,
+        zone: parsed.zone,
         requestId: parsed.requestId,
       });
       if (parsed.action === "roll") {
@@ -778,7 +783,28 @@ function createEmbeddedApp({
       return;
     }
     const result =
-      parsed.action === "scores"
+      DICEPOOL_ACTIONS.has(parsed.action)
+        ? await runVisualDicePoolAction({
+            action: parsed.action,
+            poolId: parsed.poolId,
+            dieId: parsed.dieId,
+            zone: parsed.zone,
+            user,
+            member: guard.member,
+            guildId: requestedGuildId,
+            channelId: requestedChannelId,
+            getGameData,
+            getGuildData,
+            discordClient,
+            gameStore,
+            logger,
+            requestId: parsed.requestId,
+            idempotency: actionIdempotency,
+            fetchImpl,
+            botToken,
+            hostImageCache: hostImageLookupCache,
+          })
+        : parsed.action === "scores"
         ? await runVisualScoreAction({
             scores: parsed.scores,
             user,

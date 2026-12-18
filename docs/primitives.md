@@ -31,9 +31,17 @@ Shared, publishable decks that games can start from.
 
 Pure game-document mutations used by both slash/chat commands and visual mode.
 
-- Code: `modules/gameLogic/playerScores.js`, `modules/gameLogic/cardMoves.js`, `modules/gameLogic/diceRolls.js`, `modules/gameLogic/tricks.js`
+- Code: `modules/gameLogic/playerScores.js`, `modules/gameLogic/cardMoves.js`, `modules/gameLogic/diceRolls.js`, `modules/gameLogic/dicePools.js`, `modules/gameLogic/tricks.js`
 - ADRs: [0002](adr/0002-pr-scope-and-approved-design.md)
 - Notes: slash handlers and `modules/embeddedActions.js` are adapters (load/save, Discord UX, Activity HTTP). Put new shared mutations here rather than duplicating them in a command and the Activity.
+
+## Dice pools
+
+Per-channel stateful dice trays (`gameData.dicePools`, defaulting to `[]` on new and existing game documents) supporting `active`, `kept`, and optional `platter` zones for keep/reroll and roll-and-write games.
+
+- Code: `db/anygame.js` (defaults and schema), `modules/gameLogic/dicePools.js`, `slashcommands/games/dicepool.js`, `subcommands/dicepool/buttons.js`, `modules/embeddedActions.js`, `embedded-client/src/dicePoolTray.ts`
+- ADRs: [0002](adr/0002-pr-scope-and-approved-design.md)
+- Notes: max 20 dice per pool (fits Discord's 25-button limit alongside Roll and Reset buttons) and max 10 pools per game. Custom dice in a pool resolve live from `gameData.customDice` / `guildData.customDice` with cached `customSides` fallback. Existing stateless `/dice`, `/roll`, `/rollcust`, and `/yahtzee` commands are unchanged.
 
 ## Embedded Activity
 
