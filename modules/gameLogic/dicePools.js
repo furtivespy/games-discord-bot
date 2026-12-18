@@ -16,6 +16,9 @@ const MAX_POOL_DICE = 20;
 const MAX_POOL_NAME_LENGTH = 64;
 const MAX_STANDARD_SIDES = 1000;
 const MIN_STANDARD_SIDES = 2;
+const MAX_EMBED_TITLE_LENGTH = 256;
+const MAX_EMBED_FIELD_VALUE_LENGTH = 1024;
+const MAX_EMBED_FOOTER_LENGTH = 2048;
 const DICEPOOL_EMBED_COLOR = 0x3f0542;
 const DICEPOOL_BUTTON_PREFIX = "dicepool:";
 
@@ -931,6 +934,14 @@ function numericSum(dice) {
   return sum;
 }
 
+function truncateText(text, maxLength) {
+  const str = String(text ?? "");
+  if (maxLength <= 0) return "";
+  if (str.length <= maxLength) return str;
+  if (maxLength <= 3) return ".".repeat(maxLength);
+  return `${str.slice(0, maxLength - 3)}...`;
+}
+
 function formatZoneFieldValue(dice) {
   if (dice.length === 0) return "*Empty*";
   const lines = dice.map((d) => {
@@ -942,8 +953,46 @@ function formatZoneFieldValue(dice) {
     return base;
   });
   const sum = numericSum(dice);
-  const joined = lines.join("  •  ");
-  return sum != null && dice.length > 1 ? `${joined}\nSum: **${sum}**` : joined;
+  const sumSuffix = sum != null && dice.length > 1 ? `\nSum: **${sum}**` : "";
+  const sep = "  •  ";
+  const full = `${lines.join(sep)}${sumSuffix}`;
+  if (full.length <= MAX_EMBED_FIELD_VALUE_LENGTH) {
+    return full;
+  }
+
+  const budget = Math.max(1, MAX_EMBED_FIELD_VALUE_LENGTH - sumSuffix.length);
+  const kept = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const remainingAfter = lines.length - (i + 1);
+    const tail = remainingAfter > 0 ? `${sep}*... (+${remainingAfter} more)*` : "";
+    const candidate =
+      kept.length > 0
+        ? `${kept.join(sep)}${sep}${lines[i]}${tail}`
+        : `${lines[i]}${tail}`;
+    if (candidate.length <= budget) {
+      kept.push(lines[i]);
+    } else {
+      break;
+    }
+  }
+
+  if (kept.length > 0) {
+    const remaining = lines.length - kept.length;
+    const tail = remaining > 0 ? `${sep}*... (+${remaining} more)*` : "";
+    return truncateText(
+      `${kept.join(sep)}${tail}${sumSuffix}`,
+      MAX_EMBED_FIELD_VALUE_LENGTH
+    );
+  }
+
+  const remaining = lines.length - 1;
+  const tail = remaining > 0 ? `${sep}*... (+${remaining} more)*` : "";
+  const firstBudget = Math.max(1, budget - tail.length);
+  const truncatedFirst = truncateText(lines[0], firstBudget);
+  return truncateText(
+    `${truncatedFirst}${tail}${sumSuffix}`,
+    MAX_EMBED_FIELD_VALUE_LENGTH
+  );
 }
 
 function buildPoolEmbed(pool, { actorName } = {}) {
@@ -961,7 +1010,9 @@ function buildPoolEmbed(pool, { actorName } = {}) {
     pool.rollCount > 0 ? `Roll #${pool.rollCount}` : "Ready to roll";
 
   const embed = new EmbedBuilder()
-    .setTitle(`🎲 ${pool.name} — ${rollLabel}`)
+    .setTitle(
+      truncateText(`🎲 ${pool.name} — ${rollLabel}`, MAX_EMBED_TITLE_LENGTH)
+    )
     .setColor(DICEPOOL_EMBED_COLOR)
     .addFields({
       name: `Active (${activeDice.length})`,
@@ -988,7 +1039,9 @@ function buildPoolEmbed(pool, { actorName } = {}) {
   const cycleHint = zones.join(" → ");
   const footerParts = [`Click a die to cycle (${cycleHint})`];
   if (actorName) footerParts.unshift(`Updated by ${actorName}`);
-  embed.setFooter({ text: footerParts.join(" • ") });
+  embed.setFooter({
+    text: truncateText(footerParts.join(" • "), MAX_EMBED_FOOTER_LENGTH),
+  });
 
   return embed;
 }

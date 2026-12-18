@@ -242,6 +242,67 @@ describe("dicePools pure game logic", () => {
     ]);
   });
 
+  test("buildPoolEmbed caps field values at Discord's 1024-character limit for long custom die names and faces", () => {
+    const longName = "L".repeat(100);
+    const hugeFace = "F".repeat(1100);
+    const mediumFace = "M".repeat(200);
+    const game = createActiveGame({
+      customDice: [
+        { name: longName, sides: ["A", "B"] },
+        { name: "HugeFaceDie", sides: [hugeFace, "B"] },
+        { name: "MedFaceDie", sides: [mediumFace, "B"] },
+      ],
+    });
+
+    // Case 1: 12x a 100-character custom die name
+    const p1 = DicePools.createPool(game, {
+      spec: `12x ${longName}`,
+      name: "LongNames",
+      actor,
+    });
+    expect(p1.ok).toBe(true);
+    const embed1 = DicePools.buildPoolEmbed(p1.pool).toJSON();
+    for (const field of embed1.fields) {
+      expect(field.value.length).toBeLessThanOrEqual(1024);
+    }
+    expect(embed1.fields[0].value).toContain("more)");
+
+    // Case 2: single 1100-character custom face
+    const p2 = DicePools.createPool(game, {
+      spec: "1x HugeFaceDie",
+      name: "HugeFace",
+      actor,
+    });
+    expect(p2.ok).toBe(true);
+    DicePools.rollActive(game, {
+      poolNameOrId: p2.pool.id,
+      actor,
+      rng: () => 0.0,
+    });
+    const embed2 = DicePools.buildPoolEmbed(p2.pool).toJSON();
+    for (const field of embed2.fields) {
+      expect(field.value.length).toBeLessThanOrEqual(1024);
+    }
+
+    // Case 3: six 200-character custom faces
+    const p3 = DicePools.createPool(game, {
+      spec: "6x MedFaceDie",
+      name: "MedFaces",
+      actor,
+    });
+    expect(p3.ok).toBe(true);
+    DicePools.rollActive(game, {
+      poolNameOrId: p3.pool.id,
+      actor,
+      rng: () => 0.0,
+    });
+    const embed3 = DicePools.buildPoolEmbed(p3.pool).toJSON();
+    for (const field of embed3.fields) {
+      expect(field.value.length).toBeLessThanOrEqual(1024);
+    }
+    expect(embed3.fields[0].value).toContain("more)");
+  });
+
   test("deletePool removes pool and records history", () => {
     const game = createActiveGame();
     DicePools.createPool(game, { preset: "yahtzee", actor });
