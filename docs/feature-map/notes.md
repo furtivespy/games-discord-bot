@@ -67,7 +67,7 @@ Server-wide and per-game custom dice: add, remove and list.
 
 ## /dicepool
 
-Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with presets (`Yahtzee`, `That's Pretty Clever`, `Qwixx`, `Farkle`), custom specs (standard or custom dice), interactive tray buttons, pure-command fallbacks (`create`, `delete`, `list`, `roll`, `keep`, `unkeep`, `platter`, `reset`, `status`), and visual mode Dice Tray support (FUR-370).
+Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with presets (`Yahtzee`, `That's Pretty Clever`, `Qwixx`, `Farkle`), custom specs (standard or custom dice), interactive tray buttons, pure-command fallbacks (`create`, `delete`, `list`, `roll`, `keep`, `unkeep`, `platter`, `reset`, `status`), and visual mode Dice Tray support (FUR-370). v1 intentionally omits auto-platter rules (such as That's Pretty Clever moving lower active dice to the platter when a die is kept) and a global dice-pool catalog (FUR-370).
 
 - Seed: an active game in the channel (`ctx.game.createActiveGame()`). Custom-die specs also read `gameData.customDice` and guild data `customDice` (`ctx.stubs.guildStore({ customDice })`).
 - Reach: `test/dicepool-command.test.js` and `test/dice-pools-logic.test.js` cover creation, rolling, keeping, platter, reset, delete, autocomplete, and button interactions. `bun run control browse --path "/?fixture=dice-pool"` renders the visual mode Dice Tray. Real Discord button clicks and embed rendering are for human/QA verification.
