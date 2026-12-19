@@ -1,8 +1,10 @@
 "use strict";
 
-// Owner-only /wrapped preview against a seeded game document.
+const { PermissionsBitField } = require("discord.js");
+
+// Server-admin /wrapped preview against a seeded game document.
 module.exports = async (ctx) => {
-  const ownerId = "owner-1";
+  const adminId = "admin-1";
   const game = ctx.game.createActiveGame({
     name: "Wingspan",
     isCustomGame: true,
@@ -25,9 +27,12 @@ module.exports = async (ctx) => {
   await ctx.run("wrapped", {
     subcommand: "preview",
     integers: { year: 2026 },
-    user: ctx.harness.createUser({ id: ownerId, username: "Owner" }),
+    user: ctx.harness.createUser({ id: adminId, username: "ServerAdmin" }),
+    memberPermissions: new PermissionsBitField([
+      PermissionsBitField.Flags.Administrator,
+    ]),
     clientExtras: {
-      config: { botOwnerId: ownerId },
+      config: { botOwnerId: "owner-1" },
       db: {
         listGameDocuments: (_gid, collection) =>
           collection === "game"

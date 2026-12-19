@@ -335,7 +335,7 @@ const TOPICS = {
     kind: "area",
     area: "admin",
     intro:
-      "`/config` is **administrator-only**. `/migrate`, `/diagnostic`, `/settings`, `/wrapped`, and `/catalog` (except `/catalog request`) are **owner-only**.",
+      "`/config` and `/wrapped` are **administrator-only**. `/migrate`, `/diagnostic`, `/settings`, and `/catalog` (except `/catalog request`) are **owner-only**.",
     commandNames: ["config", "catalog", "migrate", "diagnostic", "settings", "wrapped"],
   },
   utilities: {

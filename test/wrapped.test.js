@@ -51,12 +51,15 @@ function createMockInteraction({
   subcommand = "preview",
   year = null,
   channelOption = null,
-  userId = "owner-1",
+  userId = "admin-1",
   guildId = "guild-1",
   guildName = "Tabletop Guild",
   membersCache = new Map(),
   targetChannel = null,
   botMember = null,
+  memberPermissions = new PermissionsBitField([
+    PermissionsBitField.Flags.Administrator,
+  ]),
 } = {}) {
   const replies = [];
   const edits = [];
@@ -85,8 +88,9 @@ function createMockInteraction({
   };
 
   const interaction = {
-    user: createUser({ id: userId, username: "Owner" }),
-    member: createMember({ id: userId, username: "Owner" }),
+    user: createUser({ id: userId, username: "Admin" }),
+    member: createMember({ id: userId, username: "Admin" }),
+    memberPermissions,
     guildId,
     channelId: defaultChannel.id,
     channel: defaultChannel,
@@ -886,25 +890,66 @@ describe("modules/wrapped computeWrappedStats & buildWrappedEmbeds", () => {
 });
 
 describe("/wrapped slash command", () => {
-  test("rejects non-owner ephemerally", async () => {
-    const cmd = new WrappedCommand({
-      config: { botOwnerId: "owner-1" },
-    });
+  test("configures Administrator permLevel, default member permissions, no DM, and server description", () => {
+    const prevUnlock = process.env.QA_UNLOCK_ADMIN_COMMANDS;
+    delete process.env.QA_UNLOCK_ADMIN_COMMANDS;
+    try {
+      const cmd = new WrappedCommand({});
+      const json = cmd.data.toJSON();
+      expect(cmd.conf.permLevel).toBe("Administrator");
+      expect(cmd.help.description).not.toContain("Bot Owner");
+      expect(json.description).not.toContain("Bot Owner");
+      expect(json.dm_permission).toBe(false);
+      expect(json.default_member_permissions).toBe(
+        String(PermissionsBitField.Flags.Administrator)
+      );
+    } finally {
+      if (prevUnlock === undefined) delete process.env.QA_UNLOCK_ADMIN_COMMANDS;
+      else process.env.QA_UNLOCK_ADMIN_COMMANDS = prevUnlock;
+    }
+  });
+
+  test("rejects non-admin server member ephemerally (even if Bot Owner)", async () => {
+    const prevUnlock = process.env.QA_UNLOCK_ADMIN_COMMANDS;
+    delete process.env.QA_UNLOCK_ADMIN_COMMANDS;
+    try {
+      const cmd = new WrappedCommand({
+        config: { botOwnerId: "owner-1" },
+      });
+      const { interaction, replies } = createMockInteraction({
+        subcommand: "preview",
+        userId: "owner-1",
+        memberPermissions: new PermissionsBitField(),
+      });
+
+      await cmd.execute(interaction);
+      expect(replies.length).toBe(1);
+      expect(replies[0].type).toBe("reply");
+      expect(replies[0].payload.flags).toBe(MessageFlags.Ephemeral);
+      expect(replies[0].payload.content.toLowerCase()).toContain(
+        "administrator"
+      );
+    } finally {
+      if (prevUnlock === undefined) delete process.env.QA_UNLOCK_ADMIN_COMMANDS;
+      else process.env.QA_UNLOCK_ADMIN_COMMANDS = prevUnlock;
+    }
+  });
+
+  test("rejects DM invocation without guildId ephemerally", async () => {
+    const cmd = new WrappedCommand({});
     const { interaction, replies } = createMockInteraction({
       subcommand: "preview",
-      userId: "not-owner",
+      guildId: null,
     });
 
     await cmd.execute(interaction);
     expect(replies.length).toBe(1);
     expect(replies[0].type).toBe("reply");
     expect(replies[0].payload.flags).toBe(MessageFlags.Ephemeral);
-    expect(embedPlainText(replies[0].payload.embeds[0])).toContain(
-      "Bot Owner Only"
-    );
+    expect(replies[0].payload.content).toContain("only be used in a server");
   });
 
-  test("preview is ephemeral with preview footer, enforces guild isolation, and writes nothing", async () => {
+  test("preview is ephemeral with preview footer for a non-owner server admin, enforces guild isolation, and writes nothing", async () => {
     const tmpDir = createTempDir();
     const prevDataDir = process.env.DATA_DIR;
     process.env.DATA_DIR = tmpDir;
@@ -991,7 +1036,7 @@ describe("/wrapped slash command", () => {
         createMockInteraction({
           subcommand: "preview",
           year: 2026,
-          userId: "owner-1",
+          userId: "admin-1",
           guildId: "guild-1",
           guildName: "Friday Night Board Games",
         });
@@ -1023,7 +1068,7 @@ describe("/wrapped slash command", () => {
     }
   });
 
-  test("post publishes publicly and confirms ephemerally with jump link", async () => {
+  test("post publishes publicly for a non-owner server admin and confirms ephemerally with jump link", async () => {
     const tmpDir = createTempDir();
     const prevDataDir = process.env.DATA_DIR;
     process.env.DATA_DIR = tmpDir;
@@ -1058,7 +1103,7 @@ describe("/wrapped slash command", () => {
       const { interaction, edits, sentMessages } = createMockInteraction({
         subcommand: "post",
         year: 2026,
-        userId: "owner-1",
+        userId: "admin-1",
         guildId: "guild-1",
       });
 
