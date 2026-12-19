@@ -19,6 +19,9 @@ const {
   WORDLE_AVG_FOOTNOTE,
   buildWrappedEmbeds,
   computeWrappedStats,
+  extractGameTimestamps,
+  isAbortedDeletedGame,
+  parseDiscordSnowflakeMs,
 } = require("../modules/wrapped");
 const WrappedCommand = require("../slashcommands/util/wrapped.js");
 const {
@@ -238,6 +241,356 @@ describe("modules/wrapped computeWrappedStats & buildWrappedEmbeds", () => {
     expect(stats.overview.totalGames).toBe(2);
     expect(stats.crowns.totalCrowns).toBe(1);
     expect(stats.games.longestGame).toBeNull();
+  });
+
+  test("dates migrated pre-history 2024 game via Discord snowflake channelId and excludes it from 2026 Wrapped", () => {
+    // 2024-06-15T12:00:00.000Z encoded as a Discord snowflake
+    const ms2024 = Date.parse("2024-06-15T12:00:00.000Z");
+    const snowflake2024 = String((BigInt(ms2024) - 1420070400000n) << 22n);
+
+    expect(parseDiscordSnowflakeMs(snowflake2024)).toBe(ms2024);
+    expect(parseDiscordSnowflakeMs("ch-non-snowflake")).toBeNull();
+    expect(parseDiscordSnowflakeMs("1234567890")).toBeNull();
+    expect(parseDiscordSnowflakeMs("00000000000000000")).toBeNull();
+    expect(parseDiscordSnowflakeMs("99999999999999999999")).toBeNull();
+
+    const gameDocs = [
+      {
+        channelId: snowflake2024,
+        updatedAt: "2026-02-10 15:00:00", // bumped by 2026 SQLite migration
+        data: createActiveGame({
+          name: "My City",
+          isCustomGame: true,
+          players: [
+            createPlayer({ userId: "u1", name: "Alex" }),
+            createPlayer({ userId: "u2", name: "Sam" }),
+          ],
+          history: [],
+        }),
+      },
+    ];
+
+    const stats2026 = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+    expect(stats2026.overview.totalGames).toBe(0);
+    expect(stats2026.hasAnyData).toBe(false);
+
+    const stats2024 = computeWrappedStats({
+      guildId: "g1",
+      year: 2024,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+    expect(stats2024.overview.totalGames).toBe(1);
+    expect(stats2024.games.topGames[0].displayName).toBe("My City");
+  });
+
+  test("uses earliest remaining history timestamp when game/create rolled off >500-entry history cap", () => {
+    // 500 entries starting in late 2025 with no game/create, migrated/touched in 2026
+    const baseMs = Date.parse("2025-11-10T18:00:00.000Z");
+    const longHistory = [];
+    for (let i = 0; i < 500; i += 1) {
+      longHistory.push(
+        makeHistoryEntry({
+          timestamp: new Date(baseMs + i * 60_000).toISOString(),
+          category: "card",
+          type: "play",
+        })
+      );
+    }
+
+    const gameDocs = [
+      {
+        channelId: "ch-long-2025",
+        updatedAt: "2026-03-01 12:00:00",
+        data: createActiveGame({
+          name: "Gloomhaven",
+          isCustomGame: true,
+          players: [createPlayer({ userId: "u1", name: "Alex" })],
+          history: longHistory,
+        }),
+      },
+    ];
+
+    const ts = extractGameTimestamps(gameDocs[0].data, gameDocs[0].updatedAt, {
+      channelId: gameDocs[0].channelId,
+    });
+    expect(ts.createMs).toBeNull();
+    expect(ts.startMs).toBe(baseMs);
+    expect(ts.durationMs).toBeNull();
+
+    const stats2026 = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+    expect(stats2026.overview.totalGames).toBe(0);
+
+    const stats2025 = computeWrappedStats({
+      guildId: "g1",
+      year: 2025,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+    expect(stats2025.overview.totalGames).toBe(1);
+    expect(stats2025.games.topGames[0].displayName).toBe("Gloomhaven");
+  });
+
+  test("uses linked gather startedAt (or createdAt) before channelId snowflake or updated_at", () => {
+    // Channel snowflake is 2024, updated_at is 2026, linked gather started in 2025
+    const ms2024 = Date.parse("2024-03-01T12:00:00.000Z");
+    const snowflake2024 = String((BigInt(ms2024) - 1420070400000n) << 22n);
+
+    const ms2024Second = Date.parse("2024-04-01T12:00:00.000Z");
+    const snowflake2024Second = String(
+      (BigInt(ms2024Second) - 1420070400000n) << 22n
+    );
+
+    const gatherDocs = [
+      {
+        channelId: "gather-started",
+        updatedAt: "2026-02-01 12:00:00",
+        data: {
+          id: "gather-started",
+          status: "started",
+          createdAt: "2025-07-01T10:00:00.000Z",
+          startedAt: "2025-07-02T18:00:00.000Z",
+          hostUserId: "u1",
+          game: { bggId: "266192", name: "Wingspan" },
+          seatedUserIds: ["u1", "u2"],
+          startedGameId: snowflake2024,
+        },
+      },
+      {
+        channelId: "gather-created-only",
+        updatedAt: "2026-02-01 12:00:00",
+        data: {
+          id: "gather-created-only",
+          status: "started",
+          createdAt: "2025-08-15T10:00:00.000Z",
+          startedAt: null,
+          hostUserId: "u1",
+          game: { bggId: "155821", name: "Inis" },
+          seatedUserIds: ["u1"],
+          startedThreadId: snowflake2024Second,
+        },
+      },
+    ];
+
+    const gameDocs = [
+      {
+        channelId: snowflake2024,
+        updatedAt: "2026-03-01 12:00:00",
+        data: createActiveGame({
+          name: "Wingspan",
+          bggGameId: "266192",
+          isCustomGame: false,
+          players: [createPlayer({ userId: "u1", name: "Alex" })],
+          history: [],
+        }),
+      },
+      {
+        channelId: snowflake2024Second,
+        updatedAt: "2026-03-01 12:00:00",
+        data: createActiveGame({
+          name: "Inis",
+          bggGameId: "155821",
+          isCustomGame: false,
+          players: [createPlayer({ userId: "u1", name: "Alex" })],
+          history: [],
+        }),
+      },
+    ];
+
+    const stats2026 = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+      gatherDocs,
+    });
+    expect(stats2026.overview.totalGames).toBe(0);
+
+    const stats2025 = computeWrappedStats({
+      guildId: "g1",
+      year: 2025,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+      gatherDocs,
+    });
+    expect(stats2025.overview.totalGames).toBe(2);
+    expect(stats2025.games.topGames.map((g) => g.displayName).sort()).toEqual([
+      "Inis",
+      "Wingspan",
+    ]);
+  });
+
+  test("excludes aborted/empty deleted games while keeping deleted games with a winner or gameplay history", () => {
+    const abortedCreateDeleteOnly = createActiveGame({
+      name: "Pacts",
+      isCustomGame: true,
+      isdeleted: true,
+      winner: null,
+      players: [
+        createPlayer({ userId: "u1", name: "Alex" }),
+        createPlayer({ userId: "u2", name: "Sam" }),
+      ],
+      history: [
+        makeHistoryEntry({
+          timestamp: "2026-05-01T18:00:00.000Z",
+          category: "game",
+          type: "create",
+        }),
+        makeHistoryEntry({
+          timestamp: "2026-05-01T18:02:00.000Z",
+          category: "game",
+          type: "delete",
+        }),
+      ],
+    });
+
+    const abortedNoHistory = createActiveGame({
+      name: "Pacts",
+      isCustomGame: true,
+      isdeleted: true,
+      winner: null,
+      players: [createPlayer({ userId: "u1", name: "Alex" })],
+      history: [],
+    });
+
+    const abortedZeroPlayers = createActiveGame({
+      name: "Pacts",
+      isCustomGame: true,
+      isdeleted: true,
+      winner: null,
+      players: [],
+      history: [
+        makeHistoryEntry({
+          timestamp: "2026-05-02T18:00:00.000Z",
+          category: "game",
+          type: "create",
+        }),
+        makeHistoryEntry({
+          timestamp: "2026-05-02T18:05:00.000Z",
+          category: "card",
+          type: "draw",
+        }),
+        makeHistoryEntry({
+          timestamp: "2026-05-02T18:10:00.000Z",
+          category: "game",
+          type: "delete",
+        }),
+      ],
+    });
+
+    const playedDeletedWithWinner = createActiveGame({
+      name: "Pacts",
+      isCustomGame: true,
+      isdeleted: true,
+      winner: ["u1"],
+      players: [
+        createPlayer({ userId: "u1", name: "Alex" }),
+        createPlayer({ userId: "u2", name: "Sam" }),
+      ],
+      history: [
+        makeHistoryEntry({
+          timestamp: "2026-05-03T18:00:00.000Z",
+          category: "game",
+          type: "create",
+        }),
+        makeHistoryEntry({
+          timestamp: "2026-05-03T20:00:00.000Z",
+          category: "game",
+          type: "delete",
+        }),
+      ],
+    });
+
+    const playedDeletedWithMoves = createActiveGame({
+      name: "Pacts",
+      isCustomGame: true,
+      isdeleted: true,
+      winner: null,
+      players: [
+        createPlayer({ userId: "u1", name: "Alex" }),
+        createPlayer({ userId: "u2", name: "Sam" }),
+      ],
+      history: [
+        makeHistoryEntry({
+          timestamp: "2026-05-04T18:00:00.000Z",
+          category: "game",
+          type: "create",
+        }),
+        makeHistoryEntry({
+          timestamp: "2026-05-04T18:15:00.000Z",
+          category: "card",
+          type: "play",
+        }),
+        makeHistoryEntry({
+          timestamp: "2026-05-04T19:00:00.000Z",
+          category: "game",
+          type: "delete",
+        }),
+      ],
+    });
+
+    const activeUnfinished = createActiveGame({
+      name: "Pacts",
+      isCustomGame: true,
+      isdeleted: false,
+      winner: null,
+      players: [createPlayer({ userId: "u1", name: "Alex" })],
+      history: [
+        makeHistoryEntry({
+          timestamp: "2026-05-05T18:00:00.000Z",
+          category: "game",
+          type: "create",
+        }),
+      ],
+    });
+
+    expect(isAbortedDeletedGame(abortedCreateDeleteOnly)).toBe(true);
+    expect(isAbortedDeletedGame(abortedNoHistory)).toBe(true);
+    expect(isAbortedDeletedGame(abortedZeroPlayers)).toBe(true);
+    expect(isAbortedDeletedGame(playedDeletedWithWinner)).toBe(false);
+    expect(isAbortedDeletedGame(playedDeletedWithMoves)).toBe(false);
+    expect(isAbortedDeletedGame(activeUnfinished)).toBe(false);
+
+    const gameDocs = [
+      { channelId: "ch-1", updatedAt: "2026-05-01 18:02:00", data: abortedCreateDeleteOnly },
+      { channelId: "ch-2", updatedAt: "2026-05-01 19:00:00", data: abortedNoHistory },
+      { channelId: "ch-3", updatedAt: "2026-05-02 18:10:00", data: abortedZeroPlayers },
+      { channelId: "ch-4", updatedAt: "2026-05-03 20:00:00", data: playedDeletedWithWinner },
+      { channelId: "ch-5", updatedAt: "2026-05-04 19:00:00", data: playedDeletedWithMoves },
+      { channelId: "ch-6", updatedAt: "2026-05-05 18:00:00", data: activeUnfinished },
+    ];
+
+    const stats = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+
+    expect(stats.overview.totalGames).toBe(3);
+    expect(stats.games.topGames[0]).toEqual({
+      key: "custom:pacts",
+      displayName: "Pacts",
+      count: 3,
+    });
+    expect(stats.crowns.totalCrowns).toBe(1);
   });
 
   test("resolves game identity naming for BGG (via gather), custom, and LFG thread fallback", () => {
