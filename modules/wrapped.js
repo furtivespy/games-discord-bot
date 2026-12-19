@@ -21,6 +21,8 @@ const EMBED_MAX_FIELDS = 25;
 const DESCRIPTION_MAX = 4096;
 const PREVIEW_FOOTER = "Ephemeral preview · run /wrapped post to publish";
 const WORDLE_AVG_FOOTNOTE = "Fails (X/6) count as 7 for averaging.";
+const DISCORD_EPOCH_MS = 1420070400000n;
+const MAX_UINT64 = 0xffffffffffffffffn;
 
 function resolveWrappedTimezone(rawTimezone) {
   if (typeof rawTimezone === "string" && rawTimezone.trim()) {
@@ -216,9 +218,44 @@ function extractWinnerIds(gameData) {
   return [...new Set(latestWinners)];
 }
 
-function extractGameTimestamps(gameData, updatedAt) {
+function parseDiscordSnowflakeMs(raw) {
+  if (raw == null) return null;
+  const text = String(raw).trim();
+  if (!/^[1-9]\d{16,19}$/.test(text)) return null;
+  try {
+    const id = BigInt(text);
+    if (id > MAX_UINT64) return null;
+    const ms = Number((id >> 22n) + DISCORD_EPOCH_MS);
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
+function isAbortedDeletedGame(gameData) {
+  if (gameData?.isdeleted !== true) return false;
+  if (extractWinnerIds(gameData).length > 0) return false;
+
+  const rawPlayers = Array.isArray(gameData?.players) ? gameData.players : [];
+  const hasPlayers = rawPlayers.some((p) => Boolean(normalizeId(p?.userId)));
+  if (!hasPlayers) return true;
+
+  const history = Array.isArray(gameData?.history) ? gameData.history : [];
+  const hasGameplayHistory = history.some((entry) => {
+    const category = entry?.action?.category;
+    const type = entry?.action?.type;
+    if (typeof category !== "string" || typeof type !== "string") return false;
+    if (!category || !type) return false;
+    return !(category === "game" && (type === "create" || type === "delete"));
+  });
+
+  return !hasGameplayHistory;
+}
+
+function extractGameTimestamps(gameData, updatedAt, { channelId, gather } = {}) {
   const history = Array.isArray(gameData?.history) ? gameData.history : [];
   let createMs = null;
+  let firstHistoryMs = null;
   let winnerMs = null;
   let deleteMs = null;
   let lastHistoryMs = null;
@@ -226,6 +263,9 @@ function extractGameTimestamps(gameData, updatedAt) {
   for (const entry of history) {
     const ms = parseTimestampMs(entry?.timestamp);
     if (ms == null) continue;
+    if (firstHistoryMs == null || ms < firstHistoryMs) {
+      firstHistoryMs = ms;
+    }
     if (lastHistoryMs == null || ms > lastHistoryMs) {
       lastHistoryMs = ms;
     }
@@ -251,8 +291,12 @@ function extractGameTimestamps(gameData, updatedAt) {
     }
   }
 
+  const gatherMs =
+    parseTimestampMs(gather?.startedAt) ?? parseTimestampMs(gather?.createdAt);
+  const snowflakeMs = parseDiscordSnowflakeMs(channelId);
   const updatedMs = parseTimestampMs(updatedAt);
-  const startMs = createMs ?? updatedMs;
+  const startMs =
+    createMs ?? firstHistoryMs ?? gatherMs ?? snowflakeMs ?? updatedMs;
   const endMs =
     createMs != null ? (winnerMs ?? deleteMs ?? lastHistoryMs) : null;
   const durationMs =
@@ -708,8 +752,16 @@ function computeWrappedStats({
   for (const doc of gameDocs || []) {
     const data = doc?.data;
     if (!data || typeof data !== "object") continue;
+    if (isAbortedDeletedGame(data)) continue;
 
-    const { startMs, durationMs } = extractGameTimestamps(data, doc.updatedAt);
+    const matchedGather =
+      doc.channelId != null
+        ? gatherByThreadId.get(String(doc.channelId)) || null
+        : null;
+    const { startMs, durationMs } = extractGameTimestamps(data, doc.updatedAt, {
+      channelId: doc.channelId,
+      gather: matchedGather,
+    });
     if (startMs == null) continue;
     if (moment.tz(startMs, tz).year() !== targetYear) continue;
 
@@ -1460,6 +1512,8 @@ module.exports = {
   extractWinnerIds,
   formatCardShortName,
   formatDuration,
+  isAbortedDeletedGame,
+  parseDiscordSnowflakeMs,
   parseTimestampMs,
   resolveWrappedTimezone,
 };
