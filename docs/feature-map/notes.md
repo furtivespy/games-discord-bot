@@ -220,10 +220,10 @@ The active pool is auto-detected from parsed posts in the last 14 days with no j
 
 ## /wrapped
 
-Owner-only year-in-review summary for one server (`preview` ephemerally, `post` publicly with jump link), built read-only from stored game documents, LFG gathers, deck catalog entries, and group-level Wordle results.
+Administrator-only year-in-review summary for one server (`preview` ephemerally, `post` publicly with jump link), built read-only from stored game documents, LFG gathers, deck catalog entries, and group-level Wordle results.
 
-- Seed: `client.config.botOwnerId` matching the caller, plus stored rows in `client.db` (`game` and `gather` collections) and optional `client.wordleStore` / `deck_catalog.sqlite`.
-- Reach: `test/wrapped.test.js` and `scripts/control-fixtures/wrapped.js` cover aggregation, embed formatting, owner gating, empty-year handling, and channel permission checks. Real Discord embed rendering and live channel permissions are for you to test.
+- Seed: caller with `Administrator` permission, plus stored rows in `client.db` (`game` and `gather` collections) and optional `client.wordleStore` / `deck_catalog.sqlite`.
+- Reach: `test/wrapped.test.js` and `scripts/control-fixtures/wrapped.js` cover aggregation, embed formatting, administrator gating, empty-year handling, and channel permission checks. Real Discord embed rendering and live channel permissions are for you to test.
 
 ## /yahtzee
 

@@ -12,10 +12,10 @@ const {
   resolveWrappedTimezone,
 } = require("../../modules/wrapped");
 const {
-  isBotOwner,
-  notOwnerReply,
-  openReadyCatalog,
-} = require("../../subcommands/catalog/shared.js");
+  applyAdminDefaultMemberPermissions,
+  memberHasAdministrator,
+} = require("../../modules/qaUnlock");
+const { openReadyCatalog } = require("../../subcommands/catalog/shared.js");
 
 const MIN_YEAR = 2020;
 const MAX_YEAR = 2100;
@@ -190,65 +190,70 @@ class Wrapped extends SlashCommand {
   constructor(client) {
     super(client, {
       name: "wrapped",
-      description: "Year-in-review summary for this server (Bot Owner only)",
+      description: "Year-in-review summary for this server",
       usage: "/wrapped <preview|post>",
       enabled: true,
-      permLevel: "Bot Owner",
+      permLevel: "Administrator",
     });
 
-    this.data = new SlashCommandBuilder()
-      .setName(this.help.name)
-      .setDescription(this.help.description)
-      .setDMPermission(false)
-      .addSubcommand((sub) =>
-        sub
-          .setName("preview")
-          .setDescription("Preview this server's Game Wrapped ephemerally")
-          .addIntegerOption((opt) =>
-            opt
-              .setName("year")
-              .setDescription("Calendar year to summarize (default: current year)")
-              .setMinValue(MIN_YEAR)
-              .setMaxValue(MAX_YEAR)
-              .setRequired(false)
-          )
-      )
-      .addSubcommand((sub) =>
-        sub
-          .setName("post")
-          .setDescription("Post this server's Game Wrapped publicly to a channel")
-          .addChannelOption((opt) =>
-            opt
-              .setName("channel")
-              .setDescription("Target channel (default: current channel)")
-              .addChannelTypes(
-                ChannelType.GuildText,
-                ChannelType.GuildAnnouncement,
-                ChannelType.PublicThread,
-                ChannelType.PrivateThread
-              )
-              .setRequired(false)
-          )
-          .addIntegerOption((opt) =>
-            opt
-              .setName("year")
-              .setDescription("Calendar year to summarize (default: current year)")
-              .setMinValue(MIN_YEAR)
-              .setMaxValue(MAX_YEAR)
-              .setRequired(false)
-          )
-      );
+    this.data = applyAdminDefaultMemberPermissions(
+      new SlashCommandBuilder()
+        .setName(this.help.name)
+        .setDescription(this.help.description)
+        .setDMPermission(false)
+        .addSubcommand((sub) =>
+          sub
+            .setName("preview")
+            .setDescription("Preview this server's Game Wrapped ephemerally")
+            .addIntegerOption((opt) =>
+              opt
+                .setName("year")
+                .setDescription("Calendar year to summarize (default: current year)")
+                .setMinValue(MIN_YEAR)
+                .setMaxValue(MAX_YEAR)
+                .setRequired(false)
+            )
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName("post")
+            .setDescription("Post this server's Game Wrapped publicly to a channel")
+            .addChannelOption((opt) =>
+              opt
+                .setName("channel")
+                .setDescription("Target channel (default: current channel)")
+                .addChannelTypes(
+                  ChannelType.GuildText,
+                  ChannelType.GuildAnnouncement,
+                  ChannelType.PublicThread,
+                  ChannelType.PrivateThread
+                )
+                .setRequired(false)
+            )
+            .addIntegerOption((opt) =>
+              opt
+                .setName("year")
+                .setDescription("Calendar year to summarize (default: current year)")
+                .setMinValue(MIN_YEAR)
+                .setMaxValue(MAX_YEAR)
+                .setRequired(false)
+            )
+        )
+    );
   }
 
   async execute(interaction) {
-    if (!isBotOwner(interaction, this.client)) {
-      await interaction.reply(notOwnerReply());
-      return;
-    }
-
     if (!interaction.guildId) {
       await interaction.reply({
         content: "This command can only be used in a server.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (!memberHasAdministrator(interaction)) {
+      await interaction.reply({
+        content: "Only server administrators can run /wrapped.",
         flags: MessageFlags.Ephemeral,
       });
       return;

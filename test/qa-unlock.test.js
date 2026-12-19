@@ -10,6 +10,7 @@ const {
 } = require("../modules/qaUnlock");
 const Config = require("../slashcommands/util/config");
 const Settings = require("../slashcommands/util/settings");
+const Wrapped = require("../slashcommands/util/wrapped");
 
 const ADMIN = String(PermissionsBitField.Flags.Administrator);
 
@@ -195,5 +196,60 @@ describe("/settings with QA_UNLOCK_ADMIN_COMMANDS", () => {
       reply: async (payload) => replies.push(payload),
     });
     expect(replies[0].content).toContain("Bot Owner");
+  });
+});
+
+describe("/wrapped with QA_UNLOCK_ADMIN_COMMANDS", () => {
+  const previous = process.env[ENV_NAME];
+
+  afterEach(() => {
+    restoreUnlockEnv(previous);
+  });
+
+  test("unset keeps Administrator registration and rejects non-admins", async () => {
+    delete process.env[ENV_NAME];
+    const command = new Wrapped(stubClient());
+    const json = command.data.toJSON();
+    expect(json.default_member_permissions).toBe(ADMIN);
+
+    const replies = [];
+    await command.execute({
+      guildId: "guild-1",
+      guild: { id: "guild-1" },
+      memberPermissions: { has: () => false },
+      options: {
+        getSubcommand: () => "preview",
+        getInteger: () => 2026,
+      },
+      reply: async (payload) => replies.push(payload),
+    });
+    expect(replies[0].content.toLowerCase()).toContain("administrator");
+  });
+
+  test("set registers /wrapped without Administrator and allows a non-admin", async () => {
+    process.env[ENV_NAME] = "1";
+    const client = {
+      ...stubClient(),
+      db: { listGameDocuments: () => [] },
+      wordleStore: { getConfig: () => null, getResultsSince: () => [] },
+      deckCatalog: { listTemplates: () => [] },
+    };
+    const command = new Wrapped(client);
+    const json = command.data.toJSON();
+    expect(json.default_member_permissions == null).toBe(true);
+
+    const edits = [];
+    await command.execute({
+      guildId: "guild-1",
+      guild: { id: "guild-1", name: "Test Server" },
+      memberPermissions: { has: () => false },
+      options: {
+        getSubcommand: () => "preview",
+        getInteger: () => 2026,
+      },
+      deferReply: async () => {},
+      editReply: async (payload) => edits.push(payload),
+    });
+    expect(edits[0].content).toContain("No games or Wordle results found");
   });
 });

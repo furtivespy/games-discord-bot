@@ -158,6 +158,7 @@ describe("help catalog (FUR-95)", () => {
   test("admin commands are labeled", () => {
     const overview = viewText("overview");
     expect(overview).toMatch(/\/config[^\n]*admin/);
+    expect(overview).toMatch(/\/wrapped[^\n]*admin/);
   });
 
   test("topic aliases deep-link decks for a confused user", () => {

@@ -251,12 +251,12 @@ Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap
 
 ## /wrapped
 
-Year-in-review summary for this server (Bot Owner only)
+Year-in-review summary for this server
 
 - Source: `slashcommands/util/wrapped.js`
-- Permission: Bot Owner
+- Permission: Administrator
 - Handlers: `subcommands/catalog/`
-- Tests: `test/wrapped.test.js`
+- Tests: `test/qa-unlock.test.js`, `test/wrapped.test.js`
 - Subcommands: `preview`, `post`
 
 ## /yahtzee
