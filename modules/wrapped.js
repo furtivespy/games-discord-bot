@@ -1,6 +1,10 @@
 const { EmbedBuilder } = require("discord.js");
 const moment = require("moment-timezone");
 const { DEFAULT_TIMEZONE } = require("../db/wordleStore");
+const {
+  EMBED_TOTAL_CHAR_LIMIT,
+  embedCharCount,
+} = require("./DiscordEmbeds");
 const { ROLL_ACTION_TYPE } = require("./gameLogic/diceRolls");
 const { diffCalendarDays, scoreToNumeric } = require("./wordle/stats");
 
@@ -13,6 +17,7 @@ const WRAPPED_COLORS = Object.freeze({
 });
 
 const FIELD_VALUE_MAX = 1024;
+const EMBED_MAX_FIELDS = 25;
 const DESCRIPTION_MAX = 4096;
 const PREVIEW_FOOTER = "Ephemeral preview · run /wrapped post to publish";
 const WORDLE_AVG_FOOTNOTE = "Fails (X/6) count as 7 for averaging.";
@@ -524,6 +529,66 @@ function joinItemsWithinLimit(items, separator, maxLen) {
     }
   }
   return kept.join(separator);
+}
+
+function chunkItemsWithinLimit(items, separator, maxLen = FIELD_VALUE_MAX) {
+  if (!items || items.length === 0) return [];
+  const chunks = [];
+  let current = [];
+  let currentLen = 0;
+
+  for (const raw of items) {
+    const text = String(raw);
+    const item =
+      text.length > maxLen
+        ? `${text.slice(0, Math.max(0, maxLen - 1))}…`
+        : text;
+    const extra =
+      current.length === 0 ? item.length : separator.length + item.length;
+    if (current.length > 0 && currentLen + extra > maxLen) {
+      chunks.push(current.join(separator));
+      current = [item];
+      currentLen = item.length;
+    } else {
+      current.push(item);
+      currentLen += extra;
+    }
+  }
+
+  if (current.length > 0) {
+    chunks.push(current.join(separator));
+  }
+  return chunks;
+}
+
+function canAddFieldToEmbed(embed, field, maxChars = EMBED_TOTAL_CHAR_LIMIT) {
+  const fields = embed.data?.fields || [];
+  if (fields.length >= EMBED_MAX_FIELDS) return false;
+  const currentChars = embedCharCount(embed);
+  const addedChars =
+    (currentChars > 0 ? 1 : 0) + field.name.length + 1 + field.value.length;
+  return currentChars + addedChars <= maxChars;
+}
+
+function appendFieldsWithContinuation(
+  embed,
+  fields,
+  { title, color, maxChars = EMBED_TOTAL_CHAR_LIMIT }
+) {
+  const out = [embed];
+  let current = embed;
+
+  for (const field of fields) {
+    if (!canAddFieldToEmbed(current, field, maxChars)) {
+      current = new EmbedBuilder()
+        .setTitle(`${title} (cont.)`)
+        .setColor(color);
+      out.push(current);
+    }
+    current.addFields(field);
+  }
+
+  return out;
 }
 
 function formatNameList(names) {
@@ -1059,6 +1124,8 @@ function buildWrappedEmbeds(stats, { guildName = "Server", resolveName, isPrevie
 
   const embeds = [];
   const ytdSuffix = stats.isYearToDate ? " (Year to Date)" : "";
+  const maxEmbedChars =
+    EMBED_TOTAL_CHAR_LIMIT - (isPreview ? PREVIEW_FOOTER.length + 1 : 0);
 
   // Card 1: The gaming year in numbers
   const ov = stats.overview;
@@ -1237,17 +1304,28 @@ function buildWrappedEmbeds(stats, { guildName = "Server", resolveName, isPrevie
       });
     }
 
-    if (cr.allWinnerIds.length > 0) {
-      const alphaWinners = cr.allWinnerIds
-        .map(nameOf)
-        .sort((a, b) => a.localeCompare(b));
-      card3.addFields({
-        name: "Everyone Who Won Something",
-        value: joinItemsWithinLimit(alphaWinners, ", ", FIELD_VALUE_MAX),
-      });
-    }
+    const winnerFields =
+      cr.allWinnerIds.length > 0
+        ? chunkItemsWithinLimit(
+            cr.allWinnerIds.map(nameOf).sort((a, b) => a.localeCompare(b)),
+            ", ",
+            FIELD_VALUE_MAX
+          ).map((value, idx) => ({
+            name:
+              idx === 0
+                ? "Everyone Who Won Something"
+                : "Everyone Who Won Something (cont.)",
+            value,
+          }))
+        : [];
 
-    embeds.push(card3);
+    embeds.push(
+      ...appendFieldsWithContinuation(card3, winnerFields, {
+        title: "Crowns & Champions",
+        color: WRAPPED_COLORS.crowns,
+        maxChars: maxEmbedChars,
+      })
+    );
   }
 
   // Card 4: Players and game-night regulars
@@ -1278,10 +1356,14 @@ function buildWrappedEmbeds(stats, { guildName = "Server", resolveName, isPrevie
       .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
       .map((item) => item.line);
 
-    card4.addFields({
-      name: "Each Player's Year",
-      value: joinItemsWithinLimit(playerLines, "\n", FIELD_VALUE_MAX),
-    });
+    const playerFields = chunkItemsWithinLimit(
+      playerLines,
+      "\n",
+      FIELD_VALUE_MAX
+    ).map((value, idx) => ({
+      name: idx === 0 ? "Each Player's Year" : "Each Player's Year (cont.)",
+      value,
+    }));
 
     if (pl.topTablemates.length > 0) {
       const pairLines = pl.topTablemates.map((pair) => {
@@ -1290,13 +1372,19 @@ function buildWrappedEmbeds(stats, { guildName = "Server", resolveName, isPrevie
           .sort((a, b) => a.localeCompare(b));
         return `**${pairNames[0]}** and **${pairNames[1]}** shared the table ${pair.count} ${pair.count === 1 ? "time" : "times"}`;
       });
-      card4.addFields({
+      playerFields.push({
         name: "Most Frequent Tablemates",
         value: joinItemsWithinLimit(pairLines, "\n", FIELD_VALUE_MAX),
       });
     }
 
-    embeds.push(card4);
+    embeds.push(
+      ...appendFieldsWithContinuation(card4, playerFields, {
+        title: "Players & Game-Night Regulars",
+        color: WRAPPED_COLORS.players,
+        maxChars: maxEmbedChars,
+      })
+    );
   }
 
   // Card 5: Wordle, together (strictly group-level)

@@ -9,7 +9,11 @@ const {
 } = require("discord.js");
 const GameStore = require("../db/gameStore.js");
 const { WordleStore } = require("../db/wordleStore.js");
-const { embedPlainText } = require("../modules/DiscordEmbeds");
+const {
+  EMBED_TOTAL_CHAR_LIMIT,
+  embedCharCount,
+  embedPlainText,
+} = require("../modules/DiscordEmbeds");
 const {
   PREVIEW_FOOTER,
   WORDLE_AVG_FOOTNOTE,
@@ -887,6 +891,201 @@ describe("modules/wrapped computeWrappedStats & buildWrappedEmbeds", () => {
 
     expect(stats.hasAnyData).toBe(false);
   });
+
+  function assertDiscordEmbedLimits(embeds) {
+    for (const embed of embeds) {
+      const json = typeof embed.toJSON === "function" ? embed.toJSON() : embed.data;
+      const fields = json.fields || [];
+      expect(fields.length).toBeLessThanOrEqual(25);
+      for (const field of fields) {
+        expect(field.name.length).toBeLessThanOrEqual(256);
+        expect(field.value.length).toBeLessThanOrEqual(1024);
+      }
+      expect(embedCharCount(embed)).toBeLessThanOrEqual(EMBED_TOTAL_CHAR_LIMIT);
+    }
+  }
+
+  function buildManyPlayerGameDocs(playerCount, { allWin = false } = {}) {
+    const players = [];
+    const names = [];
+    for (let i = 0; i < playerCount; i += 1) {
+      const letter = String.fromCharCode(65 + (i % 26));
+      const num = String(i + 1).padStart(3, "0");
+      const name = `${letter}-Player-${num} LongDisplayName`;
+      names.push(name);
+      players.push(createPlayer({ userId: `u-${num}`, name }));
+    }
+    names.sort((a, b) => a.localeCompare(b));
+
+    const gameDocs = [
+      {
+        channelId: "ch-mega-1",
+        updatedAt: "2026-06-15 20:00:00",
+        data: createActiveGame({
+          name: "Twilight Imperium Fourth Edition",
+          isCustomGame: true,
+          winner: allWin ? players.map((p) => p.userId) : [players[0].userId],
+          players,
+          history: [
+            makeHistoryEntry({
+              timestamp: "2026-06-15T18:00:00.000Z",
+              category: "game",
+              type: "create",
+            }),
+          ],
+        }),
+      },
+      {
+        channelId: "ch-mega-2",
+        updatedAt: "2026-07-15 20:00:00",
+        data: createActiveGame({
+          name: "Twilight Imperium Fourth Edition",
+          isCustomGame: true,
+          winner: [players[0].userId],
+          players: [players[0], players[1]],
+          history: [
+            makeHistoryEntry({
+              timestamp: "2026-07-15T18:00:00.000Z",
+              category: "game",
+              type: "create",
+            }),
+          ],
+        }),
+      },
+    ];
+
+    return { gameDocs, names };
+  }
+
+  test("chunks Each Player's Year across multiple fields for 45 players (A-Z) without truncation", () => {
+    const { gameDocs, names } = buildManyPlayerGameDocs(45);
+    const stats = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+
+    const embeds = buildWrappedEmbeds(stats, { guildName: "Big Guild" });
+    assertDiscordEmbedLimits(embeds);
+
+    const playerEmbeds = embeds.filter((e) =>
+      e.data.title?.startsWith("Players & Game-Night Regulars")
+    );
+    expect(playerEmbeds.length).toBeGreaterThanOrEqual(1);
+
+    const allPlayerFields = playerEmbeds.flatMap((e) => e.data.fields || []);
+    const yearFields = allPlayerFields.filter((f) =>
+      f.name.startsWith("Each Player's Year")
+    );
+    expect(yearFields.length).toBeGreaterThan(1);
+    expect(yearFields[0].name).toBe("Each Player's Year");
+    for (let i = 1; i < yearFields.length; i += 1) {
+      expect(yearFields[i].name).toBe("Each Player's Year (cont.)");
+    }
+
+    const combinedLines = yearFields.flatMap((f) => f.value.split("\n"));
+    expect(combinedLines.length).toBe(45);
+    for (let i = 0; i < names.length; i += 1) {
+      expect(combinedLines[i]).toStartWith(`**${names[i]}**: `);
+      expect(combinedLines[i]).not.toContain("more");
+    }
+
+    // Most Frequent Tablemates stays on the final Players embed after player lines
+    const lastPlayersEmbedFields =
+      playerEmbeds[playerEmbeds.length - 1].data.fields || [];
+    expect(
+      lastPlayersEmbedFields[lastPlayersEmbedFields.length - 1].name
+    ).toBe("Most Frequent Tablemates");
+  });
+
+  test("spills Each Player's Year into continuation embeds over 6,000 chars and respects preview footer budget", () => {
+    const { gameDocs, names } = buildManyPlayerGameDocs(100);
+    const stats = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+
+    const embeds = buildWrappedEmbeds(stats, {
+      guildName: "Mega Guild",
+      isPreview: true,
+    });
+    assertDiscordEmbedLimits(embeds);
+
+    const playerEmbeds = embeds.filter((e) =>
+      e.data.title?.startsWith("Players & Game-Night Regulars")
+    );
+    expect(playerEmbeds.length).toBeGreaterThan(1);
+    expect(playerEmbeds[0].data.title).toBe("Players & Game-Night Regulars");
+    for (let i = 1; i < playerEmbeds.length; i += 1) {
+      expect(playerEmbeds[i].data.title).toBe(
+        "Players & Game-Night Regulars (cont.)"
+      );
+    }
+
+    const yearLines = playerEmbeds
+      .flatMap((e) => e.data.fields || [])
+      .filter((f) => f.name.startsWith("Each Player's Year"))
+      .flatMap((f) => f.value.split("\n"));
+    expect(yearLines.length).toBe(100);
+    for (let i = 0; i < names.length; i += 1) {
+      expect(yearLines[i]).toStartWith(`**${names[i]}**: `);
+    }
+
+    // Preview footer is on the final embed and still stays within 6,000 chars
+    const lastEmbed = embeds[embeds.length - 1];
+    expect(lastEmbed.data.footer?.text).toContain(PREVIEW_FOOTER);
+    expect(embedCharCount(lastEmbed)).toBeLessThanOrEqual(EMBED_TOTAL_CHAR_LIMIT);
+
+    // Most Frequent Tablemates is on the final Players embed after the player list
+    const lastPlayersFields =
+      playerEmbeds[playerEmbeds.length - 1].data.fields || [];
+    expect(lastPlayersFields[lastPlayersFields.length - 1].name).toBe(
+      "Most Frequent Tablemates"
+    );
+  });
+
+  test("chunks Everyone Who Won Something across fields and continuation embeds without dropping winners", () => {
+    const { gameDocs, names } = buildManyPlayerGameDocs(250, { allWin: true });
+    const stats = computeWrappedStats({
+      guildId: "g1",
+      year: 2026,
+      timezone: "America/New_York",
+      nowMs: Date.parse("2026-12-31T20:00:00.000Z"),
+      gameDocs,
+    });
+
+    const embeds = buildWrappedEmbeds(stats, { guildName: "Winners Guild" });
+    assertDiscordEmbedLimits(embeds);
+
+    const crownEmbeds = embeds.filter((e) =>
+      e.data.title?.startsWith("Crowns & Champions")
+    );
+    expect(crownEmbeds.length).toBeGreaterThan(1);
+    expect(crownEmbeds[0].data.title).toBe("Crowns & Champions");
+    for (let i = 1; i < crownEmbeds.length; i += 1) {
+      expect(crownEmbeds[i].data.title).toBe("Crowns & Champions (cont.)");
+    }
+
+    const winnerFields = crownEmbeds
+      .flatMap((e) => e.data.fields || [])
+      .filter((f) => f.name.startsWith("Everyone Who Won Something"));
+    expect(winnerFields.length).toBeGreaterThan(5);
+    expect(winnerFields[0].name).toBe("Everyone Who Won Something");
+    for (let i = 1; i < winnerFields.length; i += 1) {
+      expect(winnerFields[i].name).toBe("Everyone Who Won Something (cont.)");
+    }
+
+    const listedWinners = winnerFields.flatMap((f) => f.value.split(", "));
+    expect(listedWinners).toEqual(names);
+    for (const field of winnerFields) {
+      expect(field.value).not.toMatch(/\+\d+ more/);
+    }
+  });
 });
 
 describe("/wrapped slash command", () => {
@@ -1275,5 +1474,98 @@ describe("/wrapped slash command", () => {
     expect(combined).toContain("OpenPlayer");
     expect(combined).not.toContain("HiddenWinner");
     expect(combined).not.toContain("HiddenRequester");
+  });
+
+  test("preview and post deliver all continuation embeds cleanly via batchEmbeds for 100-player guild", async () => {
+    const players = [];
+    const expectedNames = [];
+    for (let i = 0; i < 100; i += 1) {
+      const letter = String.fromCharCode(65 + (i % 26));
+      const num = String(i + 1).padStart(3, "0");
+      const name = `${letter}-Regular-${num} MemberName`;
+      expectedNames.push(name);
+      players.push(createPlayer({ userId: `u-${num}`, name }));
+    }
+    expectedNames.sort((a, b) => a.localeCompare(b));
+
+    const gameDocs = [
+      {
+        channelId: "ch-mega",
+        updatedAt: "2026-08-01 20:00:00",
+        data: createActiveGame({
+          name: "Eclipse Second Dawn for the Galaxy",
+          isCustomGame: true,
+          winner: [players[0].userId],
+          players,
+          history: [
+            makeHistoryEntry({
+              timestamp: "2026-08-01T18:00:00.000Z",
+              category: "game",
+              type: "create",
+            }),
+          ],
+        }),
+      },
+    ];
+
+    const cmd = new WrappedCommand({
+      config: { botOwnerId: "owner-1" },
+      db: {
+        listGameDocuments: (_gid, col) => (col === "game" ? gameDocs : []),
+      },
+      deckCatalog: { listTemplates: () => [] },
+    });
+
+    // /wrapped preview
+    const previewCtx = createMockInteraction({
+      subcommand: "preview",
+      year: 2026,
+      userId: "admin-1",
+    });
+    await cmd.execute(previewCtx.interaction);
+    expect(previewCtx.edits.length).toBe(1);
+    expect(previewCtx.followUps.length).toBeGreaterThanOrEqual(1);
+    for (const fu of previewCtx.followUps) {
+      expect(fu.flags).toBe(MessageFlags.Ephemeral);
+    }
+
+    const previewBatches = [
+      previewCtx.edits[0].embeds,
+      ...previewCtx.followUps.map((f) => f.embeds),
+    ];
+    for (const batch of previewBatches) {
+      const batchChars = batch.reduce((sum, e) => sum + embedCharCount(e), 0);
+      expect(batchChars).toBeLessThanOrEqual(EMBED_TOTAL_CHAR_LIMIT);
+    }
+    const previewText = previewBatches
+      .flat()
+      .map(embedPlainText)
+      .join("\n");
+    for (const name of expectedNames) {
+      expect(previewText).toContain(`**${name}**:`);
+    }
+
+    // /wrapped post
+    const postCtx = createMockInteraction({
+      subcommand: "post",
+      year: 2026,
+      userId: "admin-1",
+    });
+    await cmd.execute(postCtx.interaction);
+    expect(postCtx.sentMessages.length).toBeGreaterThanOrEqual(2);
+    for (const msg of postCtx.sentMessages) {
+      const batchChars = msg.payload.embeds.reduce(
+        (sum, e) => sum + embedCharCount(e),
+        0
+      );
+      expect(batchChars).toBeLessThanOrEqual(EMBED_TOTAL_CHAR_LIMIT);
+    }
+    const postText = postCtx.sentMessages
+      .flatMap((m) => m.payload.embeds)
+      .map(embedPlainText)
+      .join("\n");
+    for (const name of expectedNames) {
+      expect(postText).toContain(`**${name}**:`);
+    }
   });
 });
