@@ -1191,11 +1191,6 @@ class GameFormatter {
         }
     }
 
-    // Add embeds for each player's play area if they have cards
-    // not used right now, using consolidated
-    // const playAreaData = await this.generatePlayAreaEmbedsAndAttachments(gameData, guild);
-    // finalEmbeds.push(...playAreaData.embeds);
-
     // Add consolidated play area embed
     const consolidatedPlayAreaData = await this.generateConsolidatedPlayAreaEmbedsAndAttachments(gameData, guild);
     finalEmbeds.push(...consolidatedPlayAreaData.embeds);
@@ -1541,48 +1536,6 @@ class GameFormatter {
 
     const attachmentName = `consolidated-playareas-${Date.now()}.png`;
     return new AttachmentBuilder(canvas.toBuffer(), { name: attachmentName });
-  }
-
-  /**
-   * Generates embeds and attachments for all players' play areas
-   * @param {Object} gameData - The game data
-   * @param {Object} guild - The Discord guild object
-   * @returns {Object} Object containing embeds and attachments arrays
-   */
-  static async generatePlayAreaEmbedsAndAttachments(gameData, guild) {
-    const playAreaEmbeds = [];
-    const playAreaAttachments = [];
-
-    for (const player of gameData.players) {
-      if (player.playArea && player.playArea.length > 0) {
-        const member = guild.members.cache.get(player.userId);
-        const playerName = member ? member.displayName : (player.name || `Player ${player.userId}`);
-
-        const playAreaEmbed = new EmbedBuilder()
-          .setColor(resolveEmbedColor(player.color, 386945))
-          .setTitle(`${playerName}'s Play Area`);
-          // Description will be set by genericCardZoneDisplay via fields.
-          // If you want a general description above the fields, set it here.
-
-        // genericCardZoneDisplay will add fields for text and set the image on the embed
-        const playAreaImgAttachment = await this.genericCardZoneDisplay(
-          player.playArea,
-          playAreaEmbed,
-          "Current Cards", // Field title for the list of cards
-          `PlayArea-${player.userId}` // Attachment name prefix
-        );
-
-        if (playAreaImgAttachment) {
-          playAreaAttachments.push(playAreaImgAttachment);
-        }
-        // Only add the embed if it has fields (i.e., cards were actually processed by genericCardZoneDisplay)
-        if (playAreaEmbed.data.fields && playAreaEmbed.data.fields.length > 0) {
-            playAreaEmbeds.push(playAreaEmbed);
-        }
-      }
-    }
-
-    return { embeds: playAreaEmbeds, attachments: playAreaAttachments };
   }
 
   /**
