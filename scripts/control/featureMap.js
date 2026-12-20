@@ -51,6 +51,16 @@ function subcommandsOf(json) {
   return out;
 }
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function testReferencesCommand(text, relSource) {
+  const stem = relSource.replace(/\.js$/, "");
+  const pattern = new RegExp(`(?:^|[^\\w-])${escapeRegExp(stem)}(?:\\.js)?(?=$|[^\\w/.-])`);
+  return pattern.test(text);
+}
+
 function describeCommand(file, { testFiles, stubClient = STUB_CLIENT }) {
   const Command = require(file);
   const command = new Command(stubClient);
@@ -60,9 +70,8 @@ function describeCommand(file, { testFiles, stubClient = STUB_CLIENT }) {
   const handlers = [...new Set([...source.matchAll(/subcommands\/([\w-]+)\//g)].map((m) => m[1]))]
     .sort()
     .map((dir) => `subcommands/${dir}/`);
-  const needle = rel.replace(/\.js$/, "");
   const tests = testFiles
-    .filter((t) => t.text.includes(needle))
+    .filter((t) => testReferencesCommand(t.text, rel))
     .map((t) => t.rel)
     .sort();
   return {
@@ -229,5 +238,6 @@ module.exports = {
   loadCommands,
   parseNotes,
   renderIndex,
+  testReferencesCommand,
   writeIndex,
 };

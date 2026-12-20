@@ -228,6 +228,19 @@ describe("help catalog (FUR-95)", () => {
     }
   });
 
+  test("utilities topic lists every command in COMMAND_AREA.utilities including /dicepool", () => {
+    const utilities = viewText("utilities");
+    const utilityCommands = listHelpCommands(slashcommands)
+      .map((cmd) => cmd.help.name)
+      .filter((name) => COMMAND_AREA[name] === "utilities");
+    expect(utilityCommands).toContain("dicepool");
+    for (const name of utilityCommands) {
+      expect(utilities).toContain(`/${name}`);
+    }
+    expect(utilities).toContain("/dicepool create");
+    expect(normalizeTopicId("dicepool")).toBe("utilities");
+  });
+
   test("stale copy detector flags old private-hand show and removed reveal", () => {
     expect(helpContainsStaleCopy("/cards hand show to see it (only you)")).toBe(
       true

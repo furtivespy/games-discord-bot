@@ -343,10 +343,10 @@ const TOPICS = {
     label: "Dice & utilities",
     emoji: "🔧",
     description: "Dice, choose, reminders, and Wordle",
-    aliases: ["util", "dice", "roll", "wordle"],
+    aliases: ["util", "dice", "dicepool", "roll", "wordle"],
     kind: "area",
     area: "utilities",
-    commandNames: ["dice", "roll", "rollcust", "yahtzee", "choose", "reminder", "timezone", "wordle"],
+    commandNames: ["dice", "dicepool", "roll", "rollcust", "yahtzee", "choose", "reminder", "timezone", "wordle"],
   },
 };
 

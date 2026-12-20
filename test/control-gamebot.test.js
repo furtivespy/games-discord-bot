@@ -70,6 +70,45 @@ describe("Feature Map", () => {
     expect(text).toContain("`/demo deck burn`");
     expect(text).toContain("`/demo nope`");
   });
+
+  test("testReferencesCommand matches exact command paths without prefix collisions", () => {
+    expect(
+      featureMap.testReferencesCommand(
+        'const Foo = require("../slashcommands/demo/foo");',
+        "slashcommands/demo/foo.js"
+      )
+    ).toBe(true);
+    expect(
+      featureMap.testReferencesCommand(
+        'const Foo = require("../slashcommands/demo/foo.js");',
+        "slashcommands/demo/foo.js"
+      )
+    ).toBe(true);
+    expect(
+      featureMap.testReferencesCommand(
+        'const FooBar = require("../slashcommands/demo/foobar");',
+        "slashcommands/demo/foo.js"
+      )
+    ).toBe(false);
+    expect(
+      featureMap.testReferencesCommand(
+        'const FooSub = require("../slashcommands/demo/foo-sub");',
+        "slashcommands/demo/foo.js"
+      )
+    ).toBe(false);
+  });
+
+  test(
+    "/dice does not list /dicepool tests in the loaded feature map",
+    () => {
+      const loaded = featureMap.loadCommands({ refresh: true });
+      const dice = loaded.find((c) => c.name === "dice");
+      const dicepool = loaded.find((c) => c.name === "dicepool");
+      expect(dice.tests).not.toContain("test/dicepool-command.test.js");
+      expect(dicepool.tests).toContain("test/dicepool-command.test.js");
+    },
+    SLOW
+  );
 });
 
 describe("primitives catalog", () => {
