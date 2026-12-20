@@ -63,7 +63,7 @@ Manage custom dice
 
 - Source: `slashcommands/games/dice.js`
 - Permission: User
-- Tests: `test/dicepool-command.test.js`
+- Tests: none
 - Subcommands: `add`, `remove`, `list`
 
 ## /dicepool
