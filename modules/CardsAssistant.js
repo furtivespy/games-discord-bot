@@ -3,52 +3,6 @@ const _ = require("lodash");
 const Emoji = require("./EmojiAssitant.js");
 
 class CardsAssistant {
-  static async ChooseDeck(player, message, actionName) {
-    if (player.hands.length == 0) return player.hands[0];
-    const handEmbed = new EmbedBuilder()
-      .setColor(13928716)
-      .setTitle(`Select a Deck To ${actionName} From`);
-    let decks = "";
-    for (let i = 0; i < player.hands.length && i < 10; i++) {
-      decks += `${Emoji.IndexToEmoji(i)}:arrow_right:  ${
-        player.hands[i].deck
-      }\n`;
-    }
-    handEmbed.setDescription(decks);
-    let msg = await message.author.send({ embeds: [handEmbed] });
-    CardsAssistant.AddReactions(player.hands.length, msg);
-
-    try {
-      var deckReaction = await msg.awaitReactions({
-        filter: (reaction, user) =>
-          user.id == player.userId &&
-          (reaction.emoji.name == "1️⃣" ||
-            reaction.emoji.name == "2️⃣" ||
-            reaction.emoji.name == "3️⃣" ||
-            reaction.emoji.name == "4️⃣" ||
-            reaction.emoji.name == "5️⃣" ||
-            reaction.emoji.name == "6️⃣" ||
-            reaction.emoji.name == "7️⃣" ||
-            reaction.emoji.name == "8️⃣" ||
-            reaction.emoji.name == "9️⃣" ||
-            reaction.emoji.name == "🔟"),
-        max: 1,
-        time: 60000,
-      });
-    } catch {
-      deckReaction = {};
-    }
-
-    if (!deckReaction.first()) {
-      await msg.edit(
-        `No reaction after 60 seconds, ${actionName} canceled - try again when ready`
-      );
-      await msg.suppressEmbeds(true);
-      return undefined;
-    }
-    return player.hands[Emoji.EmojiToIndex(deckReaction.first().emoji.name)];
-  }
-
   static async ChooseCard(player, hand, message, actionName, page = 0) {
     const handEmbed = new EmbedBuilder()
       .setColor(13928716)
