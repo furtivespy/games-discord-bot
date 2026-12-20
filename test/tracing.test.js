@@ -45,16 +45,16 @@ globalThis.fetch = async () => new Response(JSON.stringify({ error: "Unknown API
 });
 `;
 
-describe("OpenTelemetry 0.302 packages", () => {
-  test("resolved versions match FUR-329", () => {
-    expect(require("@opentelemetry/sdk-node/package.json").version).toBe("0.302.0");
+describe("OpenTelemetry 0.303 packages", () => {
+  test("resolved versions match FUR-383", () => {
+    expect(require("@opentelemetry/sdk-node/package.json").version).toBe("0.303.0");
     expect(require("@opentelemetry/exporter-trace-otlp-http/package.json").version).toBe(
-      "0.302.0"
+      "0.303.0"
     );
     expect(require("@opentelemetry/auto-instrumentations-node/package.json").version).toBe(
-      "0.84.1"
+      "0.85.0"
     );
-    expect(require("@opentelemetry/sdk-trace/package.json").version).toBe("3.1.2");
+    expect(require("@opentelemetry/sdk-trace/package.json").version).toBe("3.2.0");
     expect(require("@opentelemetry/api/package.json").version).toMatch(/^1\.10\./);
   });
 
