@@ -106,7 +106,7 @@ class PileMove {
             .setCustomId('pile_move_select')
             .setPlaceholder(`Select card(s) to move from ${sourcePile.name}`)
             .setMinValues(1)
-            .setMaxValues(Math.min(options.length, 25))
+            .setMaxValues(Math.max(1, Math.min(options.length, 25)))
             .addOptions(options)
 
         const row = new ActionRowBuilder().addComponents(selectMenu)

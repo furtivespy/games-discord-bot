@@ -1,5 +1,5 @@
 const { afterEach, describe, expect, test } = require("bun:test");
-const { ChannelType, Collection, MessageFlags } = require("discord.js");
+const { ChannelType, Collection, InteractionContextType, MessageFlags } = require("discord.js");
 const Visual = require("../slashcommands/genericgame/visual");
 const VisualLaunch = require("../modules/visualLaunch");
 const {
@@ -22,7 +22,7 @@ describe("/visual", () => {
     expect(command.conf.permLevel).toBe("User");
     const json = command.data.toJSON();
     expect(json.name).toBe("visual");
-    expect(json.dm_permission).toBe(false);
+    expect(json.contexts).toEqual([InteractionContextType.Guild]);
     expect(json.options ?? []).toHaveLength(0);
   });
 

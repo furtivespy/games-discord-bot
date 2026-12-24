@@ -42,7 +42,7 @@ class Pick {
         .setCustomId('card')
         .setPlaceholder('Select cards to draw back into hand')
         .setMinValues(1)
-        .setMaxValues(Math.min(deck.piles.discard.cards.length,15))
+        .setMaxValues(Math.max(1, Math.min(deck.piles.discard.cards.length, 15)))
         .addOptions(
             Formatter.cardSort(deck.piles.discard.cards.slice(-25)).map(crd => 
                 ({label: Formatter.cardShortName(crd), value: crd.id})
@@ -51,7 +51,7 @@ class Pick {
 
     const row = new ActionRowBuilder().addComponents(select)
 
-    const CardsSelected = await interaction.editReply({ content: `Choose cards to pick:`, components: [row],  fetchReply: true })
+    const CardsSelected = await interaction.editReply({ content: `Choose cards to pick:`, components: [row] })
     
     const filter = i => i.user.id === interaction.user.id && i.customId === 'card'
     let pickedCards = []

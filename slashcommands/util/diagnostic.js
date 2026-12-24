@@ -1,5 +1,5 @@
 const SlashCommand = require("../../base/SlashCommand.js");
-const { SlashCommandBuilder, MessageFlags } = require("discord.js");
+const { InteractionContextType, SlashCommandBuilder, MessageFlags } = require("discord.js");
 const { resolveDataDir } = require("../../db/dataDir.js");
 
 class Diagnostic extends SlashCommand {
@@ -12,7 +12,7 @@ class Diagnostic extends SlashCommand {
     this.data = new SlashCommandBuilder()
       .setName(this.help.name)
       .setDescription(this.help.description)
-      .setDMPermission(false);
+      .setContexts(InteractionContextType.Guild);
   }
 
   async execute(interaction) {

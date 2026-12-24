@@ -48,7 +48,8 @@ class Choose extends SlashCommand {
       const row2 = new ActionRowBuilder()
           .addComponents(publicButton, privateButton)
       
-      const ChooseOptions = await interaction.reply({ content: `Choose how many to pick:`, components: [row, row2], flags: MessageFlags.Ephemeral, fetchReply: true })
+      const response = await interaction.reply({ content: `Choose how many to pick:`, components: [row, row2], flags: MessageFlags.Ephemeral, withResponse: true })
+      const ChooseOptions = response?.resource?.message ?? response
       let selectedCount = 1
       const selectCollect = ChooseOptions.createMessageComponentCollector({ componentType: ComponentType.StringSelect, time: 120000 })
       const buttonCollect = ChooseOptions.createMessageComponentCollector({ componentType: ComponentType.Button, time: 120000 })

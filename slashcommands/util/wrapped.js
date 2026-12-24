@@ -1,5 +1,6 @@
 const {
   ChannelType,
+  InteractionContextType,
   MessageFlags,
   PermissionsBitField,
   SlashCommandBuilder,
@@ -200,7 +201,7 @@ class Wrapped extends SlashCommand {
       new SlashCommandBuilder()
         .setName(this.help.name)
         .setDescription(this.help.description)
-        .setDMPermission(false)
+        .setContexts(InteractionContextType.Guild)
         .addSubcommand((sub) =>
           sub
             .setName("preview")

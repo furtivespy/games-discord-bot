@@ -34,7 +34,7 @@ class RemoveImage {
             .setCustomId('images')
             .setPlaceholder('Images to remove')
             .setMinValues(1)
-            .setMaxValues(gameData.attachments.length)
+            .setMaxValues(Math.max(1, gameData.attachments.length))
             .addOptions(
               gameData.attachments.map(link => 
                 ({label: `${link.url.slice(0, 100)}`, value: link.id})
@@ -44,7 +44,8 @@ class RemoveImage {
         const row = new ActionRowBuilder()
             .addComponents(select)
 
-        const LinksSelected = await interaction.reply({ content: `Choose Images to Remove:`, components: [row], flags: MessageFlags.Ephemeral, fetchReply: true })
+        const response = await interaction.reply({ content: `Choose Images to Remove:`, components: [row], flags: MessageFlags.Ephemeral, withResponse: true })
+        const LinksSelected = response?.resource?.message ?? response
         
         const filter = i => i.user.id === interaction.user.id && i.customId === 'images'
         let removal = []

@@ -41,7 +41,7 @@ class PileTake {
             .setCustomId('card')
             .setPlaceholder('Select cards to take into hand')
             .setMinValues(1)
-            .setMaxValues(Math.min(pile.cards.length, 15))
+            .setMaxValues(Math.max(1, Math.min(pile.cards.length, 15)))
             .addOptions(
                 Formatter.cardSort(pile.cards.slice(-25)).map(crd => 
                     ({label: Formatter.cardShortName(crd), value: crd.id})
@@ -53,8 +53,6 @@ class PileTake {
         const CardsSelected = await interaction.editReply({ 
             content: `Choose cards to take from ${pile.name}:`, 
             components: [row], 
- 
-            fetchReply: true 
         })
         
         const filter = i => i.user.id === interaction.user.id && i.customId === 'card'
