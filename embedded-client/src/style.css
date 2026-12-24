@@ -1045,6 +1045,25 @@ body {
   box-shadow: var(--shadow);
 }
 
+.card-tile.card-pending {
+  pointer-events: none;
+  opacity: 0.78;
+}
+
+.card-tile.card-pending .card-pending-face {
+  animation: card-pending-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes card-pending-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 .deck-actions {
   position: absolute;
   left: 0.41rem;

@@ -266,6 +266,7 @@ async function handleTokenExchange({
   logger,
   consumeOrigin,
   hostChannelId,
+  userCache,
 }) {
   if (!isNonEmptyString(code)) {
     return { status: 400, body: { error: "missing_code" } };
@@ -303,6 +304,9 @@ async function handleTokenExchange({
   let originChannelName = null;
   try {
     const user = await fetchDiscordUser(exchange.accessToken, fetchImpl);
+    if (user?.id) {
+      userCache?.set?.(`me:${exchange.accessToken}`, user);
+    }
     displayName = displayNameFromDiscordUser(user);
     if (user?.id && typeof consumeOrigin === "function") {
       const origin = consumeOrigin(user.id, {
@@ -449,6 +453,7 @@ function createEmbeddedApp({
       logger,
       consumeOrigin,
       hostChannelId: req.body?.channel_id,
+      userCache: discordUserCache,
     });
     res.status(result.status).json(result.body);
   }
@@ -582,6 +587,7 @@ function createEmbeddedApp({
       guildId: requestedGuildId,
       channelId: requestedChannelId,
       userId: user.id,
+      lookupCache: discordLookupCache,
     });
     if (!guard.ok) {
       return { ok: false, status: guard.status, body: guard.body };

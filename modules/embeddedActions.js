@@ -951,6 +951,7 @@ async function snapshotFromCurrentGame({
       discordClient,
       channelId,
       hostImageCache,
+      preferStale: true,
     }),
     loadGuildData({
       getGuildData,

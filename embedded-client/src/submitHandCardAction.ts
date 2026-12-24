@@ -48,6 +48,12 @@ export type SubmitHandCardActionHooks = {
     config: HandCardActionConfig,
     payload: Record<string, unknown>
   ) => boolean | void;
+  applyOptimistic?: (
+    kind: HandActionKind,
+    card: HandCardActionCard,
+    extras: HandCardActionExtras
+  ) => boolean | void;
+  rollbackOptimistic?: () => void;
   readFixture?: () => string;
   fetchImpl?: typeof fetch;
   requestId?: () => string;
@@ -58,10 +64,12 @@ export type SubmitHandCardActionHooks = {
 function failHandAction(
   hooks: SubmitHandCardActionHooks,
   stillThisGame: () => boolean,
-  message: string
+  message: string,
+  hadOptimistic: boolean
 ) {
   hooks.closeInspectAfterFailedAction();
   if (!stillThisGame()) return;
+  if (hadOptimistic) hooks.rollbackOptimistic?.();
   hooks.setDeckActionsLocked(false);
   hooks.setActionNotice(message);
   hooks.flushDeferredSnapshot();
@@ -96,6 +104,9 @@ export async function submitHandCardAction(
   const requestId = hooks.requestId ? hooks.requestId() : newActionRequestId();
   hooks.setDeckActionsLocked(true);
   hooks.setInspectActionError(null);
+  const hadOptimistic = Boolean(
+    card && hooks.applyOptimistic?.(kind, card, extras)
+  );
   let holdLock = false;
   const fetchFn = hooks.fetchImpl || fetch;
   const protocol = hooks.locationProtocol
@@ -134,7 +145,8 @@ export async function submitHandCardAction(
         visualActionErrorMessage(
           result.payload.error,
           typeof result.payload.message === "string" ? result.payload.message : null
-        )
+        ),
+        hadOptimistic
       );
       return;
     }
@@ -153,7 +165,12 @@ export async function submitHandCardAction(
       return;
     }
   } catch {
-    failHandAction(hooks, stillRequestedGame, visualActionErrorMessage("action_failed"));
+    failHandAction(
+      hooks,
+      stillRequestedGame,
+      visualActionErrorMessage("action_failed"),
+      hadOptimistic
+    );
   } finally {
     if (!holdLock) {
       hooks.setDeckActionsLocked(false);
