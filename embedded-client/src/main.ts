@@ -899,6 +899,7 @@ async function submitTurnAction(body: Record<string, string | null>) {
       return;
     }
     if (!stillThisGame()) return;
+    closeDockedBoardInspect();
     applySnapshot(session.config, payload);
     setActionNotice(
       payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null
