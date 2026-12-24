@@ -1,7 +1,7 @@
 const { describe, expect, test } = require("bun:test");
 const fs = require("fs");
 const path = require("path");
-const { PermissionsBitField } = require("discord.js");
+const { InteractionContextType, PermissionsBitField } = require("discord.js");
 
 const SLASH_ROOT = path.join(__dirname, "..", "slashcommands");
 
@@ -147,7 +147,7 @@ describe("slash command definition contracts", () => {
     expect(command.conf.permLevel).toBe("User");
     const json = command.data.toJSON();
     expect(json.name).toBe("catalog");
-    expect(json.dm_permission).toBe(false);
+    expect(json.contexts).toEqual([InteractionContextType.Guild]);
     const subcommands = Object.fromEntries(
       json.options.map((option) => [option.name, option])
     );
@@ -327,7 +327,7 @@ describe("slash command definition contracts", () => {
     expect(command.conf.permLevel).toBe("Administrator");
     const json = command.data.toJSON();
     expect(json.name).toBe("config");
-    expect(json.dm_permission).toBe(false);
+    expect(json.contexts).toEqual([InteractionContextType.Guild]);
     expect(json.default_member_permissions).toBe(
       String(PermissionsBitField.Flags.Administrator)
     );
@@ -360,7 +360,7 @@ describe("slash command definition contracts", () => {
     const command = new Visual(stubClient);
     const json = command.data.toJSON();
     expect(json.name).toBe("visual");
-    expect(json.dm_permission).toBe(false);
+    expect(json.contexts).toEqual([InteractionContextType.Guild]);
     expect(json.options ?? []).toHaveLength(0);
   });
 

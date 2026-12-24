@@ -96,7 +96,6 @@ class Configure {
             let rply = await interaction.editReply({ 
                 content: msg, 
                 components: [row],
-                fetchReply:  true
             })
             const filter = (int) => int.customId === 'select'
             let newInteraction = await rply.awaitMessageComponent({ filter, time: 60_000 }).catch(err => client.logger.log(err,'error'))

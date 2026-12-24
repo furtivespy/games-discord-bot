@@ -1,5 +1,5 @@
 const SlashCommand = require("../../base/SlashCommand.js");
-const { SlashCommandBuilder, MessageFlags } = require("discord.js");
+const { InteractionContextType, SlashCommandBuilder, MessageFlags } = require("discord.js");
 const { formatNameNocaseIndexSkip } = require("../../db/deckCatalog.js");
 const { seedDeckCatalog } = require("../../db/seedDeckCatalog.js");
 
@@ -18,7 +18,7 @@ class Migrate extends SlashCommand {
     this.data = new SlashCommandBuilder()
       .setName(this.help.name)
       .setDescription(this.help.description)
-      .setDMPermission(false);
+      .setContexts(InteractionContextType.Guild);
   }
 
   async execute(interaction) {

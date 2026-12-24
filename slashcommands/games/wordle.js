@@ -1,6 +1,7 @@
 const {
   ChannelType,
   EmbedBuilder,
+  InteractionContextType,
   MessageFlags,
   PermissionsBitField,
   SlashCommandBuilder,
@@ -100,7 +101,7 @@ class Wordle extends SlashCommand {
     this.data = new SlashCommandBuilder()
       .setName(this.help.name)
       .setDescription(this.help.description)
-      .setDMPermission(false)
+      .setContexts(InteractionContextType.Guild)
       .addSubcommand((sub) =>
         sub
           .setName("setup")

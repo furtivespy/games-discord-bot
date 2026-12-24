@@ -1,7 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { PermissionsBitField } = require("discord.js");
+const { ComponentType, PermissionsBitField } = require("discord.js");
 const GameDB = require("../../db/anygame.js");
 const GameStore = require("../../db/gameStore.js");
 const Formatter = require("../../modules/GameFormatter");
@@ -106,13 +106,51 @@ function createActiveGame(overrides = {}) {
   });
 }
 
+function componentToPlainObject(component) {
+  if (!component || typeof component !== "object") return null;
+  if (typeof component.toJSON === "function") {
+    try {
+      return component.toJSON();
+    } catch {
+      // Fall back to builder internals if an incomplete builder throws in toJSON().
+    }
+  }
+  if (component.data && typeof component.data === "object") {
+    return {
+      ...component.data,
+      components: component.components ?? component.data.components,
+    };
+  }
+  return component;
+}
+
+function componentPlainText(component) {
+  const data = componentToPlainObject(component);
+  if (!data) return [];
+
+  if (data.type === ComponentType.TextDisplay) {
+    return typeof data.content === "string" && data.content.length > 0 ? [data.content] : [];
+  }
+
+  if (data.type === ComponentType.Container || data.type === ComponentType.Section) {
+    const children = Array.isArray(data.components) ? data.components : [];
+    return children.flatMap(componentPlainText);
+  }
+
+  return [];
+}
+
 function replyContent(payload) {
   if (payload == null) return undefined;
   if (typeof payload === "string") return payload;
   if (payload.content) return payload.content;
   if (Array.isArray(payload.embeds) && payload.embeds.length) {
     const text = payload.embeds.map(embedPlainText).filter(Boolean).join("\n");
-    return text || undefined;
+    if (text) return text;
+  }
+  if (Array.isArray(payload.components) && payload.components.length) {
+    const text = payload.components.flatMap(componentPlainText).filter(Boolean).join("\n");
+    if (text) return text;
   }
   return payload.content;
 }
@@ -220,6 +258,7 @@ function createHarness({
   deferred = false,
   replied = false,
   manageMessages = true,
+  pinMessages = manageMessages,
   useGameStore = false,
   componentInteraction = null,
   modalFields = {},
@@ -340,7 +379,9 @@ function createHarness({
     name: channelName,
     guild,
     permissionsFor: () => ({
-      has: (flag) => manageMessages && flag === PermissionsBitField.Flags.ManageMessages,
+      has: (flag) =>
+        (pinMessages && flag === PermissionsBitField.Flags.PinMessages) ||
+        (manageMessages && flag === PermissionsBitField.Flags.ManageMessages),
     }),
     messages: {
       fetch: async (idOrOptions) => {
@@ -497,16 +538,24 @@ function createHarness({
     focusedName: optionValues.focusedName,
   };
 
-  function makeReplyMessage(payload) {
-    const fetchReply = Boolean(payload && typeof payload === "object" && payload.fetchReply);
-    if (!fetchReply) {
-      return { id: "chat-1" };
-    }
+  function makeMessageForPayload(payload) {
     return createMessage({
       id: "chat-1",
       content: replyContent(payload) || "",
       componentInteraction: queuedComponent,
     });
+  }
+
+  function makeReplyResult(payload) {
+    const withResponse = Boolean(payload && typeof payload === "object" && payload.withResponse);
+    if (withResponse) {
+      return {
+        resource: {
+          message: makeMessageForPayload(payload),
+        },
+      };
+    }
+    return { id: "chat-1" };
   }
 
   const interaction = {
@@ -592,17 +641,17 @@ function createHarness({
       calls.reply.push(payload);
       chatReplyCalls.push(payload);
       interaction.replied = true;
-      return makeReplyMessage(payload);
+      return makeReplyResult(payload);
     },
     editReply: async (payload) => {
       calls.editReply.push(payload);
       chatReplyCalls.push(payload);
       interaction.replied = true;
-      return makeReplyMessage(payload);
+      return makeMessageForPayload(payload);
     },
     followUp: async (payload) => {
       calls.followUp.push(payload);
-      return makeReplyMessage(payload);
+      return makeMessageForPayload(payload);
     },
     showModal: async (modal) => {
       calls.showModal.push(modal);

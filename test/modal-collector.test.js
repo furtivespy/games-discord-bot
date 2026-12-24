@@ -102,7 +102,6 @@ describe("modals and collectors", () => {
         expect(
           harness.calls.editReply.some((payload) => payload.content === "Cards Picked Back Up!")
         ).toBe(true);
-        expect(harness.calls.editReply[0].fetchReply).toBe(true);
       }
     );
   });

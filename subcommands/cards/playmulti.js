@@ -26,7 +26,7 @@ class PlayMulti {
             .setCustomId('card')
             .setPlaceholder('Select cards to play')
             .setMinValues(1)
-            .setMaxValues(Math.min(player.hands.main.length, 15))
+            .setMaxValues(Math.max(1, Math.min(player.hands.main.length, 15)))
             .addOptions(
                 Formatter.cardSort(player.hands.main).slice(0, 25).map(crd => 
                     ({label: Formatter.cardShortName(crd), value: crd.id})
@@ -35,7 +35,7 @@ class PlayMulti {
 
         const row = new ActionRowBuilder().addComponents(select)
 
-        const CardsSelected = await interaction.editReply({ content: `Choose cards to play:`, components: [row], fetchReply: true })
+        const CardsSelected = await interaction.editReply({ content: `Choose cards to play:`, components: [row] })
         
         const filter = i => i.user.id === interaction.user.id && i.customId === 'card'
         let playedCards = []

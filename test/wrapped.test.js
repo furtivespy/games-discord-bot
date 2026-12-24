@@ -4,6 +4,7 @@ const path = require("path");
 const { describe, expect, test } = require("bun:test");
 const {
   ChannelType,
+  InteractionContextType,
   MessageFlags,
   PermissionsBitField,
 } = require("discord.js");
@@ -1451,7 +1452,7 @@ describe("/wrapped slash command", () => {
       expect(cmd.conf.permLevel).toBe("Administrator");
       expect(cmd.help.description).not.toContain("Bot Owner");
       expect(json.description).not.toContain("Bot Owner");
-      expect(json.dm_permission).toBe(false);
+      expect(json.contexts).toEqual([InteractionContextType.Guild]);
       expect(json.default_member_permissions).toBe(
         String(PermissionsBitField.Flags.Administrator)
       );

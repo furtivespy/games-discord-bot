@@ -52,7 +52,7 @@ module.exports = {
             .setCustomId('playarea_discard_multiselect') // Changed ID for clarity
             .setPlaceholder('Select card(s) to discard from your play area')
             .setMinValues(1)
-            .setMaxValues(Math.min(options.length, 25)) // Allow selecting multiple
+            .setMaxValues(Math.max(1, Math.min(options.length, 25))) // Allow selecting multiple
             .addOptions(options.slice(0, 25));
 
         const row = new ActionRowBuilder().addComponents(selectMenu);

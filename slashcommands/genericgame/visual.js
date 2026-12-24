@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require("@discordjs/builders");
+const { InteractionContextType, SlashCommandBuilder } = require("discord.js");
 const SlashCommand = require("../../base/SlashCommand.js");
 const VisualLaunch = require("../../modules/visualLaunch");
 
@@ -14,7 +14,7 @@ class Visual extends SlashCommand {
     this.data = new SlashCommandBuilder()
       .setName(this.help.name)
       .setDescription(this.help.description)
-      .setDMPermission(false);
+      .setContexts(InteractionContextType.Guild);
   }
 
   async execute(interaction) {

@@ -1,6 +1,7 @@
 const SlashCommand = require("../../base/SlashCommand.js");
 const {
   ChannelType,
+  InteractionContextType,
   MessageFlags,
   SlashCommandBuilder,
 } = require("discord.js");
@@ -23,7 +24,7 @@ class Config extends SlashCommand {
       new SlashCommandBuilder()
         .setName(this.help.name)
         .setDescription(this.help.description)
-        .setDMPermission(false)
+        .setContexts(InteractionContextType.Guild)
         .addSubcommand((subcommand) =>
           subcommand
             .setName("games-channel")

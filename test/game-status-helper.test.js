@@ -32,6 +32,7 @@ function createGameData(overrides = {}) {
 function createHarness({
   gameData = createGameData(),
   manageMessages = true,
+  pinMessages = manageMessages,
   pinThrows = null,
   fetchImpl = null,
   deferred = true,
@@ -39,6 +40,7 @@ function createHarness({
   const harness = createSharedHarness({
     gameData,
     manageMessages,
+    pinMessages,
     pinThrows,
     fetchImpl,
     deferred,
@@ -600,6 +602,30 @@ describe("GameStatusHelper pinned live status", () => {
     expect(harness.gameData.pinnedStatusMessageId).toBeNull();
     expect(harness.gameData.pinnedStatusChannelId).toBeNull();
     expect(harness.gameData.pinnedStatusPinned).toBe(false);
+  });
+
+  test("auto-pinning works when the bot has PinMessages without ManageMessages", async () => {
+    const harness = createHarness({
+      gameData: createGameData({ pinnedStatusEnabled: true }),
+      manageMessages: false,
+      pinMessages: true,
+    });
+
+    await GameStatusHelper.sendGameStatus(harness.interaction, harness.client, harness.gameData, {
+      content: "📊",
+    });
+
+    expect(harness.sendCalls).toHaveLength(1);
+    expect(harness.pinCalls).toHaveLength(1);
+    expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
+    expect(harness.gameData.pinnedStatusPinned).toBe(true);
+    expect(
+      GameStatusHelper.buildManualPinCommandNotice(
+        harness.channel,
+        harness.client,
+        harness.gameData
+      )
+    ).toBe("");
   });
 
   test("missing Manage Messages still creates the live message without pinning", async () => {

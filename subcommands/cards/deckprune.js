@@ -23,7 +23,7 @@ class DeckPrune {
                 .setCustomId('card')
                 .setPlaceholder('Select cards to remove from this page')
                 .setMinValues(0)
-                .setMaxValues(pageCards.length)
+                .setMaxValues(Math.max(1, pageCards.length))
                 .addOptions(
                     pageCards.map(crd => {
                         const isSelected = selectedCardIds.includes(crd.id)
@@ -78,7 +78,6 @@ class DeckPrune {
             const message = await interaction.editReply({
                 content: `**Pruning "${deckName}"** - Page ${currentPage + 1}/${totalPages}\nShowing cards ${startIdx + 1}-${endIdx} of ${sortedCards.length}\nSelected so far: ${selectedCardIds.length} card(s)\n\nSelect cards from this page to remove:`,
                 components: components,
-                fetchReply: true
             })
 
             // Wait for user interaction

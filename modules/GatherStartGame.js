@@ -338,16 +338,14 @@ class GatherStartGame {
 
     let pickerMessage;
     if (interaction.deferred || interaction.replied) {
-      pickerMessage = await interaction.editReply({
-        ...picker,
-        fetchReply: true,
-      });
+      pickerMessage = await interaction.editReply(picker);
     } else {
-      pickerMessage = await interaction.reply({
+      const response = await interaction.reply({
         ...picker,
         flags: MessageFlags.Ephemeral,
-        fetchReply: true,
+        withResponse: true,
       });
+      pickerMessage = response?.resource?.message ?? response;
     }
     if (!pickerMessage && typeof interaction.fetchReply === "function") {
       pickerMessage = await interaction.fetchReply();
