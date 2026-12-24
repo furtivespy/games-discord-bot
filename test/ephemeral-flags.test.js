@@ -102,10 +102,10 @@ describe("discord.js ephemeral flags", () => {
     await withBggStub(
       {
         CreateAndLoad: async () => ({
-          embeds: [{ title: "Catan" }],
+          components: [{ type: 17, components: [{ type: 10, content: "Catan" }] }],
           attachments: [],
           otherAttachments: [],
-          LoadEmbeds: async () => {},
+          LoadComponentsV2: async () => {},
         }),
       },
       async () => {
@@ -123,7 +123,10 @@ describe("discord.js ephemeral flags", () => {
             expectNoDeprecatedEphemeral(harness.calls.deferReply[0]);
             expect(harness.calls.deferReply[0].flags).toBe(MessageFlags.Ephemeral);
             expectNoDeprecatedEphemeral(harness.calls.editReply[0]);
-            expect(harness.calls.editReply[0].embeds[0].title).toBe("Catan");
+            expect(harness.calls.editReply[0].flags).toBe(
+              MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+            );
+            expect(harness.calls.editReply[0].components).toHaveLength(1);
           }
         );
       }
@@ -134,10 +137,10 @@ describe("discord.js ephemeral flags", () => {
     await withBggStub(
       {
         CreateAndLoad: async () => ({
-          embeds: [{ title: "Catan" }],
+          components: [{ type: 17, components: [{ type: 10, content: "Catan" }] }],
           attachments: [],
           otherAttachments: [],
-          LoadEmbeds: async () => {},
+          LoadComponentsV2: async () => {},
         }),
       },
       async () => {
@@ -152,6 +155,7 @@ describe("discord.js ephemeral flags", () => {
             expectNoDeprecatedEphemeral(harness.calls.deferReply[0]);
             expect(harness.calls.deferReply[0].flags).toBeUndefined();
             expectNoDeprecatedEphemeral(harness.calls.editReply[0]);
+            expect(harness.calls.editReply[0].flags).toBe(MessageFlags.IsComponentsV2);
           }
         );
       }

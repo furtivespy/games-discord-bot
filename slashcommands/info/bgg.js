@@ -55,26 +55,44 @@ class BGG extends SlashCommand {
         return
       }
 
-      const ephemeral = BoardGameGeek.isEphemeral(interaction.options.getString("details"))
+      const details =
+        interaction.options.getString("details") || BoardGameGeek.DetailsEnum.ALL;
+      const ephemeral = BoardGameGeek.isEphemeral(details);
       const [, bgg] = await Promise.all([
         interaction.deferReply(
           ephemeral ? { flags: MessageFlags.Ephemeral } : {}
         ),
         BoardGameGeek.CreateAndLoad(search, this.client, interaction)
       ]);
-      await bgg.LoadEmbeds(interaction.options.getString("details") || BoardGameGeek.DetailsEnum.ALL)
+      await bgg.LoadComponentsV2(details);
+
+      const replyFlags = ephemeral
+        ? MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+        : MessageFlags.IsComponentsV2;
 
       await interaction.editReply({
-        embeds: bgg.embeds,
+        components: bgg.components,
         files: bgg.attachments,
+        flags: replyFlags,
       });
-      if (bgg.otherAttachments.length > 0){
+      if (bgg.otherAttachments.length > 0) {
         await interaction.followUp({
           files: bgg.otherAttachments,
+          ...(ephemeral ? { flags: MessageFlags.Ephemeral } : {}),
         });
       }
     } catch (e) {
       this.client.logger.log(e, "error");
+      try {
+        if (interaction.deferred && !interaction.replied) {
+          await interaction.editReply({
+            content:
+              "Something went wrong looking up that game on BoardGameGeek. Please try again.",
+          });
+        }
+      } catch (_) {
+        // Interaction token may already be expired or acknowledged.
+      }
     }
   }
 }
