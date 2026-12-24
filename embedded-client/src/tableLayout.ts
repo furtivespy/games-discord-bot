@@ -292,6 +292,13 @@ export function deckCountLabel(
   return `${rem}/${tot}`;
 }
 
+export function isPileEmpty(count: unknown): boolean {
+  if (count === "?") return false;
+  if (count == null || count === "") return true;
+  const n = Number(count);
+  return Number.isFinite(n) && n <= 0;
+}
+
 export function handCountLabel(count: unknown): string {
   if (count === "?") return "? cards";
   const n = Number(count);

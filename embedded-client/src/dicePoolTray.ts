@@ -9,11 +9,57 @@ export type DicePoolTrayCallbacks = {
   onSelectPool: (poolId: string) => void;
 };
 
-const ZONE_META: Record<DicePoolZone, { label: string; icon: string }> = {
-  active: { label: "Active", icon: "🎲" },
-  kept: { label: "Kept", icon: "🔒" },
-  platter: { label: "Platter", icon: "🍽️" },
+type DicePoolIconKind = "die" | "lock" | "platter" | "reset";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const ZONE_META: Record<DicePoolZone, { label: string; icon: DicePoolIconKind }> = {
+  active: { label: "Active", icon: "die" },
+  kept: { label: "Kept", icon: "lock" },
+  platter: { label: "Platter", icon: "platter" },
 };
+
+function createStrokeIcon(kind: DicePoolIconKind): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("class", "dice-pool-icon");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+
+  const add = (tag: string, attrs: Record<string, string>) => {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      el.setAttribute(k, v);
+    }
+    svg.append(el);
+  };
+
+  if (kind === "die") {
+    add("rect", { x: "4", y: "4", width: "16", height: "16", rx: "3" });
+    add("circle", { cx: "9", cy: "9", r: "1.2", fill: "currentColor", stroke: "none" });
+    add("circle", { cx: "12", cy: "12", r: "1.2", fill: "currentColor", stroke: "none" });
+    add("circle", { cx: "15", cy: "15", r: "1.2", fill: "currentColor", stroke: "none" });
+  } else if (kind === "lock") {
+    add("rect", { x: "5", y: "11", width: "14", height: "9", rx: "2" });
+    add("path", { d: "M8 11V7a4 4 0 0 1 8 0v4" });
+  } else if (kind === "platter") {
+    add("path", { d: "M3 16h18" });
+    add("path", { d: "M5 16a7 7 0 0 1 14 0" });
+    add("path", { d: "M12 6v3" });
+    add("path", { d: "M2 19h20" });
+  } else {
+    add("path", { d: "M4 12a8 8 0 0 1 13.66-5.66L20 8.5" });
+    add("path", { d: "M20 4v4.5h-4.5" });
+    add("path", { d: "M20 12a8 8 0 0 1-13.66 5.66L4 15.5" });
+    add("path", { d: "M4 20v-4.5h4.5" });
+  }
+  return svg;
+}
 
 const VALID_COLOR_CLASSES = new Set([
   "white",
@@ -166,8 +212,12 @@ export function renderDicePoolTrayElement(
   rollBtn.type = "button";
   rollBtn.className = "dice-pool-action-btn dice-pool-roll-btn";
   rollBtn.dataset.dicepoolAction = "roll";
-  rollBtn.textContent =
-    activePool.rollCount > 0 ? "🎲 Reroll Active" : "🎲 Roll Active";
+  rollBtn.append(
+    createStrokeIcon("die"),
+    document.createTextNode(
+      activePool.rollCount > 0 ? "Reroll Active" : "Roll Active"
+    )
+  );
   rollBtn.disabled = options.busy || activeCount === 0;
   rollBtn.addEventListener("click", (event) => {
     event.preventDefault();
@@ -178,7 +228,10 @@ export function renderDicePoolTrayElement(
   resetBtn.type = "button";
   resetBtn.className = "dice-pool-action-btn dice-pool-reset-btn";
   resetBtn.dataset.dicepoolAction = "reset";
-  resetBtn.textContent = "🔄 Reset Turn";
+  resetBtn.append(
+    createStrokeIcon("reset"),
+    document.createTextNode("Reset Turn")
+  );
   resetBtn.disabled = options.busy;
   resetBtn.addEventListener("click", (event) => {
     event.preventDefault();
@@ -229,7 +282,10 @@ export function renderDicePoolTrayElement(
 
     const zoneHeading = document.createElement("h3");
     zoneHeading.className = "dice-pool-zone-title";
-    zoneHeading.textContent = `${meta.icon} ${meta.label} (${zoneDice.length})`;
+    zoneHeading.append(
+      createStrokeIcon(meta.icon),
+      document.createTextNode(`${meta.label} (${zoneDice.length})`)
+    );
 
     const diceList = document.createElement("div");
     diceList.className = "dice-pool-dice-list";

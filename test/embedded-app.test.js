@@ -2381,3 +2381,78 @@ describe("POST /api/game/action", () => {
     });
   });
 });
+
+describe("visual mode polish pass (FUR-403)", () => {
+  test("isPileEmpty treats zero/missing counts as empty and hidden '?' or positive counts as non-empty", () => {
+    const { isPileEmpty } = require("../embedded-client/src/tableLayout.ts");
+    expect(isPileEmpty(0)).toBe(true);
+    expect(isPileEmpty("0")).toBe(true);
+    expect(isPileEmpty(null)).toBe(true);
+    expect(isPileEmpty(undefined)).toBe(true);
+    expect(isPileEmpty("")).toBe(true);
+    expect(isPileEmpty(1)).toBe(false);
+    expect(isPileEmpty("12")).toBe(false);
+    expect(isPileEmpty("?")).toBe(false);
+  });
+
+  test("CSS and client modules implement the six polish pass items", () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "style.css"),
+      "utf8"
+    );
+    const main = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "main.ts"),
+      "utf8"
+    );
+    const dicePoolTray = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "dicePoolTray.ts"),
+      "utf8"
+    );
+    const scoreEdit = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "scoreEdit.ts"),
+      "utf8"
+    );
+
+    // 1. Cards: parchment gradient, inset inner frame, corner pips & bottom-right rotated corner
+    expect(css).toContain("#faf5e6");
+    expect(css).toContain("#efe4c8");
+    expect(css).toContain("inset 0 0 0 1px rgba(139, 108, 52, 0.28)");
+    expect(css).toContain(".card-corner-pip");
+    expect(css).toContain(".card-corner-bottom");
+    expect(main).toContain("card-corner-top");
+    expect(main).toContain("card-corner-bottom");
+    expect(main).toContain("card-corner-pip");
+
+    // 2. Felt texture, vignette & recessed zones
+    expect(css).toContain("body::before");
+    expect(css).toContain("feTurbulence");
+    expect(css).toContain("inset 0 1px 8px rgba(0, 0, 0, 0.28)");
+    expect(css).toContain("rgba(243, 217, 140, 0.14)");
+
+    // 3. Discard pile deck name, stack depth & empty felt slots
+    expect(main).toContain("discard-deck-name");
+    expect(main).toContain("pile-empty");
+    expect(main).toContain("pile-stacked");
+    expect(css).toContain(".deck-face.pile-stacked");
+    expect(css).toContain(".deck-face.pile-empty");
+
+    // 4. Typography & connected #greeting sizing
+    expect(css).not.toContain("Trebuchet MS");
+    expect(css).toContain("#app.connected #greeting");
+
+    // 5. Dice Pool Tray crimson/gold CTA + stroke SVGs & Card Inspect action hierarchy
+    expect(css).not.toContain("#3f0542");
+    expect(css).not.toContain("#d6a9ff");
+    expect(dicePoolTray).not.toMatch(/🎲|🔒|🍽️|🔄/);
+    expect(dicePoolTray).toContain("http://www.w3.org/2000/svg");
+    expect(css).toContain('.card-inspect-action[data-card-action="play"]');
+    expect(css).toContain('.card-inspect-action[data-card-action="show"]');
+    expect(css).toContain('.card-inspect-action[data-card-action="discard"]');
+
+    // 6. Sidebar hierarchy: hide duplicate #selected-channel, inline Edit Scores, pill #action-notice
+    expect(css).toContain("#game-select:not([hidden]) + #selected-channel");
+    expect(scoreEdit).toContain("status-block-header");
+    expect(css).toContain(".status-block-header");
+    expect(css).toMatch(/#action-notice\s*\{[^}]*border-radius:\s*999px/);
+  });
+});

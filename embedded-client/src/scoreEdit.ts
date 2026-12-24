@@ -141,13 +141,16 @@ export function renderPlayerScoreBlock(
 ): PlayerScoreBlock {
   const block = document.createElement("section");
   block.className = "status-block";
+  const header = document.createElement("div");
+  header.className = "status-block-header";
   const heading = document.createElement("h3");
   heading.textContent = "Players";
   const edit = document.createElement("button");
   edit.type = "button";
   edit.className = SCORE_EDIT_BUTTON_CLASS;
   edit.textContent = EDIT_SCORES_LABEL;
-  block.append(heading, edit);
+  header.append(heading, edit);
+  block.append(header);
 
   const showTricks =
     Boolean(options.showTricks) ||

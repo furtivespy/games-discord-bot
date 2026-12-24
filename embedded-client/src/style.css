@@ -1,6 +1,9 @@
 :root {
   color-scheme: dark;
-  font-family: "Trebuchet MS", "Segoe UI", "Noto Sans", sans-serif;
+  font-family:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-display: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif;
   --felt-mid: #2a5346;
   --felt-deep: #132920;
   --panel: #1b1711;
@@ -29,12 +32,28 @@ body {
 }
 
 body {
+  position: relative;
   color: var(--ink);
   background:
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(4, 11, 8, 0.55) 100%),
     radial-gradient(ellipse at 50% 35%, #3b6d5c 0%, var(--felt-mid) 42%, var(--felt-deep) 100%);
 }
 
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 160px 160px;
+}
+
 #app {
+  position: relative;
+  z-index: 1;
   min-height: 100%;
   display: grid;
   place-items: center;
@@ -71,6 +90,14 @@ body {
   font-weight: 700;
   letter-spacing: -0.02em;
   text-align: center;
+}
+
+#app.connected #greeting {
+  font-size: 1.15rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-align: left;
+  color: var(--ink);
 }
 
 #greeting[hidden] {
@@ -134,6 +161,10 @@ body {
   color: #f3d98c;
 }
 
+#game-select:not([hidden]) + #selected-channel {
+  display: none;
+}
+
 #games-status,
 #games-empty {
   margin: 0;
@@ -181,6 +212,19 @@ body {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+.status-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.45rem;
+}
+
+.status-block-header h3,
+.status-block-header .status-edit-scores {
+  margin: 0;
 }
 
 .status-edit-scores {
@@ -306,8 +350,19 @@ body {
 
 #action-notice {
   margin: 0;
-  font-size: 0.82rem;
+  padding: 0.42rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(243, 217, 140, 0.35);
+  background: rgba(90, 42, 18, 0.55);
   color: #ffd7a1;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.3;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+#action-notice[hidden] {
+  display: none;
 }
 
 #game-channel-link {
@@ -744,8 +799,9 @@ body {
    once both rows have a moved tile. Tiles share #table's stacking instead. */
 .zone {
   position: relative;
-  background: rgba(8, 22, 18, 0.28);
-  border: 1px solid rgba(201, 227, 210, 0.18);
+  background: rgba(8, 22, 18, 0.24);
+  border: 1px solid rgba(243, 217, 140, 0.14);
+  box-shadow: inset 0 1px 8px rgba(0, 0, 0, 0.28);
   border-radius: 14px;
   padding: 0.4rem 0.55rem 0.45rem;
   overflow: visible;
@@ -757,6 +813,7 @@ body {
 .zone.play-drop-zone {
   background: transparent;
   border-color: transparent;
+  box-shadow: none;
   padding: 0;
   min-width: 0;
   min-height: 0;
@@ -940,14 +997,19 @@ body {
 }
 
 .card-face {
+  position: relative;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
   border-radius: 0.81rem;
-  background: var(--tile);
+  background: linear-gradient(165deg, #faf5e6 0%, #efe4c8 100%);
   color: var(--tile-ink);
   border: 1px solid #d7c7a1;
-  box-shadow: var(--shadow);
+  box-shadow:
+    inset 0 0 0 1px rgba(139, 108, 52, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    0 0 0 1px rgba(255, 250, 236, 0.18),
+    var(--shadow);
   display: grid;
   grid-template-rows: auto 1fr auto;
   justify-items: center;
@@ -961,6 +1023,7 @@ body {
   padding: 0.3rem;
   background: #1b1b1f;
   color: var(--ink);
+  box-shadow: var(--shadow);
 }
 
 .deck-face {
@@ -969,6 +1032,28 @@ body {
   grid-template-rows: 1fr auto auto;
   color: #f8e7a1;
   border-color: #e6c35c;
+  box-shadow: var(--shadow);
+}
+
+.deck-face.pile-stacked {
+  box-shadow:
+    2px 2px 0 #d9c79e,
+    3px 3px 0 rgba(16, 12, 8, 0.65),
+    5px 5px 0 #bfb08a,
+    var(--shadow);
+}
+
+.deck-face.pile-empty {
+  background: rgba(8, 22, 18, 0.32);
+  border: 1.5px dashed rgba(243, 217, 140, 0.3);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.35);
+  color: var(--muted);
+}
+
+.deck-face.pile-empty .pile-label {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
 }
 
 /* Name occupies the 1fr row; keep the pill sized to the text, not the card. */
@@ -980,11 +1065,24 @@ body {
    Dragging skips it so the zoomed face stays centered on the moving tile. */
 .card-tile:hover .card-face {
   transform: translateY(-38px) translate(var(--hover-shift-x, 0px), var(--hover-shift-y, 0px)) scale(var(--card-hover-scale));
-  box-shadow: 0 22px 34px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    inset 0 0 0 1px rgba(139, 108, 52, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    0 0 0 1px rgba(255, 250, 236, 0.2),
+    0 22px 34px rgba(0, 0, 0, 0.5);
 }
 
 .card-tile.dragging .card-face {
   transform: translateY(-38px) scale(var(--card-hover-scale));
+  box-shadow:
+    inset 0 0 0 1px rgba(139, 108, 52, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    0 0 0 1px rgba(255, 250, 236, 0.2),
+    0 22px 34px rgba(0, 0, 0, 0.5);
+}
+
+.card-tile:hover .card-face.has-art,
+.card-tile.dragging .card-face.has-art {
   box-shadow: 0 22px 34px rgba(0, 0, 0, 0.5);
 }
 
@@ -1111,19 +1209,52 @@ body {
 }
 
 .card-index,
+.card-corner-pip,
 .card-pip {
+  font-family: var(--font-display);
   font-weight: 800;
   line-height: 1;
 }
 
-.card-index {
+.card-corner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
+  line-height: 1;
+}
+
+.card-corner-top {
   justify-self: start;
-  font-size: 1.41rem;
+  align-self: start;
+}
+
+.card-corner-bottom {
+  position: absolute;
+  right: 0.41rem;
+  bottom: 0.41rem;
+  transform: rotate(180deg);
+  pointer-events: none;
+}
+
+.card-index {
+  font-size: 1.24rem;
+  line-height: 0.95;
+}
+
+.card-corner-pip {
+  font-size: 0.86rem;
+  line-height: 0.95;
 }
 
 .card-pip {
   font-size: 2.52rem;
   align-self: center;
+}
+
+.standard-card .card-name {
+  max-width: calc(100% - 2.2rem);
+  font-size: 0.78rem;
 }
 
 .card-name,
@@ -1166,8 +1297,17 @@ body {
   max-width: 100%;
 }
 
+.discard-deck-name {
+  font-size: 0.76rem;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .discard-title {
-  font-size: 1.35rem;
+  font-size: 1.15rem;
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1.1;
@@ -1550,6 +1690,15 @@ body {
   font-size: 1.7rem;
 }
 
+.card-inspect-proxy .card-corner-pip {
+  font-size: 1.15rem;
+}
+
+.card-inspect-proxy .card-corner-bottom {
+  right: 0.7rem;
+  bottom: 0.7rem;
+}
+
 .card-inspect-proxy .card-pip {
   font-size: 3.4rem;
 }
@@ -1597,6 +1746,45 @@ body {
 .card-inspect-action:focus-visible {
   background: rgba(48, 28, 12, 0.94);
   border-color: #f3d98c;
+}
+
+.card-inspect-action[data-card-action="play"] {
+  background: #5a1420;
+  border-color: #e6c35c;
+  color: #f8e7a1;
+}
+
+.card-inspect-action[data-card-action="play"]:hover,
+.card-inspect-action[data-card-action="play"]:focus-visible {
+  background: #731a29;
+  border-color: #fff2b2;
+  color: #fff8d6;
+}
+
+.card-inspect-action[data-card-action="show"] {
+  background: transparent;
+  border-color: rgba(230, 195, 92, 0.72);
+  color: #f3d98c;
+}
+
+.card-inspect-action[data-card-action="show"]:hover,
+.card-inspect-action[data-card-action="show"]:focus-visible {
+  background: rgba(230, 195, 92, 0.14);
+  border-color: #f8e7a1;
+  color: #fff6d2;
+}
+
+.card-inspect-action[data-card-action="discard"] {
+  background: rgba(18, 14, 10, 0.65);
+  border-color: rgba(203, 185, 146, 0.34);
+  color: var(--muted);
+}
+
+.card-inspect-action[data-card-action="discard"]:hover,
+.card-inspect-action[data-card-action="discard"]:focus-visible {
+  background: rgba(74, 24, 20, 0.55);
+  border-color: rgba(255, 180, 162, 0.65);
+  color: #ffd0c4;
 }
 
 .card-inspect-action:disabled {
@@ -2276,11 +2464,15 @@ body {
 }
 
 .dice-pool-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   padding: 0.36rem 0.75rem;
   border-radius: 7px;
   border: 1.5px solid rgba(201, 162, 39, 0.65);
   background: #2b2316;
   color: var(--ink);
+  font: inherit;
   font-size: 0.84rem;
   font-weight: 700;
   cursor: pointer;
@@ -2288,9 +2480,16 @@ body {
 }
 
 .dice-pool-roll-btn {
-  background: #3f0542;
-  border-color: #d6a9ff;
-  color: #f9ecff;
+  background: #5a1420;
+  border-color: #e6c35c;
+  color: #f8e7a1;
+}
+
+.dice-pool-icon {
+  width: 0.95em;
+  height: 0.95em;
+  flex-shrink: 0;
+  display: block;
 }
 
 .dice-pool-action-btn:hover:not(:disabled),
@@ -2353,6 +2552,9 @@ body {
 
 .dice-pool-zone-title {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
