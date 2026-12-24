@@ -144,6 +144,7 @@ import {
   groupPlayersByTeam,
   handCountLabel,
   initialsFromName,
+  isPileEmpty,
   rotateDeckWindow,
   syncCustomDiceSelect,
   tablePlayersInSeatOrder,
@@ -1458,17 +1459,34 @@ function renderCardFace(config: EmbeddedConfig, card: SnapshotCard): HTMLElement
     return face;
   }
   if (glyph || value) {
-    face.className = `card-face ${suitColorClass(glyph)}`.trim();
-    const index = document.createElement("span");
-    index.className = "card-index";
-    index.textContent = value || "";
+    face.className = `card-face standard-card ${suitColorClass(glyph)}`.trim();
+    const buildCorner = (extraClass: string) => {
+      const corner = document.createElement("span");
+      corner.className = `card-corner ${extraClass}`.trim();
+      if (value) {
+        const rank = document.createElement("span");
+        rank.className = "card-index";
+        rank.textContent = value;
+        corner.append(rank);
+      }
+      if (glyph) {
+        const cornerPip = document.createElement("span");
+        cornerPip.className = "card-corner-pip";
+        cornerPip.textContent = glyph;
+        corner.append(cornerPip);
+      }
+      return corner;
+    };
+    const topCorner = buildCorner("card-corner-top");
     const pip = document.createElement("span");
     pip.className = "card-pip";
     pip.textContent = glyph || "◆";
+    const bottomCorner = buildCorner("card-corner-bottom");
+    bottomCorner.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.className = "card-name";
     label.textContent = name;
-    face.append(index, pip, label);
+    face.append(topCorner, pip, label, bottomCorner);
     return face;
   }
   face.className = "card-face named-card";
@@ -1669,19 +1687,27 @@ function renderPileTile(
   const deckName = deckDisplayName(deck);
   tile.title = discard ? `${deckName} discard` : deckName;
   tile.dataset.deckName = deckName;
+  const empty = discard ? isPileEmpty(deck.discard) : isPileEmpty(deck.remaining);
   const face = document.createElement("div");
-  face.className = discard ? "card-face deck-face discard-face" : "card-face deck-face";
-  applyPileBackImage(face, mappedImageSrc(config, deck.backImageUrl));
+  face.className = `${
+    discard ? "card-face deck-face discard-face" : "card-face deck-face"
+  }${empty ? " pile-empty" : " pile-stacked"}`;
+  if (!empty) {
+    applyPileBackImage(face, mappedImageSrc(config, deck.backImageUrl));
+  }
   if (discard) {
     const overlay = document.createElement("div");
     overlay.className = "discard-overlay";
+    const deckLabel = document.createElement("span");
+    deckLabel.className = "discard-deck-name pile-label";
+    deckLabel.textContent = deckName;
     const title = document.createElement("span");
     title.className = "discard-title pile-label";
     title.textContent = "Discard";
     const count = document.createElement("span");
     count.className = "discard-count pile-label";
     count.textContent = handCountLabel(deck.discard);
-    overlay.append(title, count);
+    overlay.append(deckLabel, title, count);
     face.append(overlay);
     tile.append(face);
   } else {

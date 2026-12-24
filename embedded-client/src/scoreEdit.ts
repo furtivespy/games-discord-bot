@@ -149,6 +149,8 @@ export function renderPlayerScoreBlock(
 ): PlayerScoreBlock {
   const block = document.createElement("section");
   block.className = "status-block";
+  const header = document.createElement("div");
+  header.className = "status-block-header";
   const heading = document.createElement("h3");
   heading.textContent = "Players";
   const actionsRow = document.createElement("div");
@@ -171,7 +173,8 @@ export function renderPlayerScoreBlock(
     });
     actionsRow.append(nextTurnBtn);
   }
-  block.append(heading, actionsRow);
+  header.append(heading, actionsRow);
+  block.append(header);
 
   const showTricks =
     Boolean(options.showTricks) ||
