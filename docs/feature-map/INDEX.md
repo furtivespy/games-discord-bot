@@ -10,7 +10,7 @@ Look up a game on Board Game Geek
 
 - Source: `slashcommands/info/bgg.js`
 - Permission: User
-- Tests: `test/bgg-autocomplete.test.js`, `test/ephemeral-flags.test.js`
+- Tests: `test/bgg-autocomplete.test.js`, `test/bgg-components-v2.test.js`, `test/ephemeral-flags.test.js`
 
 ## /cards
 

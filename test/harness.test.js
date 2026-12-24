@@ -5,6 +5,8 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  CollapsibleBuilder,
+  CollapsibleItemBuilder,
   ComponentType,
   ContainerBuilder,
   MessageFlags,
@@ -209,13 +211,23 @@ describe("mock interaction harness", () => {
       );
     const container = new ContainerBuilder()
       .addTextDisplayComponents(new TextDisplayBuilder().setContent("Header text"))
-      .addSectionComponents(section);
+      .addSectionComponents(section)
+      .addCollapsibleComponents(
+        new CollapsibleBuilder().addItems(
+          new CollapsibleItemBuilder()
+            .setLabel("More")
+            .setDescription("Extra details")
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent("Hidden body"))
+        )
+      );
 
     const fromBuilders = replyContent({
       flags: MessageFlags.IsComponentsV2,
       components: [container, new TextDisplayBuilder().setContent("Footer text")],
     });
-    expect(fromBuilders).toBe("Header text\nSection line\nFooter text");
+    expect(fromBuilders).toBe(
+      "Header text\nSection line\nMore\nExtra details\nHidden body\nFooter text"
+    );
 
     const fromPlainJson = replyContent({
       flags: MessageFlags.IsComponentsV2,

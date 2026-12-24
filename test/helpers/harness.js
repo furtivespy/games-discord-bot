@@ -137,6 +137,23 @@ function componentPlainText(component) {
     return children.flatMap(componentPlainText);
   }
 
+  if (data.type === ComponentType.Collapsible) {
+    const items = Array.isArray(data.items) ? data.items : [];
+    return items.flatMap((item) => {
+      const parts = [];
+      if (typeof item?.label === "string" && item.label.length > 0) {
+        parts.push(item.label);
+      }
+      if (typeof item?.description === "string" && item.description.length > 0) {
+        parts.push(item.description);
+      }
+      if (Array.isArray(item?.components)) {
+        parts.push(...item.components.flatMap(componentPlainText));
+      }
+      return parts;
+    });
+  }
+
   return [];
 }
 
