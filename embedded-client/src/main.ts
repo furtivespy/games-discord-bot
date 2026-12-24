@@ -89,6 +89,10 @@ import {
 } from "./visualActions";
 import type { DiceSceneController } from "./diceScene";
 import { renderDicePoolTrayElement } from "./dicePoolTray";
+import {
+  applyOptimisticDeckAction,
+  applyOptimisticHandAction,
+} from "./optimisticState";
 import { submitHandCardAction as postHandCardAction } from "./submitHandCardAction";
 import {
   SNAP_BACK_DURATION_MS,
@@ -189,6 +193,8 @@ let actionRequestId: string | null = null;
 let appliedVersion = "";
 let appliedChannelId = "";
 let appliedHistoryKeys: string[] = [];
+let lastAuthoritativeSnapshot: { config: EmbeddedConfig; payload: GameSnapshot } | null =
+  null;
 let cardPositions = new Map<string, CardOffset>();
 let pendingSnapshot: { config: EmbeddedConfig; payload: GameSnapshot } | null = null;
 let playerScoreBlock: PlayerScoreBlock | null = null;
@@ -219,6 +225,7 @@ type SnapshotCard = {
   imageUrl?: string;
   suit?: string;
   value?: string;
+  pending?: boolean;
 };
 
 type GameSnapshot = {
@@ -411,6 +418,7 @@ function resetHistoryHighlightState() {
   appliedVersion = "";
   appliedChannelId = "";
   appliedHistoryKeys = [];
+  lastAuthoritativeSnapshot = null;
   cardPositions = new Map();
   if (historyFlashTimer != null) {
     clearTimeout(historyFlashTimer);
@@ -670,6 +678,18 @@ async function submitDeckAction(kind: DeckActionKind, deckName: string, count: n
   setDeckActionsLocked(true);
   setActionDialogError(null);
   closeActionDialog();
+  const baseSnapshot = lastAuthoritativeSnapshot;
+  const optimistic =
+    baseSnapshot && baseSnapshot.payload.channelId === channelId
+      ? applyOptimisticDeckAction(baseSnapshot.payload, {
+          action: kind,
+          deckName,
+          count,
+        })
+      : null;
+  if (optimistic) {
+    applySnapshot(session.config, optimistic as GameSnapshot, { optimistic: true });
+  }
   const stillThisGame = () =>
     shouldApplySnapshot({
       isCurrent: true,
@@ -678,6 +698,9 @@ async function submitDeckAction(kind: DeckActionKind, deckName: string, count: n
     });
   const reopenWithError = (message: string) => {
     if (!stillThisGame()) return;
+    if (optimistic && baseSnapshot) {
+      applySnapshot(baseSnapshot.config, baseSnapshot.payload, { force: true });
+    }
     setDeckActionsLocked(false);
     openActionDialog(kind, deckName, count);
     setActionDialogError(message);
@@ -837,7 +860,7 @@ function handCardDropHooks(card: SnapshotCard): Pick<
       const zone = zonesNow().find((item) => item.id === target.id);
       if (!zone) return false;
       void submitDroppedHandAction(zone, card);
-      return false;
+      return true;
     },
     onDragMove: (ctx) => {
       closeDockedBoardInspect();
@@ -874,6 +897,27 @@ async function submitHandCardAction(
     },
     applySnapshot: (config, payload) =>
       applySnapshot(config as EmbeddedConfig, payload as GameSnapshot),
+    applyOptimistic: (actionKind, actionCard, actionExtras) => {
+      const base = lastAuthoritativeSnapshot;
+      const cardId = typeof actionCard?.id === "string" ? actionCard.id.trim() : "";
+      if (!base || !cardId) return false;
+      const optimistic = applyOptimisticHandAction(base.payload, {
+        action: actionKind,
+        cardId,
+        destination: actionExtras.destination,
+        targetUserId: actionExtras.targetUserId,
+      });
+      if (!optimistic) return false;
+      cardPositions.delete(cardId);
+      closeCardInspect();
+      applySnapshot(base.config, optimistic as GameSnapshot, { optimistic: true });
+      return true;
+    },
+    rollbackOptimistic: () => {
+      const base = lastAuthoritativeSnapshot;
+      if (!base) return;
+      applySnapshot(base.config, base.payload, { force: true });
+    },
     readFixture,
     requestId: () => {
       actionRequestId = newActionRequestId();
@@ -1369,6 +1413,18 @@ function renderCards(
   const sequence: InspectSequenceItem[] = [];
   for (const card of asCardList(cards) as SnapshotCard[]) {
     const tile = document.createElement("article");
+    if (card.pending) {
+      tile.className = "card-tile card-pending";
+      const face = document.createElement("div");
+      face.className = "card-face deck-face card-pending-face";
+      const label = document.createElement("span");
+      label.className = "card-name pile-label";
+      label.textContent = card.name || "Drawing…";
+      face.append(label);
+      tile.append(face);
+      container.append(tile);
+      continue;
+    }
     tile.className = "card-tile";
     const idValue = card.id;
     const cardId =
@@ -1823,13 +1879,19 @@ async function loadSnapshot(
     : { kind: "deferred" };
 }
 
-function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
+function applySnapshot(
+  config: EmbeddedConfig,
+  payload: GameSnapshot,
+  options: { optimistic?: boolean; force?: boolean } = {}
+): boolean {
+  const optimistic = Boolean(options.optimistic);
+  const force = Boolean(options.force);
   const incomingChannelId =
     typeof payload.channelId === "string" ? payload.channelId.trim() : "";
   if (incomingChannelId && incomingChannelId !== appliedChannelId) {
     clearScoreEditLock(document);
   }
-  if (isSnapshotPollBlocked(document)) {
+  if (!optimistic && !force && isSnapshotPollBlocked(document)) {
     pendingSnapshot = { config, payload };
     return false;
   }
@@ -1842,24 +1904,27 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
   const history = asRecordList<StatusHistory>(payload.status?.history);
   const nextKeys = history.map((entry) => historyEntryKey(entry)).filter(Boolean);
   const highlightKeys =
-    channelId && channelId === appliedChannelId
+    !optimistic && channelId && channelId === appliedChannelId
       ? newHistoryKeys(appliedHistoryKeys, history)
       : new Set<string>();
-  if (channelId !== appliedChannelId) {
-    cardPositions = new Map();
-    deckWindowStartIndex = 0;
-    lastCustomDiceSignature = "";
-    selectedDicePoolId = null;
-    clearDicePoolRollAnimation();
-    diceRollSeq += 1;
-    setDiceResult(null);
-    setDiceError(null);
-    diceScene?.clear();
-  }
-  appliedChannelId = channelId;
-  appliedHistoryKeys = nextKeys;
-  if (typeof payload.version === "string" && payload.version.trim()) {
-    appliedVersion = payload.version.trim();
+  if (!optimistic) {
+    if (channelId !== appliedChannelId) {
+      cardPositions = new Map();
+      deckWindowStartIndex = 0;
+      lastCustomDiceSignature = "";
+      selectedDicePoolId = null;
+      clearDicePoolRollAnimation();
+      diceRollSeq += 1;
+      setDiceResult(null);
+      setDiceError(null);
+      diceScene?.clear();
+    }
+    appliedChannelId = channelId;
+    appliedHistoryKeys = nextKeys;
+    if (typeof payload.version === "string" && payload.version.trim()) {
+      appliedVersion = payload.version.trim();
+    }
+    lastAuthoritativeSnapshot = { config, payload };
   }
   const sidePanel = document.getElementById("side-panel");
   const statusRoot = document.getElementById("game-status");
@@ -1884,9 +1949,13 @@ function applySnapshot(config: EmbeddedConfig, payload: GameSnapshot): boolean {
     document.getElementById("game-status")?.querySelector(".status-history"),
     historyScroll
   );
-  scheduleHistoryFlashClear(document.getElementById("game-status"));
+  if (!optimistic) {
+    scheduleHistoryFlashClear(document.getElementById("game-status"));
+  }
   setTableVisible(true);
-  startSnapshotPolling(appliedVersion);
+  if (!optimistic) {
+    startSnapshotPolling(appliedVersion);
+  }
   return true;
 }
 

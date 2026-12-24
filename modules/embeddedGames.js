@@ -756,6 +756,8 @@ async function optionalDiscordAccessGuard({
   guildId,
   channelId,
   userId,
+  lookupCache,
+  wait,
 } = {}) {
   const token = String(botToken || discordClient?.token || "").trim();
   const gid = String(guildId || "").trim();
@@ -764,29 +766,37 @@ async function optionalDiscordAccessGuard({
   if (!token || !gid || !uid) return { ok: true };
 
   const fetchFn = fetchImpl || fetch;
-  try {
-    const memberRes = await fetchFn(
-      `${DISCORD_API_BASE}/guilds/${encodeURIComponent(gid)}/members/${encodeURIComponent(uid)}`,
-      { headers: { Authorization: `Bot ${token}` } }
-    );
-    if (memberRes.status === 404) {
-      return { ok: false, status: 403, body: { error: "not_a_player" } };
-    }
-  } catch (err) {
-    const code = discordErrorCode(err);
-    if (code === 10007 || code === 404) {
-      return { ok: false, status: 403, body: { error: "not_a_player" } };
-    }
-  }
+  const headers = { Authorization: `Bot ${token}` };
+  const memberPath = `/guilds/${encodeURIComponent(gid)}/members/${encodeURIComponent(uid)}`;
+  const channelPath = cid ? `/channels/${encodeURIComponent(cid)}` : "";
 
-  if (cid) {
-    try {
-      await fetchFn(`${DISCORD_API_BASE}/channels/${encodeURIComponent(cid)}`, {
-        headers: { Authorization: `Bot ${token}` },
-      });
-    } catch {
-      // Channel existence is informational only.
-    }
+  const memberPromise = discordBotGet({
+    fetchFn,
+    headers,
+    path: memberPath,
+    cache: lookupCache,
+    wait,
+    retry429: false,
+    cacheEmpty200: false,
+  });
+  const channelPromise = channelPath
+    ? discordBotGet({
+        fetchFn,
+        headers,
+        path: channelPath,
+        cache: lookupCache,
+        wait,
+        retry429: false,
+        cacheEmpty200: false,
+      })
+    : null;
+
+  const memberRes = await memberPromise;
+  if (memberRes.status === 404 || memberRes.errorCode === 10007 || memberRes.errorCode === 404) {
+    return { ok: false, status: 403, body: { error: "not_a_player" } };
+  }
+  if (channelPromise) {
+    await channelPromise;
   }
   return { ok: true };
 }
@@ -873,10 +883,15 @@ function createDiscordLookupCache({
     const entry = entries.get(key);
     if (!entry) return undefined;
     if (entry.expiresAt <= now()) {
-      entries.delete(key);
       return undefined;
     }
     return entry.value;
+  }
+
+  function getStale(key) {
+    const entry = entries.get(key);
+    if (!entry) return undefined;
+    return { value: entry.value, expired: entry.expiresAt <= now() };
   }
 
   function set(key, value, entryTtlMs = ttlMs) {
@@ -888,7 +903,7 @@ function createDiscordLookupCache({
     entries.set(key, { value, expiresAt: now() + ttl });
   }
 
-  return { get, set, inflight, size: () => entries.size };
+  return { get, getStale, set, inflight, size: () => entries.size };
 }
 
 function discordLookupCacheTtlMs(result) {
@@ -916,51 +931,75 @@ async function discordBotGet({
   path,
   cache,
   wait = sleep,
+  retry429 = true,
+  cacheEmpty200 = true,
+  preferStale = false,
 } = {}) {
   const url = `${DISCORD_API_BASE}${path}`;
   const cached = cache?.get?.(path);
   if (cached) return cached;
-  if (cache?.inflight?.has?.(path)) return cache.inflight.get(path);
 
   async function requestOnce() {
     try {
       const res = await fetchFn(url, { headers });
-      if (res == null) return { status: 0, body: null, headers: null };
+      if (res == null) return { status: 0, body: null, headers: null, errorCode: null };
       return {
         status: res.status,
         body: await readJsonBody(res),
         headers: res.headers || null,
+        errorCode: null,
       };
-    } catch {
-      return { status: 0, body: null, headers: null };
+    } catch (err) {
+      return {
+        status: 0,
+        body: null,
+        headers: null,
+        errorCode: discordErrorCode(err),
+      };
     }
   }
 
-  const load = (async () => {
-    let result = await requestOnce();
-    if (result.status === 429) {
-      const delayMs = retryAfterMs(result);
-      if (delayMs != null && delayMs <= CHEAP_RETRY_AFTER_MS) {
-        await wait(delayMs);
-        result = await requestOnce();
+  const startLoad = () => {
+    if (cache?.inflight?.has?.(path)) return cache.inflight.get(path);
+    const load = (async () => {
+      let result = await requestOnce();
+      if (retry429 && result.status === 429) {
+        const delayMs = retryAfterMs(result);
+        if (delayMs != null && delayMs <= CHEAP_RETRY_AFTER_MS) {
+          await wait(delayMs);
+          result = await requestOnce();
+        }
       }
+      const cacheTtlMs = discordLookupCacheTtlMs(result);
+      const shouldCache =
+        cache &&
+        cacheTtlMs !== null &&
+        (cacheEmpty200 || result.status !== 200 || result.body != null);
+      if (shouldCache) {
+        cache.set(path, { status: result.status, body: result.body }, cacheTtlMs);
+      }
+      return result;
+    })();
+    if (cache?.inflight) {
+      cache.inflight.set(path, load);
+      load.finally(() => {
+        if (cache.inflight.get(path) === load) cache.inflight.delete(path);
+      });
     }
-    const cacheTtlMs = discordLookupCacheTtlMs(result);
-    if (cache && cacheTtlMs !== null) {
-      cache.set(path, { status: result.status, body: result.body }, cacheTtlMs);
-    }
-    return result;
-  })();
+    return load;
+  };
 
-  if (cache?.inflight) {
-    cache.inflight.set(path, load);
-    try {
-      return await load;
-    } finally {
-      cache.inflight.delete(path);
+  if (preferStale && typeof cache?.getStale === "function") {
+    const stale = cache.getStale(path);
+    if (stale && (stale.value?.status === 200 || stale.value?.status === 403)) {
+      if (stale.expired) {
+        void startLoad().catch(() => {});
+      }
+      return stale.value;
     }
   }
-  return load;
+
+  return startLoad();
 }
 
 function denyFromLookup(result) {
@@ -1065,9 +1104,13 @@ async function requiredDiscordAccessGuard({
     });
   }
 
-  const memberRes = await botGet(
-    `/guilds/${encodeURIComponent(gid)}/members/${encodeURIComponent(uid)}`
-  );
+  const [memberRes, channelRes, rolesRes, guildRes] = await Promise.all([
+    botGet(`/guilds/${encodeURIComponent(gid)}/members/${encodeURIComponent(uid)}`),
+    botGet(`/channels/${encodeURIComponent(cid)}`),
+    botGet(`/guilds/${encodeURIComponent(gid)}/roles`),
+    botGet(`/guilds/${encodeURIComponent(gid)}`),
+  ]);
+
   const memberDenied = denyFromLookup(memberRes);
   if (memberDenied) return memberDenied;
   if (memberRes.status === 404) return accessDenied("not_a_guild_member");
@@ -1075,7 +1118,6 @@ async function requiredDiscordAccessGuard({
   const member = memberRes.body;
   if (!member || typeof member !== "object") return accessDenied("access_unverified");
 
-  const channelRes = await botGet(`/channels/${encodeURIComponent(cid)}`);
   const channelDenied = denyFromLookup(channelRes);
   if (channelDenied) return channelDenied;
   if (channelRes.status !== 200) return accessDenied("access_unverified");
@@ -1083,11 +1125,21 @@ async function requiredDiscordAccessGuard({
   if (!channel || typeof channel !== "object") return accessDenied("access_unverified");
 
   const isThread = THREAD_CHANNEL_TYPES.has(channel.type);
+  const needsParent = Boolean(isThread && channel.parent_id);
+  const isPrivateThread = channel.type === ChannelType.PrivateThread;
+  const [parentRes, threadMemberRes] = await Promise.all([
+    needsParent
+      ? botGet(`/channels/${encodeURIComponent(String(channel.parent_id))}`)
+      : Promise.resolve(null),
+    isPrivateThread
+      ? botGet(
+          `/channels/${encodeURIComponent(cid)}/thread-members/${encodeURIComponent(uid)}`
+        )
+      : Promise.resolve(null),
+  ]);
+
   let parent = null;
-  if (isThread && channel.parent_id) {
-    const parentRes = await botGet(
-      `/channels/${encodeURIComponent(String(channel.parent_id))}`
-    );
+  if (needsParent) {
     const parentDenied = denyFromLookup(parentRes);
     if (parentDenied) return parentDenied;
     if (parentRes.status !== 200) return accessDenied("access_unverified");
@@ -1102,14 +1154,12 @@ async function requiredDiscordAccessGuard({
     return accessDenied("channel_mismatch");
   }
 
-  const rolesRes = await botGet(`/guilds/${encodeURIComponent(gid)}/roles`);
   const rolesDenied = denyFromLookup(rolesRes);
   if (rolesDenied) return rolesDenied;
   if (rolesRes.status !== 200) return accessDenied("access_unverified");
   const roles = rolesRes.body;
   if (!Array.isArray(roles)) return accessDenied("access_unverified");
 
-  const guildRes = await botGet(`/guilds/${encodeURIComponent(gid)}`);
   const guildDenied = denyFromLookup(guildRes);
   if (guildDenied) return guildDenied;
   if (guildRes.status !== 200) return accessDenied("access_unverified");
@@ -1128,13 +1178,10 @@ async function requiredDiscordAccessGuard({
     return accessDenied("forbidden");
   }
 
-  if (channel.type === ChannelType.PrivateThread) {
+  if (isPrivateThread) {
     const canManageThreads = hasPermission(
       permissions,
       PermissionFlagsBits.ManageThreads
-    );
-    const threadMemberRes = await botGet(
-      `/channels/${encodeURIComponent(cid)}/thread-members/${encodeURIComponent(uid)}`
     );
     const threadDenied = denyFromLookup(threadMemberRes);
     if (threadDenied) return threadDenied;
@@ -1158,6 +1205,7 @@ async function resolveHostBoardImages(
     channelId,
     hostImageCache,
     wait,
+    preferStale = false,
   } = {}
 ) {
   if (!shouldUseHostBoardImages(data) || !gameHostUserId(data)) return [];
@@ -1180,6 +1228,7 @@ async function resolveHostBoardImages(
         path,
         cache: hostImageCache,
         wait,
+        preferStale,
       });
       // 200/404/429/5xx are cached in discordBotGet. 403 is host-image-only:
       // missing Read Message History is sticky, unlike an access-guard 403.

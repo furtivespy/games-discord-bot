@@ -1803,6 +1803,56 @@ describe("optionalDiscordAccessGuard", () => {
     expect(result).toEqual({ ok: true });
     expect(called).toBe(false);
   });
+
+  test("reuses lookupCache across polls and shares member/channel entries with required guard", async () => {
+    const { withDiscordAccess } = require("./helpers/discordAccess");
+    const cache = createDiscordLookupCache({ ttlMs: 60_000 });
+    const calls = [];
+    const fetchImpl = withDiscordAccess(
+      async () => {
+        throw new Error("unexpected");
+      },
+      {
+        guildId: "guild-a",
+        channelId: "table-1",
+        userId: "will",
+        calls,
+      }
+    );
+
+    const read1 = await optionalDiscordAccessGuard({
+      botToken: "bot-token",
+      guildId: "guild-a",
+      channelId: "table-1",
+      userId: "will",
+      fetchImpl,
+      lookupCache: cache,
+    });
+    const read2 = await optionalDiscordAccessGuard({
+      botToken: "bot-token",
+      guildId: "guild-a",
+      channelId: "table-1",
+      userId: "will",
+      fetchImpl,
+      lookupCache: cache,
+    });
+    expect(read1).toEqual({ ok: true });
+    expect(read2).toEqual({ ok: true });
+    // Second poll hits the cache: only 2 calls total (member + channel).
+    expect(calls).toHaveLength(2);
+
+    // Subsequent mutating action reuses those 2 cached entries and only fetches roles + guild.
+    const actionGuard = await requiredDiscordAccessGuard({
+      botToken: "bot-token",
+      guildId: "guild-a",
+      channelId: "table-1",
+      userId: "will",
+      fetchImpl,
+      lookupCache: cache,
+    });
+    expect(actionGuard.ok).toBe(true);
+    expect(calls).toHaveLength(4);
+  });
 });
 
 describe("requiredDiscordAccessGuard", () => {
@@ -2327,6 +2377,42 @@ describe("requiredDiscordAccessGuard", () => {
     const recovered = await requiredDiscordAccessGuard(opts);
     expect(recovered.ok).toBe(true);
     expect(memberHits).toBe(2);
+  });
+
+  test("fetches member, channel, roles, and guild in parallel on cold cache", async () => {
+    const started = [];
+    let releaseAll;
+    const gate = new Promise((resolve) => {
+      releaseAll = resolve;
+    });
+    const baseFetch = withDiscordAccess(
+      async () => {
+        throw new Error("unexpected");
+      },
+      {
+        guildId: "guild-p",
+        channelId: "table-p",
+        userId: "will",
+      }
+    );
+    const guardPromise = requiredDiscordAccessGuard({
+      botToken: "bot-token",
+      guildId: "guild-p",
+      channelId: "table-p",
+      userId: "will",
+      fetchImpl: async (url, init) => {
+        started.push(String(url));
+        await gate;
+        return baseFetch(url, init);
+      },
+    });
+
+    // All 4 independent lookups must start before any of them resolves.
+    await Promise.resolve();
+    expect(started).toHaveLength(4);
+    releaseAll();
+    const res = await guardPromise;
+    expect(res.ok).toBe(true);
   });
 });
 
