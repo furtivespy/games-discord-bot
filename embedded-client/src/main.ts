@@ -51,6 +51,15 @@ import {
   type VersionPollResult,
 } from "./snapshotPoll";
 import {
+  CARD_ENTERING_CLASS,
+  CARD_ENTER_MS,
+  assignCardKeys,
+  captureZoneCardKeys,
+  clearCardEntrance,
+  newZoneCardKeys,
+  type ZoneCardKeys,
+} from "./cardEntrance";
+import {
   ACTION_COUNT_MAX,
   ACTION_COUNT_MIN,
   ACTION_ERROR_MESSAGES,
@@ -196,12 +205,15 @@ let actionRequestId: string | null = null;
 let appliedVersion = "";
 let appliedChannelId = "";
 let appliedHistoryKeys: string[] = [];
+let appliedCardKeys: ZoneCardKeys | null = null;
+let optimisticCardKeys: ZoneCardKeys | null = null;
 let lastAuthoritativeSnapshot: { config: EmbeddedConfig; payload: GameSnapshot } | null =
   null;
 let cardPositions = new Map<string, CardOffset>();
 let pendingSnapshot: { config: EmbeddedConfig; payload: GameSnapshot } | null = null;
 let playerScoreBlock: PlayerScoreBlock | null = null;
 let historyFlashTimer: number | null = null;
+let cardEnterTimer: number | null = null;
 let snapshotPoller: ReturnType<typeof createSnapshotPoller> | null = null;
 let snapshotPollVisibilityBound = false;
 let snapshotApplyResumeBound = false;
@@ -429,11 +441,17 @@ function resetHistoryHighlightState() {
   appliedVersion = "";
   appliedChannelId = "";
   appliedHistoryKeys = [];
+  appliedCardKeys = null;
+  optimisticCardKeys = null;
   lastAuthoritativeSnapshot = null;
   cardPositions = new Map();
   if (historyFlashTimer != null) {
     clearTimeout(historyFlashTimer);
     historyFlashTimer = null;
+  }
+  if (cardEnterTimer != null) {
+    clearTimeout(cardEnterTimer);
+    cardEnterTimer = null;
   }
 }
 
@@ -1502,13 +1520,17 @@ function renderCards(
   containerId: string,
   cards: SnapshotCard[] | undefined,
   positions: Map<string, CardOffset>,
-  enableInspectNav = false
+  enableInspectNav = false,
+  enteringKeys?: Set<string>
 ) {
   const container = document.getElementById(containerId);
   if (!container) return;
   container.replaceChildren();
   const sequence: InspectSequenceItem[] = [];
-  for (const card of asCardList(cards) as SnapshotCard[]) {
+  const list = asCardList(cards) as SnapshotCard[];
+  const keys = enteringKeys?.size ? assignCardKeys(list) : [];
+  for (let i = 0; i < list.length; i += 1) {
+    const card = list[i];
     const tile = document.createElement("article");
     if (card.pending) {
       tile.className = "card-tile card-pending";
@@ -1522,7 +1544,8 @@ function renderCards(
       container.append(tile);
       continue;
     }
-    tile.className = "card-tile";
+    const isEntering = Boolean(keys[i] && enteringKeys?.has(keys[i]));
+    tile.className = isEntering ? `card-tile ${CARD_ENTERING_CLASS}` : "card-tile";
     const idValue = card.id;
     const cardId =
       typeof idValue === "string" && idValue.trim() ? idValue.trim() : "";
@@ -1532,7 +1555,19 @@ function renderCards(
       typeof nameValue === "string" && nameValue.trim() ? nameValue.trim() : "Card";
     tile.title = name;
     const imageSrc = mappedImageSrc(config, card.imageUrl);
-    tile.append(renderCardFace(config, card));
+    const face = renderCardFace(config, card);
+    if (isEntering) {
+      face.addEventListener(
+        "animationend",
+        (event) => {
+          if (event.animationName === "card-enter") {
+            tile.classList.remove(CARD_ENTERING_CLASS);
+          }
+        },
+        { once: true }
+      );
+    }
+    tile.append(face);
     enableHoverZoomClamp(tile);
     const handActions = containerId === "hand-cards";
     const dockAboveHand = containerId === "board-cards";
@@ -1918,6 +1953,14 @@ function scheduleHistoryFlashClear(root: HTMLElement | null) {
   }, HISTORY_FLASH_MS);
 }
 
+function scheduleCardEntranceClear(root: HTMLElement | null) {
+  if (cardEnterTimer != null) clearTimeout(cardEnterTimer);
+  cardEnterTimer = window.setTimeout(() => {
+    cardEnterTimer = null;
+    clearCardEntrance(root);
+  }, CARD_ENTER_MS);
+}
+
 function snapshotErrorMessage(error: string | undefined, status: number): string {
   if (error === "no_game" || status === 404) {
     return "No game for that channel.";
@@ -2044,13 +2087,24 @@ function applySnapshot(
   closeCardInspect();
   if (payload.channelPosted !== false) setActionNotice(null);
   const channelId = incomingChannelId;
+  const sameChannel = Boolean(channelId && channelId === appliedChannelId);
   const history = asRecordList<StatusHistory>(payload.status?.history);
   const nextKeys = history.map((entry) => historyEntryKey(entry)).filter(Boolean);
   const highlightKeys =
-    !optimistic && channelId && channelId === appliedChannelId
+    !optimistic && sameChannel
       ? newHistoryKeys(appliedHistoryKeys, history)
       : new Set<string>();
-  if (!optimistic) {
+  const enteringCards =
+    !optimistic && sameChannel
+      ? newZoneCardKeys(appliedCardKeys, payload, optimisticCardKeys)
+      : {
+          board: new Set<string>(),
+          playArea: new Set<string>(),
+          hand: new Set<string>(),
+        };
+  if (optimistic) {
+    optimisticCardKeys = captureZoneCardKeys(payload);
+  } else {
     if (channelId !== appliedChannelId) {
       cardPositions = new Map();
       deckWindowStartIndex = 0;
@@ -2064,6 +2118,8 @@ function applySnapshot(
     }
     appliedChannelId = channelId;
     appliedHistoryKeys = nextKeys;
+    appliedCardKeys = captureZoneCardKeys(payload);
+    optimisticCardKeys = null;
     if (typeof payload.version === "string" && payload.version.trim()) {
       appliedVersion = payload.version.trim();
     }
@@ -2083,9 +2139,30 @@ function applySnapshot(
   renderCustomDiceDropdown(payload.customDice);
   renderDicePoolTray(asRecordList<SnapshotDicePool>(payload.dicePools));
   renderDecks(config, payload.decks);
-  renderCards(config, "board-cards", payload.gameBoard, cardPositions);
-  renderCards(config, "play-area-cards", payload.playArea, cardPositions, true);
-  renderCards(config, "hand-cards", payload.hand, cardPositions, true);
+  renderCards(
+    config,
+    "board-cards",
+    payload.gameBoard,
+    cardPositions,
+    false,
+    enteringCards.board
+  );
+  renderCards(
+    config,
+    "play-area-cards",
+    payload.playArea,
+    cardPositions,
+    true,
+    enteringCards.playArea
+  );
+  renderCards(
+    config,
+    "hand-cards",
+    payload.hand,
+    cardPositions,
+    true,
+    enteringCards.hand
+  );
   restoreScrollTop(document.getElementById("side-panel"), sideScroll);
   restoreScrollTop(document.getElementById("game-status"), statusScroll);
   restoreScrollTop(
@@ -2094,6 +2171,16 @@ function applySnapshot(
   );
   if (!optimistic) {
     scheduleHistoryFlashClear(document.getElementById("game-status"));
+    if (
+      enteringCards.board.size ||
+      enteringCards.playArea.size ||
+      enteringCards.hand.size
+    ) {
+      scheduleCardEntranceClear(document.getElementById("table"));
+    } else if (cardEnterTimer != null) {
+      clearTimeout(cardEnterTimer);
+      cardEnterTimer = null;
+    }
   }
   setTableVisible(true);
   if (!optimistic) {

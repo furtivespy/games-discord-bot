@@ -1459,14 +1459,18 @@ describe("card inspect sequence navigation", () => {
     expect(renderCards).toContain(
       "openCardInspect(card, imageSrc, tile, enableInspectNav ? sequence : undefined, {"
     );
-    expect(main).toContain('renderCards(config, "board-cards", payload.gameBoard, cardPositions)');
-    expect(main).not.toContain(
-      'renderCards(config, "board-cards", payload.gameBoard, cardPositions, true)'
+    expect(main).toMatch(
+      /renderCards\(\s*config,\s*"board-cards",\s*payload\.gameBoard,\s*cardPositions,\s*false,\s*enteringCards\.board\s*\)/
     );
-    expect(main).toContain(
-      'renderCards(config, "play-area-cards", payload.playArea, cardPositions, true)'
+    expect(main).not.toMatch(
+      /renderCards\(\s*config,\s*"board-cards",\s*payload\.gameBoard,\s*cardPositions,\s*true/
     );
-    expect(main).toContain('renderCards(config, "hand-cards", payload.hand, cardPositions, true)');
+    expect(main).toMatch(
+      /renderCards\(\s*config,\s*"play-area-cards",\s*payload\.playArea,\s*cardPositions,\s*true,\s*enteringCards\.playArea\s*\)/
+    );
+    expect(main).toMatch(
+      /renderCards\(\s*config,\s*"hand-cards",\s*payload\.hand,\s*cardPositions,\s*true,\s*enteringCards\.hand\s*\)/
+    );
   });
 });
 
