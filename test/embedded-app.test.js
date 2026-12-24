@@ -2417,8 +2417,12 @@ describe("visual mode polish pass (FUR-403)", () => {
     expect(css).toContain("#faf5e6");
     expect(css).toContain("#efe4c8");
     expect(css).toContain("inset 0 0 0 1px rgba(139, 108, 52, 0.28)");
+    expect(css).toContain("--card-parchment-frame");
+    expect(css).toMatch(/\.card-inspect-proxy \.card-face\s*\{[^}]*var\(--card-parchment-frame\)/);
+    expect(css).toContain(".card-face.standard-card");
     expect(css).toContain(".card-corner-pip");
     expect(css).toContain(".card-corner-bottom");
+    expect(css).not.toMatch(/\.card-corner-bottom\s*\{[^}]*position:\s*absolute/);
     expect(main).toContain("card-corner-top");
     expect(main).toContain("card-corner-bottom");
     expect(main).toContain("card-corner-pip");
@@ -2449,10 +2453,10 @@ describe("visual mode polish pass (FUR-403)", () => {
     expect(css).toContain('.card-inspect-action[data-card-action="show"]');
     expect(css).toContain('.card-inspect-action[data-card-action="discard"]');
 
-    // 6. Sidebar hierarchy: hide duplicate #selected-channel, inline Edit Scores, pill #action-notice
+    // 6. Sidebar hierarchy: hide duplicate #selected-channel, inline Edit Scores, banner #action-notice
     expect(css).toContain("#game-select:not([hidden]) + #selected-channel");
     expect(scoreEdit).toContain("status-block-header");
     expect(css).toContain(".status-block-header");
-    expect(css).toMatch(/#action-notice\s*\{[^}]*border-radius:\s*999px/);
+    expect(css).toMatch(/#action-notice\s*\{[^}]*border-radius:\s*12px/);
   });
 });
