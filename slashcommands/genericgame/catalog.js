@@ -1,5 +1,5 @@
 const SlashCommand = require("../../base/SlashCommand.js");
-const { SlashCommandBuilder, MessageFlags } = require("discord.js");
+const { InteractionContextType, SlashCommandBuilder, MessageFlags } = require("discord.js");
 const List = require("../../subcommands/catalog/list.js");
 const Show = require("../../subcommands/catalog/show.js");
 const Disable = require("../../subcommands/catalog/disable.js");
@@ -31,7 +31,7 @@ class Catalog extends SlashCommand {
     this.data = new SlashCommandBuilder()
       .setName(this.help.name)
       .setDescription(this.help.description)
-      .setDMPermission(false)
+      .setContexts(InteractionContextType.Guild)
       .addSubcommand((subcommand) =>
         subcommand
           .setName("list")

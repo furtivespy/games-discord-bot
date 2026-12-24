@@ -42,7 +42,7 @@
     "canvas": "^3.2.5",
     "chalk": "^2.4.2",
     "chrono-node": "^2.10.3",
-    "discord.js": "^14.28.1",
+    "discord.js": "^14.29.0",
     "express": "^5.3.0",
     "fast-xml-parser": "^5.12.1",
     "fuse.js": "^6.4.3",

@@ -2,6 +2,7 @@ const GameDB = require('../../db/anygame.js')
 const GameHelper = require('../../modules/GlobalGameHelper')
 const { cloneDeep, find, findIndex } = require('lodash')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
+const Turns = require('../../modules/gameLogic/turns')
 
 class Remove {
     async execute(interaction, client) {
@@ -47,6 +48,7 @@ class Remove {
         for (let i = 0; i < gameData.players.length; i++) {
             gameData.players[i].order = i
         }
+        Turns.handlePlayerRemoved(gameData, playerToRemove.id)
 
         // Record history for player removal
         try {

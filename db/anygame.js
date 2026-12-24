@@ -58,6 +58,7 @@ class GameDatabase {
         bggGameId: null,
         isCustomGame: false, // true when started with customname (not on BGG)
         reverseOrder: false,
+        activePlayerId: null, // Discord userId of the active turn player, or null
         tokens: [],
         customDice: [], // Added for custom dice feature
         playToPlayArea: false, // Added for play area feature

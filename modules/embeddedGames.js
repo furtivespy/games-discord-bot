@@ -14,6 +14,7 @@ const DeckBack = require("./DeckBack");
 const DicePools = require("./gameLogic/dicePools");
 const DiceRolls = require("./gameLogic/diceRolls");
 const Tricks = require("./gameLogic/tricks");
+const Turns = require("./gameLogic/turns");
 
 const GAME_COLLECTION = GameDB.ACTION_CATEGORIES.GAME;
 const GUILD_DATA_COLLECTION = "custom_data";
@@ -278,6 +279,7 @@ function teamRoster(data) {
 
 function tablePlayersSummary(data, userId, displays) {
   const uid = String(userId || "");
+  const activePlayerId = Turns.getActivePlayerId(data);
   return sortedPlayers(data)
     .filter((player) => String(player?.userId || ""))
     .map((player) => {
@@ -293,6 +295,7 @@ function tablePlayersSummary(data, userId, displays) {
         teamName: teamNameForPlayer(data, player),
         order: playerOrder(player),
         isYou: id === uid,
+        isActiveTurn: activePlayerId !== null && id === activePlayerId,
       };
     });
 }
@@ -361,7 +364,7 @@ function tokenValueForPlayer(token, player, viewerId) {
   return count;
 }
 
-function playerStatusRow(data, player, viewerId, displays) {
+function playerStatusRow(data, player, viewerId, displays, activePlayerId) {
   const id = String(player?.userId || "");
   const { name } = displayForPlayer(player, displays);
   const tokens = {};
@@ -382,6 +385,7 @@ function playerStatusRow(data, player, viewerId, displays) {
     teamName: teamNameForPlayer(data, player),
     color: typeof player?.color === "string" && player.color.trim() ? player.color : null,
     isYou: id === String(viewerId || ""),
+    isActiveTurn: activePlayerId !== null && id === activePlayerId,
     tokens,
   };
 }
@@ -513,12 +517,14 @@ function etagMatches(header, version) {
 }
 
 function statusSummary(data, userId, displays) {
+  const activePlayerId = Turns.getActivePlayerId(data);
   return {
     gameName: typeof data?.name === "string" ? data.name : "",
     reverseOrder: Boolean(data?.reverseOrder),
     isCustomGame: Boolean(data?.isCustomGame),
+    activePlayerId,
     players: sortedPlayers(data).map((player) =>
-      playerStatusRow(data, player, userId, displays)
+      playerStatusRow(data, player, userId, displays, activePlayerId)
     ),
     teams: teamRoster(data),
     tokens: tokenSupply(data),

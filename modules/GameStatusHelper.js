@@ -144,7 +144,7 @@ class GameStatusHelper {
     if (!this.isPinnedStatusEnabled(gameData) || gameData.pinnedStatusPinned === true) {
       return '';
     }
-    if (!this.canManageMessages(channel, client) || gameData.pinnedStatusPinned === false) {
+    if (!this.canPinMessages(channel, client) || gameData.pinnedStatusPinned === false) {
       return MANUAL_PIN_COMMAND_NOTICE;
     }
     return '';
@@ -254,16 +254,15 @@ class GameStatusHelper {
     const fullReply = this.attachStatusComponents(statusReply, statusComponents);
 
     if (postChat) {
-      const replyOptions = {
-          ...fullReply,
-          fetchReply: true,
-      };
-
       let sentMessage;
       if (interaction.deferred || interaction.replied) {
-          sentMessage = await interaction.editReply(replyOptions);
+          sentMessage = await interaction.editReply(fullReply);
       } else {
-          sentMessage = await interaction.reply(replyOptions);
+          const response = await interaction.reply({
+              ...fullReply,
+              withResponse: true,
+          });
+          sentMessage = response?.resource?.message ?? response;
       }
 
       const statusUpdateResult = sentMessage ? {
@@ -309,9 +308,9 @@ class GameStatusHelper {
       // are unaffected, since this defaults to off and keeps sending a new channel message.
       let sentMessage;
       if (options.resolveDeferredReply && (interaction.deferred || interaction.replied)) {
-          sentMessage = await interaction.editReply({ ...fullReply, fetchReply: true });
+          sentMessage = await interaction.editReply(fullReply);
       } else {
-          sentMessage = await channel.send({ ...fullReply, fetchReply: true });
+          sentMessage = await channel.send(fullReply);
       }
 
       const statusUpdateResult = {
@@ -612,12 +611,18 @@ class GameStatusHelper {
     }
   }
 
-  static canManageMessages(channel, client) {
+  static canPinMessages(channel, client) {
     try {
       const perms = channel.permissionsFor?.(client.user);
-      return Boolean(perms && perms.has(PermissionsBitField.Flags.ManageMessages));
+      if (!perms) {
+        return false;
+      }
+      return Boolean(
+        perms.has(PermissionsBitField.Flags.PinMessages) ||
+          perms.has(PermissionsBitField.Flags.ManageMessages)
+      );
     } catch (error) {
-      console.error("Could not check Manage Messages permission for pinned status.", error);
+      console.error("Could not check Pin Messages permission for pinned status.", error);
       return false;
     }
   }
@@ -628,7 +633,7 @@ class GameStatusHelper {
       return;
     }
 
-    if (!this.canManageMessages(channel, client)) {
+    if (!this.canPinMessages(channel, client)) {
       this.logMissingPinPermission(channel);
       gameData.pinnedStatusPinned = false;
       return;
@@ -659,7 +664,7 @@ class GameStatusHelper {
       return;
     }
     loggedMissingPinPermission.add(key);
-    console.warn(`Cannot pin live game status in channel ${key}: missing Manage Messages permission.`);
+    console.warn(`Cannot pin live game status in channel ${key}: missing Pin Messages permission.`);
   }
 
   static async clearPinnedStatus(channel, client, gameData, { ended = false } = {}) {

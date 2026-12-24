@@ -93,7 +93,7 @@ class GameBoardMove {
             .setCustomId('gameboard_move_select')
             .setPlaceholder('Select card(s) to move from Game Board')
             .setMinValues(1)
-            .setMaxValues(Math.min(options.length, 25))
+            .setMaxValues(Math.max(1, Math.min(options.length, 25)))
             .addOptions(options.slice(0, 25))
 
         const row = new ActionRowBuilder().addComponents(selectMenu)

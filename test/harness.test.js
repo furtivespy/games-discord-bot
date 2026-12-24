@@ -2,9 +2,20 @@ const { describe, expect, test } = require("bun:test");
 const fs = require("fs");
 const path = require("path");
 const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ComponentType,
+  ContainerBuilder,
+  MessageFlags,
+  SectionBuilder,
+  TextDisplayBuilder,
+} = require("discord.js");
+const {
   createActiveGame,
   createCard,
   createUser,
+  replyContent,
   withHarness,
 } = require("./helpers/harness");
 
@@ -146,7 +157,6 @@ describe("mock interaction harness", () => {
     await withHarness({ componentInteraction: queued }, async ({ interaction }) => {
       const message = await interaction.editReply({
         content: "Choose cards",
-        fetchReply: true,
       });
       const collected = await message.awaitMessageComponent({
         filter: (i) => i.user.id === "user-1" && i.customId === "card",
@@ -163,7 +173,6 @@ describe("mock interaction harness", () => {
       async ({ interaction }) => {
         const message = await interaction.editReply({
           content: "Choose",
-          fetchReply: true,
         });
         await expect(
           message.awaitMessageComponent({ time: 0 })
@@ -172,14 +181,66 @@ describe("mock interaction harness", () => {
     );
   });
 
-  test("reply without fetchReply does not expose a collector", async () => {
+  test("reply without withResponse does not expose a collector, while withResponse returns resource.message", async () => {
     await withHarness(
       { componentInteraction: { user: { id: "user-1" }, customId: "card", values: ["x"] } },
       async ({ interaction }) => {
-        const message = await interaction.reply({ content: "no fetch" });
-        expect(message.awaitMessageComponent).toBeUndefined();
+        const bare = await interaction.reply({ content: "no response" });
+        expect(bare.awaitMessageComponent).toBeUndefined();
+
+        const response = await interaction.reply({ content: "with response", withResponse: true });
+        expect(response.resource.message.awaitMessageComponent).toBeTypeOf("function");
+        const collected = await response.resource.message.awaitMessageComponent({
+          filter: (i) => i.user.id === "user-1" && i.customId === "card",
+        });
+        expect(collected.values).toEqual(["x"]);
       }
     );
+  });
+
+  test("replyContent extracts text from Components V2 TextDisplay, Container, and Section payloads", () => {
+    const section = new SectionBuilder()
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent("Section line"))
+      .setButtonAccessory(
+        new ButtonBuilder()
+          .setCustomId("btn-1")
+          .setLabel("Open")
+          .setStyle(ButtonStyle.Primary)
+      );
+    const container = new ContainerBuilder()
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent("Header text"))
+      .addSectionComponents(section);
+
+    const fromBuilders = replyContent({
+      flags: MessageFlags.IsComponentsV2,
+      components: [container, new TextDisplayBuilder().setContent("Footer text")],
+    });
+    expect(fromBuilders).toBe("Header text\nSection line\nFooter text");
+
+    const fromPlainJson = replyContent({
+      flags: MessageFlags.IsComponentsV2,
+      components: [
+        {
+          type: ComponentType.Container,
+          components: [
+            { type: ComponentType.TextDisplay, content: "Plain header" },
+            {
+              type: ComponentType.Section,
+              components: [{ type: ComponentType.TextDisplay, content: "Plain section" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(fromPlainJson).toBe("Plain header\nPlain section");
+
+    const v1ActionRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId("v1-btn")
+        .setLabel("Click")
+        .setStyle(ButtonStyle.Secondary)
+    );
+    expect(replyContent({ components: [v1ActionRow] })).toBeUndefined();
   });
 
   test("required option getters and modal fields throw like discord.js", async () => {

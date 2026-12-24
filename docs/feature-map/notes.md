@@ -74,10 +74,10 @@ Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with p
 
 ## /game
 
-Create, advance, inspect and finish games: new game, next and reverse turn, status, winner, history, links and images.
+Create, advance, inspect and finish games: new game, active turn tracking (`turn`, `next`, `reverse`), status, winner, history, links and images.
 
 - Seed: `newgame` needs none; every other subcommand needs an active game.
-- Reach: `ctx.session({ gameData: ctx.game.createActiveGame() })`, then `session.run("game", { subcommand: "status" })`. Winner portraits use canvas, which the control preload stubs, so image output is not checked.
+- Reach: `ctx.session({ gameData: ctx.game.createActiveGame() })`, then `session.run("game", { subcommand: "status" })` or `session.run("game", { subcommand: "turn" })`. Winner portraits use canvas, which the control preload stubs, so image output is not checked.
 
 ## /help
 

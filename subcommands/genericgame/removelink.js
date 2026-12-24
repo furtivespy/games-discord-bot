@@ -34,7 +34,7 @@ class RemoveLink {
             .setCustomId('links')
             .setPlaceholder('Links to remove')
             .setMinValues(1)
-            .setMaxValues(gameData.links.length)
+            .setMaxValues(Math.max(1, gameData.links.length))
             .addOptions(
               gameData.links.map(link => 
                 ({label: link.name, description: link.url, value: link.id})
@@ -44,7 +44,8 @@ class RemoveLink {
         const row = new ActionRowBuilder()
             .addComponents(select)
 
-        const LinksSelected = await interaction.reply({ content: `Choose Links to Remove:`, components: [row], flags: MessageFlags.Ephemeral, fetchReply: true })
+        const response = await interaction.reply({ content: `Choose Links to Remove:`, components: [row], flags: MessageFlags.Ephemeral, withResponse: true })
+        const LinksSelected = response?.resource?.message ?? response
         
         const filter = i => i.user.id === interaction.user.id && i.customId === 'links'
         let removal = []

@@ -45,7 +45,7 @@ module.exports = {
             .setCustomId('playarea_pick_select')
             .setPlaceholder('Select card(s) to pick up from your play area')
             .setMinValues(1)
-            .setMaxValues(Math.min(options.length, 25)) // Allow picking up to 25 or total cards if less
+            .setMaxValues(Math.max(1, Math.min(options.length, 25))) // Allow picking up to 25 or total cards if less
             .addOptions(options.slice(0, 25));
 
         const row = new ActionRowBuilder().addComponents(selectMenu);
