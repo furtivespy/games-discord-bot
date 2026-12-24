@@ -1,13 +1,22 @@
 const {
   ActionRowBuilder,
-  EmbedBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  CollapsibleBuilder,
+  CollapsibleItemBuilder,
+  ComponentType,
+  ContainerBuilder,
   MessageFlags,
   PermissionsBitField,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
   StringSelectMenuBuilder,
+  TextDisplayBuilder,
 } = require("discord.js");
 
 /**
- * Game Bot `/help` catalog.
+ * Game Bot `/help` catalog (Components V2 interactive handbook).
  *
  * How-to recipes are curated (the reported deck gap). Command lists are
  * generated from the live slash-command collection so new commands show up
@@ -19,10 +28,15 @@ const {
 
 const HELP_COLOR = 0xc27c0e;
 const HELP_SELECT_ID = "help:topic";
+const HELP_JUMP_PREFIX = "help:jump:";
 const COLLECTOR_MS = 180_000;
-const FIELD_VALUE_MAX = 1024;
-const DESCRIPTION_MAX = 4096;
 const SELECT_DESC_MAX = 100;
+const MAX_V2_TEXT_CHARS = 4000;
+const MAX_V2_COMPONENTS = 40;
+const MAX_COLLAPSIBLE_ITEMS = 10;
+const MAX_COLLAPSIBLE_LABEL = 100;
+const MAX_COLLAPSIBLE_DESCRIPTION = 100;
+const MAX_BUTTON_LABEL = 80;
 
 const OVERVIEW_ID = "overview";
 
@@ -226,6 +240,7 @@ const TOPICS = {
     aliases: ["newgame", "table-start"],
     kind: "howto",
     howto: HOWTO_SESSION,
+    howtoLabel: "Step-by-step: Create a game session",
     commandNames: ["game", "players"],
   },
   decks: {
@@ -236,6 +251,7 @@ const TOPICS = {
     aliases: ["deck", "addcard", "editcard"],
     kind: "howto",
     howto: HOWTO_DECKS,
+    howtoLabel: "Step-by-step: Create a deck and add a card",
     commandNames: ["cards"],
     groups: ["deck"],
   },
@@ -247,6 +263,7 @@ const TOPICS = {
     aliases: ["bulk", "csv"],
     kind: "howto",
     howto: HOWTO_ADDLIST,
+    howtoLabel: "Step-by-step: Add many cards",
     commandNames: ["cards"],
     groups: ["deck"],
   },
@@ -258,6 +275,7 @@ const TOPICS = {
     aliases: ["shuffle", "recall", "view", "show", "showall", "reveal"],
     kind: "howto",
     howto: HOWTO_DRAW,
+    howtoLabel: "Step-by-step: Draw, shuffle, and recall",
     commandNames: ["cards"],
     groups: ["deck", "hand"],
   },
@@ -269,6 +287,7 @@ const TOPICS = {
     aliases: ["gather", "interest"],
     kind: "howto",
     howto: HOWTO_LFG,
+    howtoLabel: "Step-by-step: Start from Gather Interest",
     commandNames: ["lfg", "config"],
   },
   table: {
@@ -279,7 +298,8 @@ const TOPICS = {
     aliases: ["game", "players", "team"],
     kind: "area",
     area: "table",
-    intro: HOWTO_SESSION,
+    howto: HOWTO_SESSION,
+    howtoLabel: "Step-by-step: Create a game session",
     commandNames: ["game", "lfg", "players", "team"],
   },
   cards: {
@@ -350,6 +370,23 @@ const TOPICS = {
   },
 };
 
+const TOPIC_QUICK_JUMP = {
+  [OVERVIEW_ID]: { topicId: "decks", label: "Create a deck", emoji: "🃏" },
+  session: { topicId: "lfg", label: "Gather Interest", emoji: "🙋" },
+  decks: { topicId: "addlist", label: "Add many cards", emoji: "📝" },
+  addlist: { topicId: "draw", label: "Draw & shuffle", emoji: "🔀" },
+  draw: { topicId: "cards", label: "All /cards", emoji: "🃏" },
+  lfg: { topicId: "session", label: "Start a table", emoji: "🎲" },
+  table: { topicId: "lfg", label: "Gather Interest", emoji: "🙋" },
+  cards: { topicId: "decks", label: "Deck recipe", emoji: "🃏" },
+};
+
+const DEFAULT_QUICK_JUMP = {
+  topicId: OVERVIEW_ID,
+  label: "Overview",
+  emoji: "📋",
+};
+
 const TOPIC_ALIAS = buildAliasMap(TOPICS);
 
 function buildAliasMap(topics) {
@@ -362,6 +399,167 @@ function buildAliasMap(topics) {
     }
   }
   return map;
+}
+
+function truncateText(text, maxLength) {
+  const str = String(text ?? "");
+  if (maxLength <= 0) return "";
+  if (str.length <= maxLength) return str;
+  if (maxLength <= 1) return "…";
+  return `${str.slice(0, maxLength - 1)}…`;
+}
+
+function fitLinesToBudget(lines, budget) {
+  if (budget <= 0 || !Array.isArray(lines) || lines.length === 0) return "";
+  const joined = lines.join("\n");
+  if (joined.length <= budget) return joined;
+
+  const kept = [];
+  let used = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = String(lines[i]);
+    const remainingAfter = lines.length - (i + 1);
+    const suffix = remainingAfter > 0 ? `\n… (+${remainingAfter} more)` : "";
+    const sep = kept.length > 0 ? 1 : 0;
+    if (used + sep + line.length + suffix.length <= budget) {
+      kept.push(line);
+      used += sep + line.length;
+    } else {
+      break;
+    }
+  }
+
+  if (kept.length > 0) {
+    const omitted = lines.length - kept.length;
+    const suffix = omitted > 0 ? `\n… (+${omitted} more)` : "";
+    return `${kept.join("\n")}${suffix}`.slice(0, budget);
+  }
+
+  return truncateText(lines[0], budget);
+}
+
+function allocateSectionBudgets(sections, totalBudget) {
+  const normalized = sections
+    .map((section) => {
+      const lines = Array.isArray(section.lines)
+        ? section.lines.map((line) => String(line ?? "")).filter(Boolean)
+        : null;
+      const text = lines ? lines.join("\n") : String(section.text ?? "").trim();
+      return { ...section, lines, text };
+    })
+    .filter((section) => section.text.length > 0);
+
+  if (normalized.length === 0 || totalBudget <= 0) return [];
+
+  const totalLength = normalized.reduce((sum, s) => sum + s.text.length, 0);
+  if (totalLength <= totalBudget) {
+    return normalized;
+  }
+
+  // Water-filling: shorter sections keep their full content while longer
+  // sections split the remaining character budget evenly on clean boundaries.
+  const indexed = normalized.map((section, index) => ({ section, index }));
+  indexed.sort((a, b) => a.section.text.length - b.section.text.length);
+
+  let remainingBudget = totalBudget;
+  const allocated = new Array(normalized.length);
+
+  for (let i = 0; i < indexed.length; i++) {
+    const remainingCount = indexed.length - i;
+    const share = Math.floor(remainingBudget / remainingCount);
+    const { section, index } = indexed[i];
+    if (section.text.length <= share) {
+      allocated[index] = section;
+      remainingBudget -= section.text.length;
+    } else if (share >= 1) {
+      const text = section.lines
+        ? fitLinesToBudget(section.lines, share)
+        : truncateText(section.text, share);
+      allocated[index] = text.length > 0 ? { ...section, text } : null;
+      remainingBudget -= text.length;
+    } else {
+      allocated[index] = null;
+    }
+  }
+
+  return allocated.filter(Boolean);
+}
+
+function toPlainComponent(component) {
+  if (!component || typeof component !== "object") return null;
+  if (typeof component.toJSON === "function") return component.toJSON();
+  return component;
+}
+
+function walkV2Components(components, visitor) {
+  const walk = (raw) => {
+    const comp = toPlainComponent(raw);
+    if (!comp) return;
+    visitor(comp);
+    if (comp.accessory) {
+      walk(comp.accessory);
+    }
+    if (Array.isArray(comp.components)) {
+      for (const child of comp.components) walk(child);
+    }
+    if (Array.isArray(comp.items)) {
+      for (const item of comp.items) {
+        if (Array.isArray(item?.components)) {
+          for (const child of item.components) walk(child);
+        }
+      }
+    }
+  };
+  for (const component of components || []) walk(component);
+}
+
+function countV2Components(components) {
+  let count = 0;
+  walkV2Components(components, () => {
+    count += 1;
+  });
+  return count;
+}
+
+function countV2TextDisplayChars(components) {
+  let chars = 0;
+  walkV2Components(components, (comp) => {
+    if (comp.type === ComponentType.TextDisplay && typeof comp.content === "string") {
+      chars += comp.content.length;
+    }
+  });
+  return chars;
+}
+
+function componentsPlainText(components) {
+  const parts = [];
+  const visit = (raw) => {
+    const comp = toPlainComponent(raw);
+    if (!comp) return;
+    if (comp.type === ComponentType.TextDisplay && typeof comp.content === "string") {
+      if (comp.content.length > 0) parts.push(comp.content);
+      return;
+    }
+    if (comp.type === ComponentType.Collapsible && Array.isArray(comp.items)) {
+      for (const item of comp.items) {
+        if (typeof item?.label === "string" && item.label.length > 0) {
+          parts.push(item.label);
+        }
+        if (typeof item?.description === "string" && item.description.length > 0) {
+          parts.push(item.description);
+        }
+        if (Array.isArray(item?.components)) {
+          for (const child of item.components) visit(child);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(comp.components)) {
+      for (const child of comp.components) visit(child);
+    }
+  };
+  for (const component of components || []) visit(component);
+  return parts.join("\n");
 }
 
 function normalizeTopicId(raw) {
@@ -492,60 +690,42 @@ function groupSubcommands(cmd) {
   return { groups, loose };
 }
 
-function fieldsFromNamedLines(name, lines) {
-  const fields = [];
-  let chunk = [];
-  let size = 0;
-  let part = 1;
-
-  const flush = () => {
-    if (!chunk.length) return;
-    const title =
-      part === 1 && fields.length === 0 ? name : `${name} (${part})`;
-    fields.push({ name: title, value: chunk.join("\n").slice(0, FIELD_VALUE_MAX) });
-    chunk = [];
-    size = 0;
-    part += 1;
-  };
-
-  for (const line of lines) {
-    const extra = (chunk.length ? 1 : 0) + line.length;
-    if (chunk.length && size + extra > FIELD_VALUE_MAX) flush();
-    chunk.push(line);
-    size += extra;
-  }
-  flush();
-  return fields;
-}
-
-function commandDetailFields(cmd, { groups: onlyGroups } = {}) {
+function commandDetailSections(cmd, { groups: onlyGroups } = {}) {
   const { groups, loose } = groupSubcommands(cmd);
-  const fields = [];
+  const sections = [];
   const prefix = `/${cmd.help.name}`;
   if (loose.length) {
-    fields.push(...fieldsFromNamedLines(prefix, loose));
+    sections.push({
+      label: prefix,
+      description: `${loose.length} ${loose.length === 1 ? "subcommand" : "subcommands"} · ${commandBlurb(cmd)}`,
+      lines: loose,
+    });
   }
   for (const group of groups) {
     if (onlyGroups && !onlyGroups.includes(group.name)) continue;
-    fields.push(
-      ...fieldsFromNamedLines(`${prefix} ${group.name}`, group.lines)
-    );
+    if (!group.lines.length) continue;
+    const desc = shortDesc(group.description);
+    sections.push({
+      label: `${prefix} ${group.name}`,
+      description: desc
+        ? `${group.lines.length} ${group.lines.length === 1 ? "subcommand" : "subcommands"} · ${desc}`
+        : `${group.lines.length} ${group.lines.length === 1 ? "subcommand" : "subcommands"}`,
+      lines: group.lines,
+    });
   }
-  return fields;
+  return sections;
 }
 
-function overviewDescription() {
+function overviewIntroText() {
   return [
-    "Game Bot runs tabletop sessions in a Discord channel: seats, turns, cards, tokens, and BoardGameGeek lookup.",
-    "",
-    "**How-tos** — pick one from the menu, or deep-link with `/help topic:decks`:",
+    "**How-tos** — pick one from the menu below, or deep-link with `/help topic:decks`:",
     "1. Start a table — `/help topic:session`",
     "2. Create a deck and add a card — `/help topic:decks`",
     "3. Add many cards — `/help topic:addlist`",
     "4. Draw, shuffle, recall — `/help topic:draw`",
     "5. Start from Gather Interest — `/help topic:lfg`",
     "",
-    "Slash autocomplete is not enough when a flow spans several commands. Owner-only commands are labeled.",
+    "Expand an area below to browse live commands. Owner-only and admin commands are labeled.",
   ].join("\n");
 }
 
@@ -565,69 +745,254 @@ function groupByArea(commands) {
   });
 }
 
-function overviewEmbed(commands) {
-  const groups = groupByArea(commands);
-  const fields = groups.flatMap(({ meta, commands: cmds }) =>
-    fieldsFromNamedLines(
-      `${meta.emoji} ${meta.label}`,
-      cmds.map(formatCommandLine)
-    )
-  );
-  const embed = {
-    color: HELP_COLOR,
-    title: "Game Bot help",
-    description: overviewDescription().slice(0, DESCRIPTION_MAX),
-    footer: {
-      text: "Live slash commands · /help topic:decks to deep-link · owner-only is labeled",
-    },
-  };
-  if (fields.length) embed.fields = fields;
-  return embed;
+function quickJumpFor(topicId) {
+  return TOPIC_QUICK_JUMP[topicId] || DEFAULT_QUICK_JUMP;
 }
 
-function topicEmbed(topic, slashcommands) {
-  if (!topic || topic.kind === "overview") {
-    return overviewEmbed(listHelpCommands(slashcommands));
+function buildQuickJumpButton(topicId, { expired = false } = {}) {
+  const jump = quickJumpFor(topicId);
+  const button = new ButtonBuilder()
+    .setCustomId(`${HELP_JUMP_PREFIX}${jump.topicId}`)
+    .setLabel(truncateText(jump.label, MAX_BUTTON_LABEL))
+    .setStyle(ButtonStyle.Secondary)
+    .setDisabled(Boolean(expired));
+  if (jump.emoji) {
+    button.setEmoji(jump.emoji);
   }
+  return button;
+}
 
-  const fields = [];
-  const summary = [];
-  const wanted = topic.commandNames || [];
-  for (const name of wanted) {
-    const cmd = commandByName(slashcommands, name);
-    if (!cmd) continue;
-    summary.push(formatCommandLine(cmd));
-    fields.push(
-      ...commandDetailFields(cmd, {
-        groups: topic.groups,
-      })
-    );
-  }
+function buildTopicSelectRow(selectedId, { expired = false } = {}) {
+  return new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(HELP_SELECT_ID)
+      .setPlaceholder(
+        expired ? "Session expired — run /help again" : "Browse a topic"
+      )
+      .setDisabled(Boolean(expired))
+      .addOptions(selectOptions(selectedId))
+  );
+}
 
-  const parts = [];
-  if (topic.intro) parts.push(topic.intro);
-  if (topic.howto) {
-    if (parts.length) parts.push("");
-    parts.push(topic.howto);
-  }
-  if (summary.length) {
-    if (parts.length) parts.push("");
-    parts.push(summary.join("\n"));
-  }
-  if (!parts.length) {
-    parts.push(topic.description || "Nothing to show for this topic.");
-  }
+function buildCollapsibleBlocks(container, rawSections, { textBudget, reservedTrailingComponents }) {
+  if (!rawSections.length || textBudget <= 0) return;
 
-  const embed = {
-    color: HELP_COLOR,
-    title: `${topic.emoji || ""} ${topic.label}`.trim(),
-    description: parts.join("\n").slice(0, DESCRIPTION_MAX),
-    footer: {
-      text: "Live slash commands · pick another topic below or /help topic:…",
-    },
+  const allocated = allocateSectionBudgets(rawSections, textBudget);
+  if (!allocated.length) return;
+
+  let currentCollapsible = new CollapsibleBuilder();
+  const collapsibles = [];
+
+  const flushCollapsible = () => {
+    if (currentCollapsible.items.length > 0) {
+      collapsibles.push(currentCollapsible);
+      currentCollapsible = new CollapsibleBuilder();
+    }
   };
-  if (fields.length) embed.fields = fields.slice(0, 25);
-  return embed;
+
+  let runningComponents = countV2Components([container]) + 1; // +1 for leading separator
+  for (const section of allocated) {
+    if (currentCollapsible.items.length >= MAX_COLLAPSIBLE_ITEMS) {
+      flushCollapsible();
+    }
+    const addsNewCollapsible = currentCollapsible.items.length === 0 ? 1 : 0;
+    const projected =
+      runningComponents +
+      addsNewCollapsible +
+      1 + // TextDisplay inside CollapsibleItem
+      reservedTrailingComponents;
+    if (projected > MAX_V2_COMPONENTS) break;
+
+    const item = new CollapsibleItemBuilder()
+      .setLabel(truncateText(section.label, MAX_COLLAPSIBLE_LABEL))
+      .setExpanded(Boolean(section.expanded))
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(section.text));
+    if (section.description) {
+      item.setDescription(
+        truncateText(section.description, MAX_COLLAPSIBLE_DESCRIPTION)
+      );
+    }
+    currentCollapsible.addItems(item);
+    runningComponents += addsNewCollapsible + 1;
+  }
+  flushCollapsible();
+
+  if (collapsibles.length > 0) {
+    container.addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    );
+    for (const collapsible of collapsibles) {
+      container.addCollapsibleComponents(collapsible);
+    }
+  }
+}
+
+function buildHelpContainer(topic, slashcommands, { note = null, expired = false } = {}) {
+  const isOverview = !topic || topic.kind === "overview";
+  const resolvedTopic = isOverview ? TOPICS[OVERVIEW_ID] : topic;
+  const container = new ContainerBuilder().setAccentColor(HELP_COLOR);
+
+  // Optional unknown-topic callout inside the V2 container (no top-level content allowed)
+  if (note) {
+    container
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(truncateText(`⚠️ ${note}`, 300))
+      )
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small)
+      );
+  }
+
+  // 1. Header Section with quick-jump button accessory
+  const headerTitle = isOverview
+    ? "## 📋 Game Bot help"
+    : `## ${`${resolvedTopic.emoji || ""} ${resolvedTopic.label}`.trim()}`;
+  const headerSubtitle = isOverview
+    ? "Game Bot runs tabletop sessions in a Discord channel: seats, turns, cards, tokens, and BoardGameGeek lookup."
+    : resolvedTopic.description || "Browse commands and guides for this topic.";
+
+  const headerSection = new SectionBuilder()
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(headerTitle),
+      new TextDisplayBuilder().setContent(headerSubtitle)
+    )
+    .setButtonAccessory(buildQuickJumpButton(resolvedTopic.id, { expired }));
+
+  container.addSectionComponents(headerSection);
+
+  // Reserve trailing components: Separator + ActionRow + StringSelectMenu + Footer TextDisplay
+  const footerText = expired
+    ? "-# Session expired · run /help again to browse topics"
+    : isOverview
+      ? "-# Live slash commands · /help topic:decks to deep-link · owner-only is labeled"
+      : "-# Live slash commands · pick another topic above or /help topic:…";
+  const reservedTrailingComponents = 4;
+
+  if (isOverview) {
+    const introText = overviewIntroText();
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(introText)
+      );
+
+    const groups = groupByArea(listHelpCommands(slashcommands));
+    const rawSections = groups.map(({ meta, commands: cmds }) => ({
+      label: `${meta.emoji} ${meta.label}`,
+      description: `${cmds.length} ${cmds.length === 1 ? "command" : "commands"} · ${meta.description}`,
+      expanded: false,
+      lines: cmds.map(formatCommandLine),
+    }));
+
+    const usedChars = countV2TextDisplayChars([container]) + footerText.length;
+    const textBudget = Math.max(0, MAX_V2_TEXT_CHARS - usedChars);
+    buildCollapsibleBlocks(container, rawSections, {
+      textBudget,
+      reservedTrailingComponents,
+    });
+  } else {
+    const commandSections = [];
+    const summary = [];
+    const wanted = resolvedTopic.commandNames || [];
+    for (const name of wanted) {
+      const cmd = commandByName(slashcommands, name);
+      if (!cmd) continue;
+      summary.push(formatCommandLine(cmd));
+      commandSections.push(
+        ...commandDetailSections(cmd, {
+          groups: resolvedTopic.groups,
+        })
+      );
+    }
+
+    const bodyParts = [];
+    if (resolvedTopic.intro) bodyParts.push(resolvedTopic.intro);
+    if (summary.length) {
+      if (bodyParts.length) bodyParts.push("");
+      bodyParts.push(summary.join("\n"));
+    }
+
+    const rawSections = [];
+    if (resolvedTopic.howto) {
+      rawSections.push({
+        label: resolvedTopic.howtoLabel || "Step-by-step guide",
+        description: resolvedTopic.description || "Walkthrough",
+        // Expand the recipe on dedicated how-to topics; keep collapsed on area overviews
+        // so users can scan commands without a wall of text.
+        expanded: resolvedTopic.kind === "howto",
+        text: resolvedTopic.howto,
+      });
+    }
+
+    const expandSingleCommandSection =
+      !resolvedTopic.howto && commandSections.length === 1;
+    for (const section of commandSections) {
+      rawSections.push({
+        ...section,
+        expanded: expandSingleCommandSection,
+      });
+    }
+
+    if (bodyParts.length > 0) {
+      const usedBeforeBody = countV2TextDisplayChars([container]) + footerText.length;
+      const bodyMax = Math.max(0, MAX_V2_TEXT_CHARS - usedBeforeBody);
+      const bodyText = truncateText(bodyParts.join("\n"), bodyMax);
+      if (bodyText.length > 0) {
+        container
+          .addSeparatorComponents(
+            new SeparatorBuilder()
+              .setDivider(true)
+              .setSpacing(SeparatorSpacingSize.Small)
+          )
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(bodyText)
+          );
+      }
+    } else if (!rawSections.length) {
+      container
+        .addSeparatorComponents(
+          new SeparatorBuilder()
+            .setDivider(true)
+            .setSpacing(SeparatorSpacingSize.Small)
+        )
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            resolvedTopic.description || "Nothing to show for this topic."
+          )
+        );
+    }
+
+    const usedChars = countV2TextDisplayChars([container]) + footerText.length;
+    const textBudget = Math.max(0, MAX_V2_TEXT_CHARS - usedChars);
+    buildCollapsibleBlocks(container, rawSections, {
+      textBudget,
+      reservedTrailingComponents,
+    });
+  }
+
+  // Integrated topic selector + footer inside the Container
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+    .addActionRowComponents(
+      buildTopicSelectRow(resolvedTopic.id, { expired })
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(footerText)
+    );
+
+  return container;
 }
 
 function selectOptions(selectedId) {
@@ -660,60 +1025,68 @@ function autocompleteTopics(query) {
     });
 }
 
-function resolveHelpView(slashcommands, { topicId } = {}) {
+function resolveHelpView(slashcommands, { topicId, expired = false } = {}) {
   const requested = topicId == null || topicId === "" ? OVERVIEW_ID : topicId;
   const resolved = normalizeTopicId(requested);
   if (!resolved) {
+    const safeRequested = truncateText(String(requested), 80);
+    const note = `\`${safeRequested}\` is not a help topic. Try \`/help topic:decks\` or pick from the menu.`;
+    const container = buildHelpContainer(TOPICS[OVERVIEW_ID], slashcommands, {
+      note,
+      expired,
+    });
     return {
-      embed: overviewEmbed(listHelpCommands(slashcommands)),
+      topic: TOPICS[OVERVIEW_ID],
       selectedId: OVERVIEW_ID,
-      note: `\`${requested}\` is not a help topic. Try \`/help topic:decks\` or pick from the menu.`,
+      note,
+      container,
+      components: [container],
     };
   }
   const topic = TOPICS[resolved];
+  const container = buildHelpContainer(topic, slashcommands, { expired });
   return {
-    embed: topicEmbed(topic, slashcommands),
+    topic,
     selectedId: resolved,
     note: null,
+    container,
+    components: [container],
   };
 }
 
-function helpPayload(slashcommands, { topicId } = {}) {
-  const view = resolveHelpView(slashcommands, { topicId });
-  const embed = new EmbedBuilder(view.embed);
-  const row = new ActionRowBuilder().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId(HELP_SELECT_ID)
-      .setPlaceholder("Browse a topic")
-      .addOptions(selectOptions(view.selectedId))
-  );
-  const payload = {
-    embeds: [embed],
-    components: [row],
-    flags: MessageFlags.Ephemeral,
+function helpPayload(slashcommands, { topicId, expired = false } = {}) {
+  const view = resolveHelpView(slashcommands, { topicId, expired });
+  return {
+    components: view.components,
+    flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
   };
-  if (view.note) payload.content = view.note;
-  return payload;
 }
 
-function attachHelpCollector(interaction, client, message) {
+function attachHelpCollector(interaction, client, message, initialTopicId = OVERVIEW_ID) {
   if (!message || typeof message.createMessageComponentCollector !== "function") {
     return;
   }
+  let currentTopicId = normalizeTopicId(initialTopicId) || OVERVIEW_ID;
   const collector = message.createMessageComponentCollector({
     filter: (i) =>
-      i.user.id === interaction.user.id && i.customId === HELP_SELECT_ID,
+      i.user.id === interaction.user.id &&
+      (i.customId === HELP_SELECT_ID || i.customId.startsWith(HELP_JUMP_PREFIX)),
     time: COLLECTOR_MS,
   });
 
-  collector.on("collect", async (select) => {
+  collector.on("collect", async (component) => {
     try {
+      let nextTopicId;
+      if (component.customId === HELP_SELECT_ID) {
+        nextTopicId = component.values?.[0];
+      } else if (component.customId.startsWith(HELP_JUMP_PREFIX)) {
+        nextTopicId = component.customId.slice(HELP_JUMP_PREFIX.length);
+      }
       const next = helpPayload(client.slashcommands, {
-        topicId: select.values[0],
+        topicId: nextTopicId,
       });
-      await select.update({
-        content: next.content || null,
-        embeds: next.embeds,
+      currentTopicId = normalizeTopicId(nextTopicId) || OVERVIEW_ID;
+      await component.update({
         components: next.components,
       });
     } catch (e) {
@@ -723,7 +1096,11 @@ function attachHelpCollector(interaction, client, message) {
 
   collector.on("end", async () => {
     try {
-      await interaction.editReply({ components: [] });
+      const disabled = helpPayload(client.slashcommands, {
+        topicId: currentTopicId,
+        expired: true,
+      });
+      await interaction.editReply({ components: disabled.components });
     } catch {
       // Token may already be gone.
     }
@@ -737,7 +1114,7 @@ async function replyHelp(interaction, client, { topicId } = {}) {
   if (typeof interaction.fetchReply === "function") {
     message = await interaction.fetchReply();
   }
-  attachHelpCollector(interaction, client, message);
+  attachHelpCollector(interaction, client, message, topicId);
 }
 
 function helpContainsStaleCopy(text) {
@@ -752,36 +1129,31 @@ function helpContainsStaleCopy(text) {
   return false;
 }
 
-function embedPlainText(embed) {
-  if (!embed) return "";
-  const data =
-    typeof embed.toJSON === "function" ? embed.toJSON() : embed.data || embed;
-  const parts = [];
-  if (data.title) parts.push(data.title);
-  if (data.description) parts.push(data.description);
-  for (const field of data.fields || []) {
-    if (field.name) parts.push(field.name);
-    if (field.value) parts.push(field.value);
-  }
-  if (data.footer?.text) parts.push(data.footer.text);
-  return parts.filter(Boolean).join("\n");
-}
-
 module.exports = {
   AREA_META,
   COMMAND_AREA,
   COMMAND_BLURBS,
   HELP_COLOR,
+  HELP_JUMP_PREFIX,
   HELP_SELECT_ID,
   HOWTO_ADDLIST,
   HOWTO_DECKS,
   HOWTO_DRAW,
   HOWTO_LFG,
   HOWTO_SESSION,
+  MAX_COLLAPSIBLE_DESCRIPTION,
+  MAX_COLLAPSIBLE_ITEMS,
+  MAX_COLLAPSIBLE_LABEL,
+  MAX_V2_COMPONENTS,
+  MAX_V2_TEXT_CHARS,
   OVERVIEW_ID,
   TOPICS,
+  TOPIC_QUICK_JUMP,
+  attachHelpCollector,
   autocompleteTopics,
-  embedPlainText,
+  componentsPlainText,
+  countV2Components,
+  countV2TextDisplayChars,
   formatCommandLine,
   helpContainsStaleCopy,
   helpPayload,

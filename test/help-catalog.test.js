@@ -1,16 +1,31 @@
 const { describe, expect, test } = require("bun:test");
 const fs = require("fs");
 const path = require("path");
-const { Collection, MessageFlags } = require("discord.js");
+const {
+  ButtonStyle,
+  Collection,
+  ComponentType,
+  MessageFlags,
+} = require("discord.js");
 const Help = require("../slashcommands/info/help");
 const {
   COMMAND_AREA,
   COMMAND_BLURBS,
+  HELP_COLOR,
+  HELP_JUMP_PREFIX,
   HELP_SELECT_ID,
   HOWTO_ADDLIST,
   HOWTO_DECKS,
+  MAX_COLLAPSIBLE_DESCRIPTION,
+  MAX_COLLAPSIBLE_ITEMS,
+  MAX_COLLAPSIBLE_LABEL,
+  MAX_V2_COMPONENTS,
+  MAX_V2_TEXT_CHARS,
+  attachHelpCollector,
   autocompleteTopics,
-  embedPlainText,
+  componentsPlainText,
+  countV2Components,
+  countV2TextDisplayChars,
   helpContainsStaleCopy,
   helpPayload,
   isOwnerOnly,
@@ -55,10 +70,31 @@ const slashcommands = loadSlashCommands(stubClient);
 
 function viewText(topicId) {
   const view = resolveHelpView(slashcommands, { topicId });
-  return [view.note, embedPlainText(view.embed)].filter(Boolean).join("\n");
+  return componentsPlainText(view.components);
 }
 
-describe("help catalog (FUR-95)", () => {
+function getContainerJson(payload) {
+  expect(payload.embeds).toBeUndefined();
+  expect(payload.content).toBeUndefined();
+  expect(payload.components).toHaveLength(1);
+  const json = payload.components[0].toJSON();
+  expect(json.type).toBe(ComponentType.Container);
+  return json;
+}
+
+function findIntegratedSelect(containerJson) {
+  for (const child of containerJson.components || []) {
+    if (child.type === ComponentType.ActionRow) {
+      const select = (child.components || []).find(
+        (c) => c.type === ComponentType.StringSelect
+      );
+      if (select) return select;
+    }
+  }
+  return null;
+}
+
+describe("help catalog (FUR-95 / FUR-399)", () => {
   test("every live slash command appears on the overview", () => {
     const overview = viewText("overview");
     const names = listHelpCommands(slashcommands).map((cmd) => cmd.help.name);
@@ -161,7 +197,7 @@ describe("help catalog (FUR-95)", () => {
     expect(overview).toMatch(/\/wrapped[^\n]*admin/);
   });
 
-  test("topic aliases deep-link decks for a confused user", () => {
+  test("topic aliases deep-link decks and unknown topics render callout inside Container", () => {
     expect(normalizeTopicId("decks")).toBe("decks");
     expect(normalizeTopicId("deck")).toBe("decks");
     expect(normalizeTopicId("addcard")).toBe("decks");
@@ -176,6 +212,24 @@ describe("help catalog (FUR-95)", () => {
     const view = resolveHelpView(slashcommands, { topicId: "nope" });
     expect(view.selectedId).toBe("overview");
     expect(view.note).toContain("nope");
+
+    const payload = helpPayload(slashcommands, { topicId: "nope" });
+    expect(payload.flags).toBe(
+      MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+    );
+    const container = getContainerJson(payload);
+    expect(container.components[0].type).toBe(ComponentType.TextDisplay);
+    expect(container.components[0].content).toContain("nope");
+
+    // Hostile oversized unknown topic still stays strictly within V2 limits
+    const longUnknown = "x".repeat(500);
+    const longPayload = helpPayload(slashcommands, { topicId: longUnknown });
+    expect(countV2TextDisplayChars(longPayload.components)).toBeLessThanOrEqual(
+      MAX_V2_TEXT_CHARS
+    );
+    expect(countV2Components(longPayload.components)).toBeLessThanOrEqual(
+      MAX_V2_COMPONENTS
+    );
   });
 
   test("select menu and autocomplete stay within Discord limits", () => {
@@ -194,19 +248,91 @@ describe("help catalog (FUR-95)", () => {
     expect(choices.length).toBeLessThanOrEqual(25);
   });
 
-  test("every topic embed fits Discord field and description limits", () => {
+  test("every topic renders valid Components V2 within 4000-char and 40-component limits", () => {
     for (const topic of topicList()) {
-      const view = resolveHelpView(slashcommands, { topicId: topic.id });
-      const embed = view.embed;
-      expect(embed.description.length).toBeLessThanOrEqual(4096);
-      expect((embed.fields || []).length).toBeLessThanOrEqual(25);
-      for (const field of embed.fields || []) {
-        expect(field.name.length).toBeLessThanOrEqual(256);
-        expect(field.value.length).toBeGreaterThan(0);
-        expect(field.value.length).toBeLessThanOrEqual(1024);
+      const payload = helpPayload(slashcommands, { topicId: topic.id });
+      expect(payload.flags).toBe(
+        MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+      );
+      const container = getContainerJson(payload);
+      expect(container.accent_color).toBe(HELP_COLOR);
+
+      // Header Section with quick-jump Button accessory
+      const headerSection = container.components.find(
+        (c) => c.type === ComponentType.Section
+      );
+      expect(headerSection).toBeDefined();
+      expect(headerSection.accessory.type).toBe(ComponentType.Button);
+      expect(headerSection.accessory.style).toBe(ButtonStyle.Secondary);
+      expect(headerSection.accessory.custom_id.startsWith(HELP_JUMP_PREFIX)).toBe(
+        true
+      );
+
+      // Separators present
+      const separators = container.components.filter(
+        (c) => c.type === ComponentType.Separator
+      );
+      expect(separators.length).toBeGreaterThanOrEqual(2);
+
+      // Collapsible sections present and within Discord limits
+      const collapsibles = container.components.filter(
+        (c) => c.type === ComponentType.Collapsible
+      );
+      expect(collapsibles.length).toBeGreaterThanOrEqual(1);
+      for (const collapsible of collapsibles) {
+        expect(collapsible.items.length).toBeGreaterThan(0);
+        expect(collapsible.items.length).toBeLessThanOrEqual(MAX_COLLAPSIBLE_ITEMS);
+        for (const item of collapsible.items) {
+          expect(item.label.length).toBeGreaterThan(0);
+          expect(item.label.length).toBeLessThanOrEqual(MAX_COLLAPSIBLE_LABEL);
+          if (item.description) {
+            expect(item.description.length).toBeLessThanOrEqual(
+              MAX_COLLAPSIBLE_DESCRIPTION
+            );
+          }
+          expect(item.components.length).toBeGreaterThan(0);
+        }
       }
-      expect(helpContainsStaleCopy(embedPlainText(embed))).toBe(false);
+
+      // Integrated StringSelectMenu inside the Container
+      const select = findIntegratedSelect(container);
+      expect(select).not.toBeNull();
+      expect(select.custom_id).toBe(HELP_SELECT_ID);
+      expect(select.options.find((opt) => opt.default)?.value).toBe(topic.id);
+
+      // Strict V2 4,000-char and 40-component limits
+      const totalChars = countV2TextDisplayChars(payload.components);
+      const totalComponents = countV2Components(payload.components);
+      expect(totalChars).toBeGreaterThan(0);
+      expect(totalChars).toBeLessThanOrEqual(MAX_V2_TEXT_CHARS);
+      expect(totalComponents).toBeLessThanOrEqual(MAX_V2_COMPONENTS);
+
+      expect(helpContainsStaleCopy(componentsPlainText(payload.components))).toBe(
+        false
+      );
     }
+  });
+
+  test("how-to topics expand the recipe collapsible while collapsing command groups", () => {
+    const decksPayload = helpPayload(slashcommands, { topicId: "decks" });
+    const container = getContainerJson(decksPayload);
+    const collapsible = container.components.find(
+      (c) => c.type === ComponentType.Collapsible
+    );
+    expect(collapsible.items[0].label).toContain("Create a deck");
+    expect(collapsible.items[0].expanded).toBe(true);
+    expect(collapsible.items[1].label).toBe("/cards deck");
+    expect(collapsible.items[1].expanded).toBe(false);
+  });
+
+  test("table area keeps the long session recipe collapsed for easy scanning", () => {
+    const tablePayload = helpPayload(slashcommands, { topicId: "table" });
+    const container = getContainerJson(tablePayload);
+    const collapsible = container.components.find(
+      (c) => c.type === ComponentType.Collapsible
+    );
+    expect(collapsible.items[0].label).toContain("Create a game session");
+    expect(collapsible.items[0].expanded).toBe(false);
   });
 
   test("live /cards deck addcard, addlist, and editcard appear on the decks topic", () => {
@@ -255,7 +381,7 @@ describe("help catalog (FUR-95)", () => {
   });
 }, 15_000);
 
-describe("/help slash command", () => {
+describe("/help slash command & interactive V2 navigation", () => {
   test("registers a topic option with autocomplete", () => {
     const json = new Help(stubClient).data.toJSON();
     expect(json.name).toBe("help");
@@ -265,7 +391,7 @@ describe("/help slash command", () => {
     expect(topic.required).toBeFalsy();
   });
 
-  test("replies ephemerally with a topic select and the decks recipe", async () => {
+  test("replies ephemerally with a V2 Container, integrated select menu, and decks recipe", async () => {
     await withHarness(
       { options: { strings: { topic: "decks" } } },
       async (harness) => {
@@ -273,15 +399,104 @@ describe("/help slash command", () => {
         const command = new Help(harness.client);
         await command.execute(harness.interaction);
         const payload = harness.calls.reply[0];
-        expect(payload.flags).toBe(MessageFlags.Ephemeral);
-        expect(payload.components[0].components[0].data.custom_id).toBe(
-          HELP_SELECT_ID
+        expect(payload.flags).toBe(
+          MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
         );
+        const container = getContainerJson(payload);
+        const select = findIntegratedSelect(container);
+        expect(select).not.toBeNull();
+        expect(select.custom_id).toBe(HELP_SELECT_ID);
+        expect(select.options.find((opt) => opt.default)?.value).toBe("decks");
         const text = collectedReplyText(harness);
         expect(text).toContain("/cards deck new");
         expect(text).toContain("/cards deck addcard");
       }
     );
+  });
+
+  test("switching topics via select menu and quick-jump button updates V2 container cleanly", async () => {
+    let collectorFilter = null;
+    const handlers = {};
+    const mockMessage = {
+      createMessageComponentCollector: ({ filter }) => {
+        collectorFilter = filter;
+        return {
+          on(event, fn) {
+            handlers[event] = fn;
+            return this;
+          },
+        };
+      },
+    };
+    const editReplyCalls = [];
+    const mockInteraction = {
+      user: { id: "user-1" },
+      editReply: async (payload) => {
+        editReplyCalls.push(payload);
+      },
+    };
+    const mockClient = {
+      slashcommands,
+      logger: { log: () => {} },
+    };
+
+    attachHelpCollector(mockInteraction, mockClient, mockMessage, "overview");
+
+    // Filter accepts owner's select & quick-jump interactions and rejects others
+    expect(collectorFilter({ user: { id: "user-1" }, customId: HELP_SELECT_ID })).toBe(
+      true
+    );
+    expect(
+      collectorFilter({ user: { id: "user-1" }, customId: `${HELP_JUMP_PREFIX}decks` })
+    ).toBe(true);
+    expect(collectorFilter({ user: { id: "user-2" }, customId: HELP_SELECT_ID })).toBe(
+      false
+    );
+    expect(collectorFilter({ user: { id: "user-1" }, customId: "other:id" })).toBe(
+      false
+    );
+
+    // 1. Select menu switches to `lfg`
+    const selectUpdates = [];
+    await handlers.collect({
+      user: { id: "user-1" },
+      customId: HELP_SELECT_ID,
+      values: ["lfg"],
+      update: async (payload) => selectUpdates.push(payload),
+    });
+    expect(selectUpdates).toHaveLength(1);
+    const lfgContainer = getContainerJson(selectUpdates[0]);
+    expect(findIntegratedSelect(lfgContainer).options.find((o) => o.default)?.value).toBe(
+      "lfg"
+    );
+    expect(componentsPlainText(selectUpdates[0].components)).toContain(
+      "Start from Gather Interest"
+    );
+
+    // 2. Quick-jump button switches to `session`
+    const jumpUpdates = [];
+    await handlers.collect({
+      user: { id: "user-1" },
+      customId: `${HELP_JUMP_PREFIX}session`,
+      update: async (payload) => jumpUpdates.push(payload),
+    });
+    expect(jumpUpdates).toHaveLength(1);
+    const sessionContainer = getContainerJson(jumpUpdates[0]);
+    expect(
+      findIntegratedSelect(sessionContainer).options.find((o) => o.default)?.value
+    ).toBe("session");
+
+    // 3. Collector end preserves current topic (`session`) with disabled controls
+    await handlers.end();
+    expect(editReplyCalls).toHaveLength(1);
+    const expiredContainer = getContainerJson(editReplyCalls[0]);
+    const expiredSelect = findIntegratedSelect(expiredContainer);
+    expect(expiredSelect.disabled).toBe(true);
+    expect(expiredSelect.options.find((o) => o.default)?.value).toBe("session");
+    const expiredHeader = expiredContainer.components.find(
+      (c) => c.type === ComponentType.Section
+    );
+    expect(expiredHeader.accessory.disabled).toBe(true);
   });
 
   test("autocomplete returns matching topics", async () => {
