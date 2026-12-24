@@ -83,6 +83,16 @@ class BGG extends SlashCommand {
       }
     } catch (e) {
       this.client.logger.log(e, "error");
+      try {
+        if (interaction.deferred && !interaction.replied) {
+          await interaction.editReply({
+            content:
+              "Something went wrong looking up that game on BoardGameGeek. Please try again.",
+          });
+        }
+      } catch (_) {
+        // Interaction token may already be expired or acknowledged.
+      }
     }
   }
 }

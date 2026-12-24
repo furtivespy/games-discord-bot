@@ -18,13 +18,23 @@ const BOARDGAME_WITH_IMAGE_XML = BOARDGAME_XML.replace(
 
 const originalFetch = globalThis.fetch;
 
-function stubBggXml(xml = BOARDGAME_XML) {
+function stubBggXml(xml = BOARDGAME_XML, { attachmentResponses = {} } = {}) {
   globalThis.fetch = async (url) => {
     const href = String(url);
     if (href.includes("/xmlapi/boardgame/")) {
       return new Response(xml, {
         status: 200,
         headers: { "content-type": "text/xml" },
+      });
+    }
+    if (Object.prototype.hasOwnProperty.call(attachmentResponses, href)) {
+      const handler = attachmentResponses[href];
+      return typeof handler === "function" ? handler() : handler;
+    }
+    if (href.startsWith("https://cdn.example.test/")) {
+      return new Response("fake-file-bytes", {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
       });
     }
     throw new Error(`unexpected fetch ${href}`);
@@ -353,6 +363,130 @@ describe("/bgg Components V2 layout", () => {
 
         const descItem = collapsible.items.find((i) => i.label === "Description");
         expect(descItem.components[0].content.endsWith("...")).toBe(true);
+      }
+    );
+  });
+
+  test("skips stale/404 and non-HTTP saved attachments without breaking the /bgg reply", async () => {
+    stubBggXml(BOARDGAME_WITH_IMAGE_XML, {
+      attachmentResponses: {
+        "https://cdn.example.test/expired.pdf": () =>
+          new Response("Not Found", { status: 404 }),
+        "https://cdn.example.test/timeout.pdf": () => {
+          throw new Error("network unreachable");
+        },
+      },
+    });
+    await withHarness(
+      {
+        options: {
+          strings: { game: "102794", details: BoardGameGeek.DetailsEnum.ALLPLUS },
+        },
+        clientExtras: { queryGameData: async () => [] },
+      },
+      async (harness) => {
+        harness.seedCollection(
+          "bgg",
+          {
+            links: [],
+            attachments: [
+              { id: "bad-scheme", url: "file:///etc/passwd" },
+              { id: "stale", url: "https://cdn.example.test/expired.pdf" },
+              { id: "boom", url: "https://cdn.example.test/timeout.pdf" },
+              { id: "good", url: "https://cdn.example.test/working-aid.pdf" },
+            ],
+          },
+          { channel: "102794" }
+        );
+
+        const command = new BGG(harness.client);
+        await command.execute(harness.interaction);
+
+        expect(harness.calls.editReply).toHaveLength(1);
+        const payload = harness.calls.editReply[0];
+        expect(payload.files.map((f) => f.name)).toEqual([
+          "gameImage.png",
+          "working-aid.pdf",
+        ]);
+        const container = getContainerJson(payload);
+        const fileComponents = container.components.filter(
+          (c) => c.type === ComponentType.File
+        );
+        expect(fileComponents).toHaveLength(1);
+        expect(fileComponents[0].file.url).toBe("attachment://working-aid.pdf");
+      }
+    );
+  });
+
+  test("preserves BGG URL on very long game names, falls back to playingtime when min/max are 0, and preserves file extension on long colliding names", async () => {
+    const longTitle = "Very Long Board Game Title ".repeat(15).trim();
+    const edgeXml = `<?xml version="1.0" encoding="utf-8"?>
+<boardgames>
+  <boardgame objectid="55555">
+    <yearpublished>2024</yearpublished>
+    <minplayers>2</minplayers>
+    <maxplayers>4</maxplayers>
+    <minplaytime>0</minplaytime>
+    <maxplaytime>0</maxplaytime>
+    <playingtime>45</playingtime>
+    <name primary="true">${longTitle}</name>
+    <description>Short game.</description>
+    <statistics>
+      <ratings>
+        <average>7.5</average>
+        <averageweight>2.0</averageweight>
+      </ratings>
+    </statistics>
+  </boardgame>
+</boardgames>`;
+    stubBggXml(edgeXml);
+
+    const longFilename = `${"a".repeat(85)}.pdf`;
+    await withHarness(
+      {
+        options: {
+          strings: { game: "55555", details: BoardGameGeek.DetailsEnum.ALLPLUS },
+        },
+        clientExtras: { queryGameData: async () => [] },
+      },
+      async (harness) => {
+        harness.seedCollection(
+          "bgg",
+          {
+            links: [],
+            attachments: [
+              { id: "f1", url: `https://cdn.example.test/one/${longFilename}` },
+              { id: "f2", url: `https://cdn.example.test/two/${longFilename}` },
+            ],
+          },
+          { channel: "55555" }
+        );
+
+        const command = new BGG(harness.client);
+        await command.execute(harness.interaction);
+
+        const payload = harness.calls.editReply[0];
+        const container = getContainerJson(payload);
+
+        // Header link URL is intact despite >300 char game title
+        const headerTitle = container.components[0].components[0].content;
+        expect(headerTitle).toContain("(https://boardgamegeek.com/boardgame/55555)");
+        expect(headerTitle.length).toBeLessThanOrEqual(300);
+
+        // Playtime falls back to 45 min when minplaytime/maxplaytime are 0
+        const statsDisplay = container.components.find(
+          (c) => c.type === ComponentType.TextDisplay
+        );
+        expect(statsDisplay.content).toContain("45 min");
+
+        // Both colliding >80-char filenames stay <= 80 chars and preserve .pdf extension
+        const names = payload.files.map((f) => f.name);
+        expect(names).toHaveLength(2);
+        expect(new Set(names).size).toBe(2);
+        for (const name of names) {
+          expect(name.length).toBeLessThanOrEqual(80);
+          expect(name.endsWith(".pdf")).toBe(true);
+        }
       }
     );
   });
