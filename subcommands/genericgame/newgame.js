@@ -2,6 +2,7 @@ const GameDB = require('../../db/anygame.js')
 const GameHelper = require('../../modules/GlobalGameHelper')
 const { cloneDeep, shuffle } = require('lodash')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
+const Turns = require('../../modules/gameLogic/turns')
 
 class NewGame {
     async execute(interaction, client) {
@@ -49,6 +50,7 @@ class NewGame {
                 )
                 content += `${players[i]} `
             }
+            Turns.initializeActivePlayer(gameData)
 
             // Record history for new game creation
             try {

@@ -17,12 +17,14 @@ const {
 } = require("./embeddedAppMock");
 const {
   DICEPOOL_ACTIONS,
+  TURN_ACTIONS,
   createActionIdempotencyCache,
   parseVisualActionBody,
   runVisualCardAction,
   runVisualDicePoolAction,
   runVisualRollAction,
   runVisualScoreAction,
+  runVisualTurnAction,
   visualActionErrorMessage,
 } = require("./embeddedActions");
 const {
@@ -795,6 +797,25 @@ function createEmbeddedApp({
             poolId: parsed.poolId,
             dieId: parsed.dieId,
             zone: parsed.zone,
+            user,
+            member: guard.member,
+            guildId: requestedGuildId,
+            channelId: requestedChannelId,
+            getGameData,
+            getGuildData,
+            discordClient,
+            gameStore,
+            logger,
+            requestId: parsed.requestId,
+            idempotency: actionIdempotency,
+            fetchImpl,
+            botToken,
+            hostImageCache: hostImageLookupCache,
+          })
+        : TURN_ACTIONS.has(parsed.action)
+        ? await runVisualTurnAction({
+            action: parsed.action,
+            targetUserId: parsed.targetUserId,
             user,
             member: guard.member,
             guildId: requestedGuildId,

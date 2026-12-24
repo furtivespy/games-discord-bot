@@ -5,6 +5,7 @@ const AddLink = require(`../../subcommands/genericgame/addlink`)
 const AddImage = require(`../../subcommands/genericgame/addimage`)
 const NewGamePlus = require(`../../subcommands/genericgame/newgameplus`)
 const Next = require(`../../subcommands/genericgame/next`)
+const Turn = require(`../../subcommands/genericgame/turn`)
 const Delete = require(`../../subcommands/genericgame/delete`)
 const RemoveLink = require(`../../subcommands/genericgame/removelink`)
 const RemoveImage = require(`../../subcommands/genericgame/removeimage`)
@@ -83,6 +84,23 @@ class Game extends SlashCommand {
                 subcommand
                     .setName("next")
                     .setDescription("Notify the next player in turn order")
+                )
+            .addSubcommand(subcommand =>
+                subcommand
+                    .setName("turn")
+                    .setDescription("View, assign, or clear the active player's turn")
+                    .addUserOption(option =>
+                        option
+                            .setName("player")
+                            .setDescription("Assign this seated player as the active turn")
+                            .setRequired(false)
+                    )
+                    .addBooleanOption(option =>
+                        option
+                            .setName("clear")
+                            .setDescription("Clear the active turn")
+                            .setRequired(false)
+                    )
                 )
             .addSubcommand(subcommand =>
                 subcommand
@@ -226,6 +244,9 @@ class Game extends SlashCommand {
                     break
                 case "next":
                     await Next.execute(interaction, this.client)
+                    break
+                case "turn":
+                    await Turn.execute(interaction, this.client)
                     break
                 case "reverse":
                     await Reverse.execute(interaction, this.client)

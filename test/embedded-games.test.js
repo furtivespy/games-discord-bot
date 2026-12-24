@@ -431,6 +431,7 @@ describe("snapshotGameForUser", () => {
             teamName: "",
             order: 0,
             isYou: true,
+            isActiveTurn: false,
           },
           {
             userId: "other-player",
@@ -442,6 +443,7 @@ describe("snapshotGameForUser", () => {
             teamName: "",
             order: 0,
             isYou: false,
+            isActiveTurn: false,
           },
         ],
         decks: [{ name: "Main", remaining: 1, total: 1, discard: 0 }],
@@ -467,6 +469,7 @@ describe("snapshotGameForUser", () => {
           gameName: "Friday Inis",
           reverseOrder: false,
           isCustomGame: false,
+          activePlayerId: null,
           players: [
             {
               userId: "will",
@@ -479,6 +482,7 @@ describe("snapshotGameForUser", () => {
               teamName: "",
               color: null,
               isYou: true,
+              isActiveTurn: false,
               tokens: {},
             },
             {
@@ -492,6 +496,7 @@ describe("snapshotGameForUser", () => {
               teamName: "",
               color: null,
               isYou: false,
+              isActiveTurn: false,
               tokens: {},
             },
           ],
@@ -1178,6 +1183,7 @@ describe("snapshotFromGameData", () => {
         teamName: "",
         order: 0,
         isYou: true,
+        isActiveTurn: false,
       },
     ]);
     expect(snapshot.decks).toEqual([]);
@@ -1294,6 +1300,7 @@ describe("snapshotFromGameData", () => {
         teamName: "",
         order: 1,
         isYou: true,
+        isActiveTurn: false,
       },
       {
         userId: "riley",
@@ -1305,6 +1312,7 @@ describe("snapshotFromGameData", () => {
         teamName: "",
         order: 2,
         isYou: false,
+        isActiveTurn: false,
       },
     ]);
     expect(snapshot.decks.map((deck) => deck.name)).toEqual([
@@ -1617,6 +1625,7 @@ describe("snapshotFromGameData", () => {
         teamName: "",
         order: 0,
         isYou: true,
+        isActiveTurn: false,
       },
       {
         userId: "riley",
@@ -1628,6 +1637,7 @@ describe("snapshotFromGameData", () => {
         teamName: "",
         order: 0,
         isYou: false,
+        isActiveTurn: false,
       },
     ]);
   });

@@ -7,10 +7,16 @@ import {
 
 export const EDIT_SCORES_LABEL = "Edit Scores";
 export const SAVE_SCORES_LABEL = "Save";
+export const NEXT_TURN_LABEL = "Next turn";
+export const SET_TURN_LABEL = "Set turn";
+export const CLEAR_TURN_LABEL = "Clear";
 export const SCORE_EDITING_CLASS = "status-scores-editing";
 export const SCORE_EDIT_BUTTON_CLASS = "status-edit-scores";
 export const SCORE_INPUT_CLASS = "status-player-score-input";
 export const SCORE_ERROR_CLASS = "status-scores-error";
+export const TURN_NEXT_BUTTON_CLASS = "status-turn-next";
+export const TURN_ROW_BUTTON_CLASS = "status-turn-btn";
+export const TURN_BADGE_CLASS = "status-turn-badge";
 // Discord Short text-input maximum used by `/players scoreall`.
 export const SCORE_MAX_LENGTH = 4000;
 
@@ -136,6 +142,8 @@ export function renderPlayerScoreBlock(
   players: StatusPlayer[],
   options: {
     onSave: (scores: ScoreMap) => void | Promise<void>;
+    onSetTurn?: (targetUserId: string | null) => void | Promise<void>;
+    onNextTurn?: () => void | Promise<void>;
     showTricks?: boolean;
   }
 ): PlayerScoreBlock {
@@ -143,38 +151,85 @@ export function renderPlayerScoreBlock(
   block.className = "status-block";
   const heading = document.createElement("h3");
   heading.textContent = "Players";
+  const actionsRow = document.createElement("div");
+  actionsRow.className = "status-players-actions";
   const edit = document.createElement("button");
   edit.type = "button";
   edit.className = SCORE_EDIT_BUTTON_CLASS;
   edit.textContent = EDIT_SCORES_LABEL;
-  block.append(heading, edit);
+  actionsRow.append(edit);
+
+  let nextTurnBtn: HTMLButtonElement | null = null;
+  if (typeof options.onNextTurn === "function") {
+    nextTurnBtn = document.createElement("button");
+    nextTurnBtn.type = "button";
+    nextTurnBtn.className = TURN_NEXT_BUTTON_CLASS;
+    nextTurnBtn.textContent = NEXT_TURN_LABEL;
+    nextTurnBtn.addEventListener("click", () => {
+      if (nextTurnBtn?.disabled) return;
+      void options.onNextTurn?.();
+    });
+    actionsRow.append(nextTurnBtn);
+  }
+  block.append(heading, actionsRow);
 
   const showTricks =
     Boolean(options.showTricks) ||
     players.some((p) => Number(p?.tricksWon) > 0);
+  const turnButtons: HTMLButtonElement[] = [];
 
   for (const player of players) {
+    const isActive = Boolean(player.isActiveTurn);
     const row = document.createElement("div");
-    row.className = `status-player${player.isYou ? " is-you" : ""}`;
+    row.className = `status-player${player.isYou ? " is-you" : ""}${
+      isActive ? " is-active-turn" : ""
+    }`;
     const userId = String(player.userId || "").trim();
     if (userId) row.dataset.userId = userId;
     if (player.color) {
       row.style.borderLeft = `4px solid ${player.color}`;
       row.style.paddingLeft = "0.45rem";
     }
+    const nameWrap = document.createElement("div");
+    nameWrap.className = "status-player-name-wrap";
     const name = document.createElement("div");
     name.className = "status-player-name";
     name.textContent = statusPlayerSeatName(player);
+    nameWrap.append(name);
+    if (isActive) {
+      const badge = document.createElement("span");
+      badge.className = TURN_BADGE_CLASS;
+      badge.textContent = "▶ Turn";
+      nameWrap.append(badge);
+    }
+
+    const controls = document.createElement("div");
+    controls.className = "status-player-controls";
     const score = document.createElement("p");
     score.className = "status-player-score";
     score.textContent = statusPlayerScoreLabel(player);
-    row.append(name, score);
+    controls.append(score);
     if (showTricks) {
       const tricks = document.createElement("p");
       tricks.className = "status-player-tricks";
       tricks.textContent = tricksCountLabel(player.tricksWon);
-      row.append(tricks);
+      controls.append(tricks);
     }
+    if (typeof options.onSetTurn === "function" && userId) {
+      const turnBtn = document.createElement("button");
+      turnBtn.type = "button";
+      turnBtn.className = TURN_ROW_BUTTON_CLASS;
+      turnBtn.dataset.userId = userId;
+      turnBtn.dataset.turnAction = isActive ? "clear" : "set";
+      turnBtn.textContent = isActive ? CLEAR_TURN_LABEL : SET_TURN_LABEL;
+      turnBtn.addEventListener("click", () => {
+        if (turnBtn.disabled) return;
+        void options.onSetTurn?.(isActive ? null : userId);
+      });
+      turnButtons.push(turnBtn);
+      controls.append(turnBtn);
+    }
+    row.append(nameWrap, controls);
     block.append(row);
   }
 
@@ -217,6 +272,8 @@ export function renderPlayerScoreBlock(
   Object.assign(block, {
     setSaving(saving: boolean) {
       edit.disabled = saving;
+      if (nextTurnBtn) nextTurnBtn.disabled = saving;
+      for (const btn of turnButtons) btn.disabled = saving;
     },
     setError(message: string | null) {
       setScoreError(block, message);

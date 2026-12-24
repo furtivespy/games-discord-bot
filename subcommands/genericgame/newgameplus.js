@@ -5,6 +5,7 @@ const { cloneDeep, shuffle, sample } = require("lodash");
 const GameStatusHelper = require('../../modules/GameStatusHelper');
 const BoardGameGeek = require('../../modules/BoardGameGeek');
 const GameIdentity = require('../../modules/GameIdentity');
+const Turns = require('../../modules/gameLogic/turns');
 
 class NewGame {
   async execute(interaction, client) {
@@ -98,6 +99,7 @@ class NewGame {
         );
         content += `${players[i]} `;
       }
+      Turns.initializeActivePlayer(gameData);
 
       try {
         const actorDisplayName = interaction.member?.displayName || interaction.user.username

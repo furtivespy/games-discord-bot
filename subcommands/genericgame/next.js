@@ -1,56 +1,67 @@
 const { MessageFlags } = require("discord.js");
-//Alerts the next player in turn order that it is their turn
-const GameHelper = require('../../modules/GlobalGameHelper')
-const { find } = require('lodash')
-const Formatter = require('../../modules/GameFormatter')
+// Alerts the next player in turn order that it is their turn
+const GameHelper = require("../../modules/GlobalGameHelper");
+const Turns = require("../../modules/gameLogic/turns");
+const { find } = require("lodash");
 
 class Next {
   async execute(interaction, client) {
-
-    let gameData = await GameHelper.getGameData(client, interaction)
+    const gameData = await GameHelper.getGameData(client, interaction);
 
     if (gameData.isdeleted) {
       await interaction.reply({
         content: `No game in progress`,
-        flags: MessageFlags.Ephemeral
-      })
-      return
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
     }
 
-    let player = find(gameData.players, {userId: interaction.user.id})
-    if (!player){
+    const player = find(gameData.players, { userId: interaction.user.id });
+    if (!player) {
       await interaction.reply({
         content: `You're not playing in this game!`,
-        flags: MessageFlags.Ephemeral
-      })
-      return
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
     }
 
-    let next;
-    if (gameData.reverseOrder) {
-      next = find(gameData.players, {order: player.order - 1})
-      if (!next) {
-        next = find(gameData.players, {order: gameData.players.length - 1})
-      }
-    } else {
-      next = find(gameData.players, {order: player.order + 1})
-      if (!next) {
-        next = find(gameData.players, {order: 0})
+    const actorDisplayName =
+      interaction.member?.displayName || interaction.user.username;
+    const playerNames = {};
+    for (const p of gameData.players) {
+      const displayName =
+        interaction.guild?.members?.cache?.get(p.userId)?.displayName;
+      if (displayName) {
+        playerNames[String(p.userId)] = displayName;
       }
     }
 
-    if (!next){
+    const result = Turns.advanceActivePlayer(gameData, {
+      actor: interaction.user,
+      actorDisplayName,
+      fallbackFromUserId: interaction.user.id,
+      playerNames,
+    });
+
+    if (!result.ok || !result.player) {
       await interaction.reply({
         content: `Something went wrong!`,
-        flags: MessageFlags.Ephemeral
-      })
-      return
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
     }
 
+    await client.setGameDataV2(
+      interaction.guildId,
+      "game",
+      interaction.channelId,
+      gameData
+    );
+
     await interaction.reply({
-      content: `<@${next.userId}>, it's your turn!`,
-    })
+      content: result.content,
+    });
   }
 }
 
-module.exports = new Next()
+module.exports = new Next();

@@ -34,6 +34,7 @@ class NewGame {
             console.log(players)
             if (players.length > 0) {
                 gameData.winner = players
+                gameData.activePlayerId = null
                 
                 // Record history for game end with winners
                 try {

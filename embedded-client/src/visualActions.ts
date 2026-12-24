@@ -300,6 +300,48 @@ export function visualDicePoolResetBody(opts: {
   return body;
 }
 
+export function visualSetTurnBody(opts: {
+  targetUserId: string | null;
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string | null> {
+  const target =
+    opts.targetUserId == null || String(opts.targetUserId).trim() === ""
+      ? null
+      : String(opts.targetUserId).trim();
+  const body: Record<string, string | null> = {
+    action: "set_turn",
+    targetUserId: target,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
+export function visualNextTurnBody(opts: {
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: "next_turn",
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
 /**
  * HTTP 200 with `{}` or a non-object body is not a table snapshot. Applying it
  * would wipe the hand/board via `asCardList(undefined) === []`.

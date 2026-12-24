@@ -10,6 +10,7 @@ const DicePools = require("./gameLogic/dicePools");
 const DiceRolls = require("./gameLogic/diceRolls");
 const PlayerScores = require("./gameLogic/playerScores");
 const Tricks = require("./gameLogic/tricks");
+const Turns = require("./gameLogic/turns");
 const { parseActionCount } = require("./actionCount");
 const {
   ACTION_ERROR_MESSAGES: SHARED_ACTION_ERROR_MESSAGES,
@@ -33,6 +34,7 @@ const {
 
 const TRICK_ACTIONS = new Set(["collect_trick", "undo_trick"]);
 const TRICK_SOURCES = new Set(["board", "playareas"]);
+const TURN_ACTIONS = new Set(["set_turn", "next_turn"]);
 const DICEPOOL_ACTIONS = new Set([
   "dicepool_roll",
   "dicepool_move",
@@ -55,6 +57,8 @@ const VISUAL_ACTIONS = new Set([
   "dicepool_roll",
   "dicepool_move",
   "dicepool_reset",
+  "set_turn",
+  "next_turn",
 ]);
 const PLAY_DESTINATIONS = new Set(["gameboard", "playarea"]);
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -154,6 +158,17 @@ function parseVisualActionBody(body = {}) {
     return parsed;
   }
   if (action === "undo_trick") {
+    return { action, requestId };
+  }
+  if (action === "set_turn") {
+    const rawTarget = body.targetUserId;
+    const targetUserId =
+      rawTarget === null || rawTarget === undefined || String(rawTarget).trim() === ""
+        ? null
+        : String(rawTarget).trim();
+    return { action, targetUserId, requestId };
+  }
+  if (action === "next_turn") {
     return { action, requestId };
   }
   if (DICEPOOL_ACTIONS.has(action)) {
@@ -1590,6 +1605,195 @@ async function runVisualDicePoolAction({
   });
 }
 
+function applyVisualTurnAction(
+  gameData,
+  { action, targetUserId, actor, userId, playerNames } = {}
+) {
+  if (action === "set_turn") {
+    if (targetUserId == null || String(targetUserId).trim() === "") {
+      const result = Turns.clearActivePlayer(gameData, {
+        actor,
+        actorDisplayName: actor?.displayName,
+      });
+      return {
+        ok: true,
+        content: result.content,
+        changed: result.changed,
+      };
+    }
+    const uid = String(targetUserId).trim();
+    const result = Turns.setActivePlayer(gameData, {
+      targetUserId: uid,
+      actor,
+      actorDisplayName: actor?.displayName,
+      targetDisplayName: playerNames?.[uid],
+    });
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: "invalid_turn_target",
+        status: 400,
+      };
+    }
+    return {
+      ok: true,
+      content: result.content,
+      changed: true,
+    };
+  }
+  if (action === "next_turn") {
+    const result = Turns.advanceActivePlayer(gameData, {
+      actor,
+      actorDisplayName: actor?.displayName,
+      fallbackFromUserId: userId,
+      playerNames,
+    });
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error || "action_failed",
+        status: 400,
+      };
+    }
+    return {
+      ok: true,
+      content: result.content,
+      changed: true,
+    };
+  }
+  return { ok: false, error: "invalid_action", status: 400 };
+}
+
+async function runVisualTurnActionOnce({
+  action,
+  targetUserId,
+  actor,
+  guildId,
+  channelId,
+  userId,
+  getGameData,
+  discordClient,
+  gameStore,
+  logger,
+}) {
+  const loader = resolveGetGameData({ getGameData, discordClient, gameStore });
+  if (!loader) {
+    return errorBody("no_game", 404);
+  }
+  let gameData = null;
+  try {
+    gameData = await loader(guildId, GAME_COLLECTION, channelId);
+  } catch (err) {
+    logger?.log?.(
+      `Failed to load game for visual-mode turn action: ${err.message || err}`,
+      "error"
+    );
+    return errorBody("action_failed", 500);
+  }
+  if (isMissingGame(gameData)) {
+    return errorBody("no_game", 404);
+  }
+  if (!userIsPlayer(gameData, userId)) {
+    return errorBody("not_a_player", 403);
+  }
+
+  let playerNames;
+  if (Array.isArray(gameData?.players)) {
+    const userIds = gameData.players
+      .map((player) => String(player?.userId || ""))
+      .filter(Boolean);
+    const displays = await resolvePlayerDisplays({
+      discordClient,
+      guildId,
+      userIds,
+      fetchMissing: false,
+    });
+    playerNames = {};
+    for (const [id, info] of Object.entries(displays)) {
+      if (typeof info?.name === "string" && info.name.trim()) {
+        playerNames[id] = info.name.trim();
+      }
+    }
+  }
+
+  const applied = applyVisualTurnAction(gameData, {
+    action,
+    targetUserId,
+    actor,
+    userId,
+    playerNames,
+  });
+  if (!applied.ok) {
+    return errorBody(applied.error, applied.status, applied.content);
+  }
+
+  try {
+    await persistGameData({
+      discordClient,
+      gameStore,
+      guildId,
+      channelId,
+      gameData,
+    });
+  } catch (err) {
+    logger?.log?.(
+      `Failed to save visual-mode turn action: ${err.message || err}`,
+      "error"
+    );
+    return errorBody("action_failed", 500);
+  }
+
+  return { status: 200, gameData, applied };
+}
+
+async function runVisualTurnAction({
+  action,
+  targetUserId,
+  user,
+  member,
+  guildId,
+  channelId,
+  getGameData,
+  getGuildData,
+  discordClient,
+  gameStore,
+  logger,
+  requestId,
+  idempotency,
+  gameChannelLock,
+  channelPostQueue,
+  fetchImpl,
+  botToken,
+  hostImageCache,
+} = {}) {
+  return runVisualCardAction({
+    action,
+    user,
+    member,
+    guildId,
+    channelId,
+    getGameData,
+    getGuildData,
+    discordClient,
+    gameStore,
+    logger,
+    requestId,
+    idempotency,
+    gameChannelLock,
+    channelPostQueue,
+    fetchImpl,
+    botToken,
+    hostImageCache,
+    idempotencyDetail: `${action}:${targetUserId ?? "clear"}`,
+    mutateOnce: (ctx) =>
+      runVisualTurnActionOnce({
+        action,
+        targetUserId,
+        ...ctx,
+      }),
+  });
+}
+
 async function postRollToGameChannel({
   discordClient,
   channelId,
@@ -1837,11 +2041,13 @@ module.exports = {
   ACTION_IDEMPOTENCY_MAX,
   DICEPOOL_ACTIONS,
   SHOW_COALESCE_TTL_MS,
+  TURN_ACTIONS,
   actorFromDiscordUser,
   applyVisualCardAction,
   applyVisualDicePoolAction,
   applyVisualScoreAction,
   applyVisualTrickAction,
+  applyVisualTurnAction,
   createActionIdempotencyCache,
   createGameChannelLock,
   createVisualChannelPostQueue,
@@ -1856,5 +2062,6 @@ module.exports = {
   runVisualDicePoolAction,
   runVisualRollAction,
   runVisualScoreAction,
+  runVisualTurnAction,
   visualActionErrorMessage,
 };

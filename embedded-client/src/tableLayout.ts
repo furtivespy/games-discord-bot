@@ -159,6 +159,7 @@ export type OtherPlayer = {
   teamName?: string;
   order?: number;
   isYou?: boolean;
+  isActiveTurn?: boolean;
 };
 
 export type StatusPlayer = {
@@ -172,6 +173,7 @@ export type StatusPlayer = {
   teamName?: string;
   color?: string | null;
   isYou?: boolean;
+  isActiveTurn?: boolean;
   tokens?: Record<string, number | string>;
 };
 
@@ -225,6 +227,7 @@ export type GameStatus = {
   gameName?: string;
   reverseOrder?: boolean;
   isCustomGame?: boolean;
+  activePlayerId?: string | null;
   players?: StatusPlayer[];
   teams?: StatusTeam[];
   tokens?: StatusToken[];
