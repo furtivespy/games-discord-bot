@@ -2,13 +2,24 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  CollapsibleBuilder,
+  CollapsibleItemBuilder,
+  ContainerBuilder,
   EmbedBuilder,
   MessageFlags,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
+  ThumbnailBuilder,
 } = require("discord.js");
 const { nanoid } = require("nanoid");
+const BoardGameGeek = require("./BoardGameGeek");
 
 const COLLECTION = "gather";
 const CUSTOM_ID_PREFIX = "gather";
+const PANEL_VERSION_LEGACY = 1;
+const PANEL_VERSION_V2 = 2;
 
 const LEVELS = {
   very: {
@@ -59,6 +70,8 @@ class GatherInterest {
   static LEVEL_ORDER = LEVEL_ORDER;
   static LEGACY_LEVEL_MAP = LEGACY_LEVEL_MAP;
   static FLEXIBLE_MEANING = FLEXIBLE_MEANING;
+  static PANEL_VERSION_LEGACY = PANEL_VERSION_LEGACY;
+  static PANEL_VERSION_V2 = PANEL_VERSION_V2;
 
   static canonicalizeLevel(level) {
     if (level == null) return null;
@@ -76,6 +89,13 @@ class GatherInterest {
     if (gather.startedThreadId === undefined) gather.startedThreadId = null;
     if (gather.startedGameId === undefined) gather.startedGameId = null;
     if (gather.startedAt === undefined) gather.startedAt = null;
+    if (
+      gather.panelVersion !== PANEL_VERSION_LEGACY &&
+      gather.panelVersion !== PANEL_VERSION_V2
+    ) {
+      // Pre-rollout gathers without panelVersion were posted as legacy embeds.
+      gather.panelVersion = PANEL_VERSION_LEGACY;
+    }
     if (!gather.interests) return gather;
     for (const entry of Object.values(gather.interests)) {
       const next = this.canonicalizeLevel(entry.level);
@@ -136,10 +156,10 @@ class GatherInterest {
 
   static CUSTOM_PLAYTEST_LABEL = "Custom / playtest";
 
-  static snapshotFromBgg(bgg) {
+  static snapshotFromBgg(bgg, v2Summary = null) {
     const info = bgg?.gameInfo || {};
     const gameId = bgg?.gameId;
-    return {
+    const snapshot = {
       bggId: gameId != null ? String(gameId) : "",
       name: bgg?.gameName || "Unknown game",
       image: info.image || null,
@@ -151,6 +171,14 @@ class GatherInterest {
       yearPublished: info.yearpublished ?? null,
       url: gameId != null ? `https://boardgamegeek.com/boardgame/${gameId}` : null,
     };
+    if (v2Summary && typeof v2Summary === "object") {
+      if (v2Summary.headerMeta) snapshot.headerMeta = v2Summary.headerMeta;
+      if (v2Summary.statsBar) snapshot.statsBar = v2Summary.statsBar;
+      if (Array.isArray(v2Summary.sections) && v2Summary.sections.length > 0) {
+        snapshot.bggSections = v2Summary.sections;
+      }
+    }
+    return snapshot;
   }
 
   static snapshotFromCustom(name) {
@@ -191,12 +219,17 @@ class GatherInterest {
     hostUserId,
     hostDisplayName,
     game,
+    panelVersion = PANEL_VERSION_V2,
     now = new Date(),
   }) {
     const createdAt = now instanceof Date ? now.toISOString() : String(now);
     return {
       id: nanoid(),
       kind: "gather",
+      panelVersion:
+        panelVersion === PANEL_VERSION_LEGACY
+          ? PANEL_VERSION_LEGACY
+          : PANEL_VERSION_V2,
       guildId: String(guildId),
       channelId: String(channelId),
       gameMessageId: null,
@@ -432,6 +465,285 @@ class GatherInterest {
     return description;
   }
 
+  static panelAccentColor(gather) {
+    if (this.isStarted(gather)) return 0x3498db;
+    if (this.isOpen(gather)) return 0x2ecc71;
+    return 0x95a5a6;
+  }
+
+  static panelFooterText(gather) {
+    if (this.isStarted(gather)) return "Game started · interest is locked";
+    if (this.isOpen(gather)) return "Latest click wins · same level keeps you registered";
+    return "Host closed interest · list is frozen";
+  }
+
+  static isV2Gather(gather, message = null) {
+    if (message && typeof message === "object") {
+      if (typeof message.flags?.has === "function") {
+        return message.flags.has(MessageFlags.IsComponentsV2);
+      }
+      if (typeof message.flags === "number") {
+        return (message.flags & MessageFlags.IsComponentsV2) !== 0;
+      }
+      if (Array.isArray(message.embeds) && message.embeds.length > 0) {
+        return false;
+      }
+    }
+    return gather?.panelVersion === PANEL_VERSION_V2;
+  }
+
+  static buildV2StatsBarText(gather) {
+    if (this.isCustomGather(gather)) return "";
+    const game = gather.game || {};
+    if (typeof game.statsBar === "string" && game.statsBar.trim().length > 0) {
+      return BoardGameGeek.truncateText(game.statsBar.trim(), 400);
+    }
+    const bits = [];
+    const players = BoardGameGeek.formatRange(game.minPlayers, game.maxPlayers);
+    if (players !== "N/A") bits.push(`👥 **Players:** ${players}`);
+    const playtime = BoardGameGeek.formatRange(
+      game.minPlaytime,
+      game.maxPlaytime,
+      " min"
+    );
+    if (playtime !== "N/A") bits.push(`⏱️ **Time:** ${playtime}`);
+    const weight = BoardGameGeek.formatNumericStat(game.weight);
+    if (weight !== "N/A") bits.push(`⚖️ **Weight:** ${weight}/5`);
+    return bits.join("  ·  ");
+  }
+
+  static buildV2PanelContainer(gather) {
+    const game = gather.game || {};
+    const custom = this.isCustomGather(gather);
+    const started = this.isStarted(gather);
+    const open = this.isOpen(gather);
+    const gameName = this.gameDisplayName(gather);
+
+    const container = new ContainerBuilder().setAccentColor(
+      this.panelAccentColor(gather)
+    );
+
+    // 1. Header Section (matching /bgg: title + metadata + host + thumbnail or BGG link button)
+    const hasBggUrl = !custom && BoardGameGeek.isHttpUrl(game.url);
+    const hasImage = !custom && BoardGameGeek.isHttpUrl(game.image);
+    const maxTitleNameLength = hasBggUrl
+      ? Math.max(1, 300 - game.url.length - 7)
+      : 250;
+    const safeName = BoardGameGeek.truncateText(gameName, maxTitleNameLength);
+    const headerTitle = hasBggUrl ? `## [${safeName}](${game.url})` : `## ${safeName}`;
+
+    const metaLines = [];
+    if (custom) {
+      metaLines.push(this.CUSTOM_PLAYTEST_LABEL);
+    } else if (typeof game.headerMeta === "string" && game.headerMeta.trim().length > 0) {
+      metaLines.push(BoardGameGeek.truncateText(game.headerMeta.trim(), 220));
+    } else if (game.yearPublished) {
+      metaLines.push(`Published **${game.yearPublished}**`);
+    }
+    metaLines.push(
+      `Host: ${this.formatPerson(gather.hostUserId, gather.hostDisplayName)}`
+    );
+    const headerMeta = metaLines.join("\n");
+
+    if (hasImage || hasBggUrl) {
+      const headerSection = new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(headerTitle),
+          new TextDisplayBuilder().setContent(headerMeta)
+        );
+      if (hasImage) {
+        headerSection.setThumbnailAccessory(
+          new ThumbnailBuilder()
+            .setURL(game.image)
+            .setDescription(BoardGameGeek.truncateText(gameName, 1024))
+        );
+      } else {
+        headerSection.setButtonAccessory(
+          new ButtonBuilder()
+            .setStyle(ButtonStyle.Link)
+            .setLabel("View on BGG")
+            .setURL(game.url)
+        );
+      }
+      container.addSectionComponents(headerSection);
+    } else {
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(headerTitle),
+        new TextDisplayBuilder().setContent(headerMeta)
+      );
+    }
+
+    // 2. Compact Stats Bar (BGG games)
+    const statsText = this.buildV2StatsBarText(gather);
+    if (statsText.length > 0) {
+      container
+        .addSeparatorComponents(
+          new SeparatorBuilder()
+            .setDivider(true)
+            .setSpacing(SeparatorSpacingSize.Small)
+        )
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(statsText)
+        );
+    }
+
+    // Prepare mandatory gather status, seated players, interest roster, buttons, and footer first
+    // so they always get priority within Discord's 4000-char and 40-component V2 limits.
+    const rows = this.buildPanelComponents(gather);
+    const footerText = `-# ${this.panelFooterText(gather)}`;
+    const header = this.headerCounts(gather);
+    let primaryGatherBlock;
+    let secondaryGatherBlock;
+
+    if (started) {
+      const jump = gather.startedThreadId
+        ? `\nJump to the game: <#${gather.startedThreadId}>`
+        : "";
+      primaryGatherBlock = `### Game started${jump}\n\n${this.buildCurrentlyPlayingBlock(gather)}`;
+      secondaryGatherBlock = `**Interest**\n**${header}**\n-# ${FLEXIBLE_MEANING}\n\n${this.buildRosterText(gather)}`;
+    } else {
+      const heading = open ? "### Who's interested?" : "### Who's interested? (closed)";
+      const statusLine = open
+        ? "Click a button to register. Clicking again updates your level."
+        : "**Interest is closed.** The list is frozen.";
+      primaryGatherBlock = `${heading}\n**${header}**\n${statusLine}\n-# ${FLEXIBLE_MEANING}`;
+      secondaryGatherBlock = this.buildRosterText(gather);
+    }
+
+    const baseTextChars = BoardGameGeek.countV2TextDisplayChars([container]);
+    const mandatoryOverhead = footerText.length + primaryGatherBlock.length;
+    const maxSecondaryChars = Math.max(
+      0,
+      BoardGameGeek.MAX_V2_TEXT_CHARS - baseTextChars - mandatoryOverhead
+    );
+    if (secondaryGatherBlock.length > maxSecondaryChars) {
+      secondaryGatherBlock = BoardGameGeek.truncateText(
+        secondaryGatherBlock,
+        maxSecondaryChars
+      );
+    }
+
+    // 3. Collapsible BGG Details (collapsed by default, matching /bgg, using remaining budget)
+    const rawSections =
+      !custom && Array.isArray(game.bggSections) ? game.bggSections : [];
+    const mandatoryTextChars =
+      baseTextChars +
+      primaryGatherBlock.length +
+      secondaryGatherBlock.length +
+      footerText.length;
+    const remainingTextBudget = Math.max(
+      0,
+      BoardGameGeek.MAX_V2_TEXT_CHARS - mandatoryTextChars
+    );
+
+    const reservedActionComponents = rows.reduce(
+      (sum, row) => sum + 1 + (row.components?.length || 0),
+      0
+    );
+    // Reserve: separator + primary + secondary + separator + action rows + footer
+    const reservedTrailingComponents =
+      1 + 1 + (secondaryGatherBlock.length > 0 ? 1 : 0) + 1 + reservedActionComponents + 1;
+
+    if (rawSections.length > 0 && remainingTextBudget > 0) {
+      const allocatedSections = BoardGameGeek.allocateTextBudgets(
+        rawSections,
+        remainingTextBudget
+      );
+      if (allocatedSections.length > 0) {
+        const collapsible = new CollapsibleBuilder();
+        const currentCount = BoardGameGeek.countV2Components([container]);
+        for (const section of allocatedSections) {
+          // Each collapsible item adds 1 TextDisplay component; separator + collapsible add 2.
+          const projected =
+            currentCount +
+            2 +
+            collapsible.items.length +
+            1 +
+            reservedTrailingComponents;
+          if (projected > BoardGameGeek.MAX_V2_COMPONENTS) break;
+
+          const item = new CollapsibleItemBuilder()
+            .setLabel(
+              BoardGameGeek.truncateText(
+                section.label,
+                BoardGameGeek.MAX_COLLAPSIBLE_LABEL
+              )
+            )
+            .setExpanded(false)
+            .addTextDisplayComponents(
+              new TextDisplayBuilder().setContent(section.text)
+            );
+          if (section.description) {
+            item.setDescription(
+              BoardGameGeek.truncateText(
+                section.description,
+                BoardGameGeek.MAX_COLLAPSIBLE_DESCRIPTION
+              )
+            );
+          }
+          collapsible.addItems(item);
+        }
+
+        if (collapsible.items.length > 0) {
+          container
+            .addSeparatorComponents(
+              new SeparatorBuilder()
+                .setDivider(true)
+                .setSpacing(SeparatorSpacingSize.Small)
+            )
+            .addCollapsibleComponents(collapsible);
+        }
+      }
+    }
+
+    // 4. Status, Seated Players (if started), and Interest Roster
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(primaryGatherBlock)
+      );
+
+    if (secondaryGatherBlock.length > 0) {
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(secondaryGatherBlock)
+      );
+    }
+
+    // 5. Inline ActionRow buttons + Footer subtext inside the container
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addActionRowComponents(...rows)
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(footerText)
+      );
+
+    return container;
+  }
+
+  static buildV2PanelPayload(gather) {
+    return {
+      components: [this.buildV2PanelContainer(gather)],
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] },
+    };
+  }
+
+  static buildLegacyPanelPayload(gather) {
+    return {
+      embeds: [this.buildPanelEmbed(gather)],
+      components: this.buildPanelComponents(gather),
+      allowedMentions: { parse: [] },
+    };
+  }
+
   static buildPanelEmbed(gather) {
     const game = gather.game || {};
     const started = this.isStarted(gather);
@@ -445,13 +757,9 @@ class GatherInterest {
             : "Who's interested? (closed)"
       )
       .setDescription(this.buildPanelDescription(gather))
-      .setColor(started ? 0x3498db : open ? 0x2ecc71 : 0x95a5a6)
+      .setColor(this.panelAccentColor(gather))
       .setFooter({
-        text: started
-          ? "Game started · interest is locked"
-          : open
-            ? "Latest click wins · same level keeps you registered"
-            : "Host closed interest · list is frozen",
+        text: this.panelFooterText(gather),
       });
     if (game.image && !this.isCustomGather(gather)) {
       embed.setThumbnail(game.image);
@@ -521,12 +829,11 @@ class GatherInterest {
     return hostRow.components.length > 0 ? [interestRow, hostRow] : [interestRow];
   }
 
-  static buildPanelPayload(gather) {
-    return {
-      embeds: [this.buildPanelEmbed(gather)],
-      components: this.buildPanelComponents(gather),
-      allowedMentions: { parse: [] },
-    };
+  static buildPanelPayload(gather, { message = null } = {}) {
+    if (this.isV2Gather(gather, message)) {
+      return this.buildV2PanelPayload(gather);
+    }
+    return this.buildLegacyPanelPayload(gather);
   }
 
   static async loadGather(client, guildId, gatherId) {
@@ -704,14 +1011,17 @@ class GatherInterest {
   }
 
   static async editPanel(interaction, gather) {
-    const payload = this.buildPanelPayload(gather);
+    const primaryPayload = this.buildPanelPayload(gather, {
+      message: interaction?.message || null,
+    });
     try {
-      await interaction.message.edit(payload);
+      await interaction.message.edit(primaryPayload);
     } catch (error) {
       const channel = interaction.channel;
       if (!channel || !gather.interestMessageId) throw error;
       const message = await channel.messages.fetch(gather.interestMessageId);
-      await message.edit(payload);
+      const fallbackPayload = this.buildPanelPayload(gather, { message });
+      await message.edit(fallbackPayload);
     }
   }
 }

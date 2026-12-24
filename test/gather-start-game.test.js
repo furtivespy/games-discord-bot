@@ -623,8 +623,21 @@ describe("GatherStartGame start flow", () => {
     expect(stored.startedGameId).toBe("thread-1");
     expect(stored.seatedUserIds).toEqual(["host-1", "a", "b"]);
 
-    expect(edits[0].embeds[0].data.title).toBe("Game started");
-    expect(edits[0].components[0].components.every((c) => c.data.disabled)).toBe(true);
+    const { ComponentType, MessageFlags } = require("discord.js");
+    expect(edits[0].flags).toBe(MessageFlags.IsComponentsV2);
+    expect(edits[0].embeds).toBeUndefined();
+    const container = edits[0].components[0].toJSON();
+    expect(container.type).toBe(ComponentType.Container);
+    expect(container.accent_color).toBe(0x3498db);
+    const textDisplays = container.components
+      .filter((c) => c.type === ComponentType.TextDisplay)
+      .map((c) => c.content)
+      .join("\n");
+    expect(textDisplays).toContain("### Game started");
+    const actionRows = container.components.filter(
+      (c) => c.type === ComponentType.ActionRow
+    );
+    expect(actionRows[0].components.every((c) => c.disabled)).toBe(true);
     expect(replies.some((r) => String(r.content || "").includes("<#thread-1>"))).toBe(
       true
     );
