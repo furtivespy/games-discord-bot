@@ -79,8 +79,10 @@ import {
   visualDicePoolMoveBody,
   visualDicePoolResetBody,
   visualDicePoolRollBody,
+  visualNextTurnBody,
   visualRollActionBody,
   visualRollDiceRequests,
+  visualSetTurnBody,
   visualUndoTrickBody,
   type DeckActionKind,
   type DiceRollSource,
@@ -334,10 +336,18 @@ function setDeckActionsLocked(locked: boolean) {
   document.querySelectorAll<HTMLButtonElement>("button.deck-nav").forEach((button) => {
     button.disabled = locked;
   });
+  const editingScores = Boolean(document.querySelector(".status-scores-editing"));
   document
     .querySelectorAll<HTMLButtonElement>("button.status-edit-scores")
     .forEach((button) => {
       button.disabled = locked;
+    });
+  document
+    .querySelectorAll<HTMLButtonElement>(
+      "button.status-turn-next, button.status-turn-btn"
+    )
+    .forEach((button) => {
+      button.disabled = locked || editingScores;
     });
   setInspectActionButtonsLocked(locked);
   const select = document.getElementById("game-select") as HTMLSelectElement | null;
@@ -825,6 +835,75 @@ async function submitScoreEdits(scores: ScoreMap) {
     closeDockedBoardInspect();
     applySnapshot(session.config, payload);
     setActionNotice(payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null);
+  } catch {
+    failWith(visualActionErrorMessage("action_failed"));
+  } finally {
+    actionRequestId = null;
+    setDeckActionsLocked(false);
+  }
+}
+
+async function submitTurnAction(body: Record<string, string | null>) {
+  const session = activeSession;
+  const block = playerScoreBlock;
+  if (!session) {
+    setActionNotice("Could not reach the game.");
+    return;
+  }
+  if (actionInFlight) return;
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  actionRequestId = newActionRequestId();
+  setDeckActionsLocked(true);
+  block?.setSaving(true);
+  block?.setError(null);
+  const stillThisGame = () =>
+    shouldApplySnapshot({
+      isCurrent: true,
+      selectedChannelId: liveSelectedChannelId(session.config.channelId),
+      requestedChannelId: channelId,
+    });
+  const failWith = (message: string) => {
+    if (!stillThisGame()) return;
+    setDeckActionsLocked(false);
+    block?.setSaving(false);
+    setActionNotice(message);
+  };
+  try {
+    const response = await fetch(
+      actionRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...body, requestId: actionRequestId }),
+      }
+    );
+    let payload: GameSnapshot & {
+      message?: string;
+      error?: string;
+      channelPosted?: boolean;
+    } = {};
+    try {
+      payload = (await response.json()) as GameSnapshot & {
+        message?: string;
+        error?: string;
+        channelPosted?: boolean;
+      };
+    } catch {
+      payload = {};
+    }
+    if (!response.ok) {
+      failWith(visualActionErrorMessage(payload.error, payload.message));
+      return;
+    }
+    if (!stillThisGame()) return;
+    closeDockedBoardInspect();
+    applySnapshot(session.config, payload);
+    setActionNotice(
+      payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null
+    );
   } catch {
     failWith(visualActionErrorMessage("action_failed"));
   } finally {
@@ -1461,8 +1540,11 @@ function appendPlayerChip(
   player: OtherPlayer,
   showTricks = false
 ) {
+  const isActiveTurn = Boolean(player.isActiveTurn);
   const chip = document.createElement("article");
-  chip.className = `player-chip${player.isYou ? " is-you" : ""}`;
+  chip.className = `player-chip${player.isYou ? " is-you" : ""}${
+    isActiveTurn ? " is-active-turn" : ""
+  }`;
   const userId =
     typeof player.userId === "string" && player.userId.trim()
       ? player.userId.trim()
@@ -1491,7 +1573,14 @@ function appendPlayerChip(
   const countEl = document.createElement("div");
   countEl.className = "player-count";
   countEl.textContent = handCountLabel(player.handCount);
-  chip.append(nameEl, countEl);
+  chip.append(nameEl);
+  if (isActiveTurn) {
+    const badge = document.createElement("span");
+    badge.className = "player-turn-badge";
+    badge.textContent = "▶ Turn";
+    chip.append(badge);
+  }
+  chip.append(countEl);
   if (showTricks || Number(player.tricksWon) > 0) {
     const tricksEl = document.createElement("div");
     tricksEl.className = "player-tricks";
@@ -1700,9 +1789,37 @@ function renderGameStatus(
   if (players.length) {
     const block = renderPlayerScoreBlock(players, {
       onSave: submitScoreEdits,
+      onSetTurn: (targetUserId) => {
+        const session = activeSession;
+        if (!session) return;
+        const channelId = liveSelectedChannelId(session.config.channelId);
+        const guildId = session.guildId || session.config.guildId;
+        void submitTurnAction(
+          visualSetTurnBody({
+            targetUserId,
+            channelId,
+            guildId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        );
+      },
+      onNextTurn: () => {
+        const session = activeSession;
+        if (!session) return;
+        const channelId = liveSelectedChannelId(session.config.channelId);
+        const guildId = session.guildId || session.config.guildId;
+        void submitTurnAction(
+          visualNextTurnBody({
+            channelId,
+            guildId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        );
+      },
       showTricks,
     });
     playerScoreBlock = block;
+    if (actionInFlight) block.setSaving(true);
     root.append(block);
   }
 

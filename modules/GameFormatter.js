@@ -75,6 +75,8 @@ class GameFormatter {
     }
 
     const Tricks = require("./gameLogic/tricks");
+    const Turns = require("./gameLogic/turns");
+    const activePlayerId = Turns.getActivePlayerId(gameData);
     const showTricksColumn = Tricks.isTricksActive(gameData);
     if (showTricksColumn) {
       columns.push({ title: "Tricks", options: { textAlign: "right" } });
@@ -139,10 +141,12 @@ class GameFormatter {
     }
 
     // Process each player's data
-    sortBy(gameData.players, ["order"]).forEach((play) => {
+    const orderedPlayers = sortBy(gameData.players, ["order"]);
+    orderedPlayers.forEach((play) => {
       const name = guild.members.cache.get(play.userId)?.displayName;
+      const isActiveTurn = activePlayerId !== null && String(play.userId) === activePlayerId;
       let rowData = [
-        `(${play.order + 1}) ${name ?? play.name ?? play.userId}`,
+        `${isActiveTurn ? "▶ " : ""}(${play.order + 1}) ${name ?? play.name ?? play.userId}`,
       ];
 
       // Add team name if teams exist
@@ -239,15 +243,21 @@ class GameFormatter {
 
     const processedData = data.map((currentRow, rowIndex) => {
         // Player data rows (indices 0 to gameData.players.length - 1)
-        if (rowIndex < gameData.players.length) {
-            const player = sortBy(gameData.players, ["order"])[rowIndex]; // Get the current player
+        if (rowIndex < orderedPlayers.length) {
+            const player = orderedPlayers[rowIndex]; // Get the current player
+            const isActiveTurn = activePlayerId !== null && String(player.userId) === activePlayerId;
             const isEvenPlayerRow = rowIndex % 2 === 0;
-            const playerRowBackground = isEvenPlayerRow ? '#ffffff' : '#f9f9f9';
+            const playerRowBackground = isActiveTurn
+              ? '#fff4cc'
+              : (isEvenPlayerRow ? '#ffffff' : '#f9f9f9');
             return currentRow.map((cellValue, cellIndex) => {
                 let cellProperties = {
                     value: String(cellValue == '' ? ' ' : cellValue),
                     background: playerRowBackground
                 };
+                if (isActiveTurn) {
+                    cellProperties.fontWeight = 'bold';
+                }
                 // If this is the first cell (player name) and the player has a color
                 if (cellIndex === 0 && player.color) {
                     cellProperties.color = player.color; // Set text color

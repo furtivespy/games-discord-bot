@@ -2,6 +2,7 @@ const GameDB = require('../../db/anygame.js')
 const GameHelper = require('../../modules/GlobalGameHelper')
 const { cloneDeep, find } = require('lodash')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
+const Turns = require('../../modules/gameLogic/turns')
 
 class Add {
     async execute(interaction, client) {
@@ -39,6 +40,9 @@ class Add {
                 }
             )
         )
+        if (gameData.players.length === 1 && !Turns.getActivePlayerId(gameData)) {
+            Turns.initializeActivePlayer(gameData)
+        }
 
         // Record this action in game history
         try {

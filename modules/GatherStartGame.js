@@ -11,6 +11,7 @@ const {
 const { cloneDeep, shuffle } = require("lodash");
 const GatherInterest = require("./GatherInterest");
 const GameIdentity = require("./GameIdentity");
+const Turns = require("./gameLogic/turns");
 const GameNameEmoji = require("./GameNameEmoji");
 const GuildConfig = require("./GuildConfig");
 
@@ -775,6 +776,7 @@ class GatherStartGame {
         })
       );
     }
+    Turns.initializeActivePlayer(gameData);
 
     try {
       const actorDisplayName =

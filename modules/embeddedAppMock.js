@@ -1,9 +1,11 @@
 const { snapshotFromGameData, snapshotVersion, userIsPlayer } = require("./embeddedGames");
 const {
   DICEPOOL_ACTIONS,
+  TURN_ACTIONS,
   applyVisualCardAction,
   applyVisualDicePoolAction,
   applyVisualScoreAction,
+  applyVisualTurnAction,
   createActionIdempotencyCache,
   scoresIdempotencyKey,
   visualActionErrorMessage,
@@ -153,6 +155,7 @@ function populatedSeed() {
   return {
     name: "Fixture Game",
     reverseOrder: false,
+    activePlayerId: MOCK_USER.id,
     isCustomGame: false,
     tokens: [
       { id: "vp", name: "VP", isSecret: false, cap: 20 },
@@ -711,6 +714,13 @@ function createMockGameSession() {
               guildData,
               actor: mockActor(),
             })
+          : TURN_ACTIONS.has(action)
+          ? applyVisualTurnAction(gameData, {
+              action,
+              targetUserId,
+              actor: mockActor(),
+              userId: MOCK_USER.id,
+            })
           : action === "scores"
           ? applyVisualScoreAction(gameData, {
               scores,
@@ -767,6 +777,8 @@ function createMockGameSession() {
       detail:
         DICEPOOL_ACTIONS.has(action)
           ? `${action}:${String(poolId || "")}:${String(dieId || "")}:${String(zone || "")}`
+          : TURN_ACTIONS.has(action)
+          ? `${action}:${targetUserId ?? "clear"}`
           : action === "roll"
           ? customDie !== undefined && customDie !== null
             ? `custom:${(parseCustomDieName(customDie) ?? String(customDie).trim()).toLowerCase()}`

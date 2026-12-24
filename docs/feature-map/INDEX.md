@@ -83,7 +83,7 @@ Game Stuff
 - Permission: User
 - Handlers: `subcommands/genericgame/`
 - Tests: `test/bgg-autocomplete.test.js`, `test/game-commands.test.js`, `test/help-catalog.test.js`, `test/pinned-status-refresh.test.js`, `test/roll-command.test.js`, `test/slash-command-contracts.test.js`, `test/winner-portrait.test.js`
-- Subcommands: `help`, `newgame`, `next`, `reverse`, `status`, `delete`, `winner`, `addlink`, `addimage`, `removelink`, `removeimage`, `history`, `historyadd`, `test`, `playarea`, `pinnedstatus`
+- Subcommands: `help`, `newgame`, `next`, `turn`, `reverse`, `status`, `delete`, `winner`, `addlink`, `addimage`, `removelink`, `removeimage`, `history`, `historyadd`, `test`, `playarea`, `pinnedstatus`
 
 ## /help
 
@@ -126,7 +126,7 @@ Player management commands
 - Source: `slashcommands/players/players.js`
 - Permission: User
 - Handlers: `subcommands/players/`
-- Tests: `test/modal-collector.test.js`, `test/players-commands.test.js`, `test/slash-command-contracts.test.js`
+- Tests: `test/embedded-turns.test.js`, `test/modal-collector.test.js`, `test/players-commands.test.js`, `test/slash-command-contracts.test.js`
 - Subcommands: `help`, `add`, `remove`, `first`, `color`, `colorall`, `score`, `scoreall`
 
 ## /releasenotes
