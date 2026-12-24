@@ -62,23 +62,20 @@ class Lfg extends SlashCommand {
         return;
       }
 
-      let bgg = null;
-      let gameReply;
+      let gameSnapshot;
       if (identity.kind === "custom") {
         await interaction.deferReply();
-        gameReply = {
-          embeds: [GatherInterest.buildCustomGameEmbed(identity.name)],
-        };
+        gameSnapshot = GatherInterest.snapshotFromCustom(identity.name);
       } else {
-        [, bgg] = await Promise.all([
+        const [, bgg] = await Promise.all([
           interaction.deferReply(),
           BoardGameGeek.CreateAndLoad(identity.bggGameId, this.client, interaction),
         ]);
-        await bgg.LoadEmbeds(BoardGameGeek.DetailsEnum.ALL);
-        gameReply = {
-          embeds: bgg.embeds,
-          files: bgg.attachments,
-        };
+        const v2Summary =
+          typeof bgg.getV2SummaryData === "function"
+            ? await bgg.getV2SummaryData()
+            : null;
+        gameSnapshot = GatherInterest.snapshotFromBgg(bgg, v2Summary);
       }
 
       const gather = GatherInterest.createGather({
@@ -86,31 +83,21 @@ class Lfg extends SlashCommand {
         channelId: interaction.channelId,
         hostUserId: interaction.user.id,
         hostDisplayName: interaction.member?.displayName || interaction.user.username,
-        game:
-          identity.kind === "custom"
-            ? GatherInterest.snapshotFromCustom(identity.name)
-            : GatherInterest.snapshotFromBgg(bgg),
+        game: gameSnapshot,
       });
       // Persist before buttons are visible so a fast click still finds the gather after a restart-safe write.
       await GatherInterest.saveGather(this.client, gather);
 
-      const gameMessage = await interaction.editReply(gameReply);
-      gather.gameMessageId = gameMessage?.id || null;
-
-      const panelMessage = await interaction.followUp({
-        ...GatherInterest.buildPanelPayload(gather),
-      });
-      gather.interestMessageId = panelMessage?.id || null;
+      const panelMessage = await interaction.editReply(
+        GatherInterest.buildPanelPayload(gather)
+      );
+      const panelMessageId = panelMessage?.id || null;
+      gather.gameMessageId = panelMessageId;
+      gather.interestMessageId = panelMessageId;
 
       // Reload-and-merge under the gather lock so a click that already
       // confirmed is not overwritten by this in-memory object (empty interests).
       await GatherInterest.saveGatherAfterPost(this.client, gather);
-
-      if (bgg?.otherAttachments?.length > 0) {
-        await interaction.followUp({
-          files: bgg.otherAttachments,
-        });
-      }
     } catch (e) {
       this.client.logger.log(e, "error");
       try {

@@ -221,9 +221,17 @@ class BoardGameGeek {
   static MAX_V2_TEXT_CHARS = MAX_V2_TEXT_CHARS;
   static MAX_V2_COMPONENTS = MAX_V2_COMPONENTS;
   static MAX_MESSAGE_FILES = MAX_MESSAGE_FILES;
+  static MAX_COLLAPSIBLE_LABEL = MAX_COLLAPSIBLE_LABEL;
+  static MAX_COLLAPSIBLE_DESCRIPTION = MAX_COLLAPSIBLE_DESCRIPTION;
   static ATTACHMENT_FETCH_TIMEOUT_MS = ATTACHMENT_FETCH_TIMEOUT_MS;
   static countV2Components = countV2Components;
   static countV2TextDisplayChars = countV2TextDisplayChars;
+  static truncateText = truncateText;
+  static allocateTextBudgets = allocateTextBudgets;
+  static isHttpUrl = isHttpUrl;
+  static formatNumericStat = formatNumericStat;
+  static formatRange = formatRange;
+  static positiveOrFallback = positiveOrFallback;
 
   static async CreateAndLoad(gameId, discordClient, interaction) {
     let bgg = new BoardGameGeek(gameId, discordClient, interaction);
@@ -820,6 +828,76 @@ class BoardGameGeek {
     return {
       count: lines.length,
       text: lines.join("\n"),
+    };
+  }
+
+  /**
+   * Build compact V2 metadata, stats bar, and collapsible detail sections
+   * matching `/bgg` for reuse in `/lfg` Gather Interest panels.
+   */
+  async getV2SummaryData(sectionBudget = 2400) {
+    const headerMeta = truncateText(this._buildHeaderMetadataText(), 220);
+    const statsBar = truncateText(this._buildStatsBarText(), 400);
+    const rawSections = [];
+
+    const detailsText = this._buildDetailsAndCreditsText();
+    if (detailsText.length > 0) {
+      rawSections.push({
+        label: "Details & Credits",
+        description: "Ranks, suggested players, credits & expansions",
+        text: detailsText,
+      });
+    }
+
+    const descText = this._buildDescriptionMarkdown();
+    if (descText.length > 0) {
+      rawSections.push({
+        label: "Description",
+        description: "Full BoardGameGeek overview",
+        text: descText,
+      });
+    }
+
+    const awards = this._buildAwardsInfo();
+    if (awards.count > 0) {
+      rawSections.push({
+        label: "Awards & Honors",
+        description: truncateText(
+          `${awards.count} ${awards.count === 1 ? "award/honor" : "awards & honors"}`,
+          MAX_COLLAPSIBLE_DESCRIPTION
+        ),
+        text: awards.text,
+      });
+    }
+
+    const history = await this._buildHistoryInfo();
+    if (history.count > 0) {
+      const guildName = this.interaction?.guild?.name;
+      const label = guildName
+        ? truncateText(`Play History in ${guildName}`, MAX_COLLAPSIBLE_LABEL)
+        : "Server Play History";
+      rawSections.push({
+        label,
+        description: truncateText(
+          `${history.count} ${history.count === 1 ? "game" : "games"} played on this server`,
+          MAX_COLLAPSIBLE_DESCRIPTION
+        ),
+        text: history.text,
+      });
+    }
+
+    const sections = allocateTextBudgets(rawSections, sectionBudget).map((section) => ({
+      label: truncateText(section.label, MAX_COLLAPSIBLE_LABEL),
+      description: section.description
+        ? truncateText(section.description, MAX_COLLAPSIBLE_DESCRIPTION)
+        : null,
+      text: section.text,
+    }));
+
+    return {
+      headerMeta: headerMeta || null,
+      statsBar: statsBar || null,
+      sections,
     };
   }
 

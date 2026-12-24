@@ -1,11 +1,49 @@
-const { describe, expect, test, beforeEach } = require("bun:test");
+const { describe, expect, test, beforeEach, afterEach } = require("bun:test");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { MessageFlags } = require("discord.js");
+const { ButtonStyle, ComponentType, MessageFlags } = require("discord.js");
+const BoardGameGeek = require("../modules/BoardGameGeek");
 const GatherInterest = require("../modules/GatherInterest");
 const GameStore = require("../db/gameStore.js");
 const Lfg = require("../slashcommands/info/lfg.js");
+const { withHarness } = require("./helpers/harness");
+
+function getV2Container(payload) {
+  expect(payload.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(payload.embeds).toBeUndefined();
+  expect(payload.content).toBeUndefined();
+  expect(payload.components).toHaveLength(1);
+  const json = payload.components[0].toJSON();
+  expect(json.type).toBe(ComponentType.Container);
+  return json;
+}
+
+function getContainerActionRows(containerJson) {
+  return containerJson.components.filter((c) => c.type === ComponentType.ActionRow);
+}
+
+function getContainerText(containerJson) {
+  const parts = [];
+  const walk = (node) => {
+    if (!node) return;
+    if (node.type === ComponentType.TextDisplay && typeof node.content === "string") {
+      parts.push(node.content);
+    }
+    if (Array.isArray(node.components)) {
+      for (const child of node.components) walk(child);
+    }
+    if (Array.isArray(node.items)) {
+      for (const item of node.items) {
+        if (Array.isArray(item.components)) {
+          for (const child of item.components) walk(child);
+        }
+      }
+    }
+  };
+  walk(containerJson);
+  return parts.join("\n");
+}
 
 function sampleGame(overrides = {}) {
   return {
@@ -327,8 +365,8 @@ describe("GatherInterest legacy four-level migration", () => {
     expect(GatherInterest.buildRosterText(loaded)).toContain("**Somewhat interested**");
   });
 
-  test("clicking an old little button registers as somewhat and rebuilds three buttons", async () => {
-    const gather = sampleGather();
+  test("clicking an old little button on a legacy gather registers as somewhat and rebuilds three buttons", async () => {
+    const gather = sampleGather({ panelVersion: GatherInterest.PANEL_VERSION_LEGACY });
     gather.interests = {
       other: { level: "little", displayName: "Other", updatedAt: "2026-09-07T12:04:00.000Z" },
     };
@@ -355,6 +393,8 @@ describe("GatherInterest legacy four-level migration", () => {
     );
     expect(stored.interests["user-1"].level).toBe("somewhat");
     expect(stored.interests.other.level).toBe("somewhat");
+    expect(edits[0].flags).toBeUndefined();
+    expect(edits[0].embeds).toHaveLength(1);
     expect(edits[0].components[0].components.map((c) => c.data.label)).toEqual([
       "Very interested",
       "Somewhat interested",
@@ -510,7 +550,7 @@ describe("GatherInterest button handler", () => {
     replies = [];
   });
 
-  test("registers interest, edits the panel in place, and confirms ephemerally", async () => {
+  test("registers interest, edits the V2 panel in place, and confirms ephemerally", async () => {
     const interaction = buttonInteraction({
       customId: GatherInterest.interestCustomId(gather.id, "somewhat"),
       edits,
@@ -521,7 +561,9 @@ describe("GatherInterest button handler", () => {
     expect(handled).toBe(true);
     expect(edits).toHaveLength(1);
     expect(edits[0].allowedMentions).toEqual({ parse: [] });
-    expect(edits[0].embeds[0].data.description).toContain("Alex · <@user-1>");
+    const container = getV2Container(edits[0]);
+    expect(container.accent_color).toBe(0x2ecc71);
+    expect(getContainerText(container)).toContain("Alex · <@user-1>");
     expect(replies[0]).toMatchObject({
       content: "Registered: Somewhat interested",
       flags: MessageFlags.Ephemeral,
@@ -535,7 +577,7 @@ describe("GatherInterest button handler", () => {
     expect(stored.interests["user-1"].level).toBe("somewhat");
   });
 
-  test("changing level updates the single roster entry", async () => {
+  test("changing level updates the single roster entry in V2 container", async () => {
     GatherInterest.upsertInterest(gather, "user-1", "very", "Alex");
     await client.setGameDataV2(gather.guildId, GatherInterest.COLLECTION, gather.id, gather);
 
@@ -558,8 +600,10 @@ describe("GatherInterest button handler", () => {
     expect(replies[0].content).toBe(
       `Registered: ${GatherInterest.LEVELS.flexible.confirm}`
     );
-    expect(edits[0].embeds[0].data.description).toContain("**Flexibly interested**");
-    expect(edits[0].embeds[0].data.description).not.toContain("**Very interested**");
+    const container = getV2Container(edits[0]);
+    const text = getContainerText(container);
+    expect(text).toContain("**Flexibly interested**");
+    expect(text).not.toContain("**Very interested**");
   });
 
   test("host can close interest so buttons stop accepting clicks", async () => {
@@ -574,7 +618,14 @@ describe("GatherInterest button handler", () => {
       client
     );
     expect(replies[0].content).toContain("Interest closed");
-    expect(edits[0].components[0].components.every((c) => c.data.disabled)).toBe(true);
+    const container = getV2Container(edits[0]);
+    expect(container.accent_color).toBe(0x95a5a6);
+    const rows = getContainerActionRows(container);
+    expect(rows[0].components.every((c) => c.disabled)).toBe(true);
+    expect(rows[1].components.map((c) => c.label)).toEqual([
+      "Re-open interest",
+      "Start game",
+    ]);
 
     const closedClicks = [];
     const closedReplies = [];
@@ -631,7 +682,14 @@ describe("GatherInterest button handler", () => {
       gather.id
     );
     expect(stored.status).toBe("open");
-    expect(edits[0].components[0].components.every((c) => !c.data.disabled)).toBe(true);
+    const container = getV2Container(edits[0]);
+    expect(container.accent_color).toBe(0x2ecc71);
+    const rows = getContainerActionRows(container);
+    expect(rows[0].components.every((c) => !c.disabled)).toBe(true);
+    expect(rows[1].components.map((c) => c.label)).toEqual([
+      "Close interest",
+      "Start game",
+    ]);
   });
 
   test("host cannot re-open a gather that already started", async () => {
@@ -889,18 +947,28 @@ describe("/lfg command", () => {
 
       const stored = Object.values(client.store).find((row) => row.kind === "gather");
       expect(stored).toBeTruthy();
+      expect(stored.panelVersion).toBe(GatherInterest.PANEL_VERSION_V2);
       expect(stored.game.isCustom).toBe(true);
       expect(stored.game.customName).toBe("My Prototype v3");
       expect(stored.game.bggId).toBeNull();
       expect(stored.gameMessageId).toBe("game-msg");
-      expect(stored.interestMessageId).toBe("panel-msg");
-      const embed = edits[0].embeds[0].toJSON();
-      expect(embed.title).toBe("My Prototype v3");
-      expect(embed.description).toBe("Custom / playtest");
-      expect(embed.url).toBeUndefined();
-      expect(followUps[0].embeds[0].data.description).toContain("My Prototype v3");
-      expect(followUps[0].embeds[0].data.description).toContain("Custom / playtest");
-      expect(followUps[0].components[0].components).toHaveLength(3);
+      expect(stored.interestMessageId).toBe("game-msg");
+      expect(edits).toHaveLength(1);
+      expect(followUps).toHaveLength(0);
+
+      const container = getV2Container(edits[0]);
+      expect(container.accent_color).toBe(0x2ecc71);
+      expect(container.components.some((c) => c.type === ComponentType.Section)).toBe(false);
+      const text = getContainerText(container);
+      expect(text).toContain("## My Prototype v3");
+      expect(text).toContain("Custom / playtest");
+      expect(text).not.toContain("boardgamegeek.com");
+      const rows = getContainerActionRows(container);
+      expect(rows[0].components).toHaveLength(3);
+      expect(rows[1].components.map((c) => c.label)).toEqual([
+        "Close interest",
+        "Start game",
+      ]);
     } finally {
       BoardGameGeek.CreateAndLoad = originalCreate;
       BoardGameGeek.Search = originalSearch;
@@ -948,8 +1016,7 @@ describe("/lfg command", () => {
     expect(replies[0].flags).toBe(MessageFlags.Ephemeral);
   });
 
-  test("existing BGG path still loads BoardGameGeek details", async () => {
-    const BoardGameGeek = require("../modules/BoardGameGeek");
+  test("existing BGG path posts a single V2 container with BGG summary", async () => {
     const originalCreate = BoardGameGeek.CreateAndLoad;
     const calls = [];
     BoardGameGeek.CreateAndLoad = async (id) => {
@@ -966,10 +1033,23 @@ describe("/lfg command", () => {
           yearpublished: 2019,
           statistics: { ratings: { averageweight: "2.45" } },
         },
-        embeds: [{ title: "Wingspan" }],
-        attachments: [],
-        otherAttachments: [],
-        LoadEmbeds: async () => {},
+        getV2SummaryData: async () => ({
+          headerMeta: "Published **2019**  ·  Age **10+**\nBy Elizabeth Hargrave",
+          statsBar:
+            "👥 **Players:** 1–5  ·  ⏱️ **Time:** 40–70 min\n⭐ **Rating:** 8.10  ·  🏆 **Rank:** #25  ·  ⚖️ **Weight:** 2.45/5",
+          sections: [
+            {
+              label: "Details & Credits",
+              description: "Ranks, suggested players, credits & expansions",
+              text: "**Designer(s):** Elizabeth Hargrave",
+            },
+            {
+              label: "Description",
+              description: "Full BoardGameGeek overview",
+              text: "Attract the best birds to your wildlife preserves.",
+            },
+          ],
+        }),
       };
     };
     try {
@@ -993,23 +1073,293 @@ describe("/lfg command", () => {
         deferReply: async () => {},
         editReply: async (payload) => {
           edits.push(payload);
-          return { id: "game-msg" };
+          return { id: "panel-msg" };
         },
         followUp: async (payload) => {
           followUps.push(payload);
-          return { id: "panel-msg" };
+          return { id: "unexpected-followup" };
         },
       });
       expect(calls).toEqual(["266192"]);
-      expect(edits[0].embeds[0].title).toBe("Wingspan");
+      expect(edits).toHaveLength(1);
+      expect(followUps).toHaveLength(0);
+
       const stored = Object.values(client.store).find((row) => row.kind === "gather");
+      expect(stored.panelVersion).toBe(GatherInterest.PANEL_VERSION_V2);
+      expect(stored.gameMessageId).toBe("panel-msg");
+      expect(stored.interestMessageId).toBe("panel-msg");
       expect(stored.game.bggId).toBe("266192");
       expect(stored.game.isCustom).toBeUndefined();
       expect(stored.game.name).toBe("Wingspan");
-      expect(followUps[0].embeds[0].data.description).toContain("Wingspan");
-      expect(followUps[0].embeds[0].data.description).toContain("1–5 players");
+      expect(stored.game.bggSections).toHaveLength(2);
+
+      const container = getV2Container(edits[0]);
+      expect(container.accent_color).toBe(0x2ecc71);
+      const header = container.components[0];
+      expect(header.type).toBe(ComponentType.Section);
+      expect(header.accessory.type).toBe(ComponentType.Thumbnail);
+      expect(header.accessory.media.url).toBe("https://example.com/wingspan.png");
+
+      const collapsible = container.components.find(
+        (c) => c.type === ComponentType.Collapsible
+      );
+      expect(collapsible).toBeDefined();
+      expect(collapsible.items.map((i) => i.label)).toEqual([
+        "Details & Credits",
+        "Description",
+      ]);
+      expect(collapsible.items.every((i) => i.expanded === false)).toBe(true);
+
+      const text = getContainerText(container);
+      expect(text).toContain("Wingspan");
+      expect(text).toContain("Elizabeth Hargrave");
+      expect(text).toContain("1–5");
+      expect(text).toContain("Who's interested?");
+      expect(BoardGameGeek.countV2TextDisplayChars(edits[0].components)).toBeLessThanOrEqual(
+        BoardGameGeek.MAX_V2_TEXT_CHARS
+      );
+      expect(BoardGameGeek.countV2Components(edits[0].components)).toBeLessThanOrEqual(
+        BoardGameGeek.MAX_V2_COMPONENTS
+      );
     } finally {
       BoardGameGeek.CreateAndLoad = originalCreate;
     }
+  });
+});
+
+describe("GatherInterest Components V2 and legacy compatibility", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test("pre-rollout gathers without panelVersion normalize to legacy and update without IsComponentsV2", async () => {
+    const legacyDoc = sampleGather();
+    delete legacyDoc.panelVersion;
+
+    const client = memoryClient({
+      [`${legacyDoc.guildId}:${GatherInterest.COLLECTION}:${legacyDoc.id}`]: legacyDoc,
+    });
+    const edits = [];
+    const replies = [];
+
+    await GatherInterest.handleButton(
+      buttonInteraction({
+        customId: GatherInterest.interestCustomId(legacyDoc.id, "very"),
+        userId: "user-1",
+        displayName: "Alex",
+        edits,
+        replies,
+      }),
+      client
+    );
+
+    expect(edits).toHaveLength(1);
+    expect(edits[0].flags).toBeUndefined();
+    expect(edits[0].embeds).toHaveLength(1);
+    expect(edits[0].embeds[0].data.description).toContain("Alex · <@user-1>");
+    expect(edits[0].components).toHaveLength(2);
+    expect(edits[0].components[0].toJSON().type).toBe(ComponentType.ActionRow);
+  });
+
+  test("message without IsComponentsV2 flag forces legacy embed path even if gather says V2", async () => {
+    const gather = sampleGather({ panelVersion: GatherInterest.PANEL_VERSION_V2 });
+    const client = memoryClient({
+      [`${gather.guildId}:${GatherInterest.COLLECTION}:${gather.id}`]: gather,
+    });
+    const edits = [];
+    const replies = [];
+    const interaction = buttonInteraction({
+      customId: GatherInterest.closeCustomId(gather.id),
+      userId: "host-1",
+      displayName: "Hosty",
+      edits,
+      replies,
+    });
+    interaction.message.flags = {
+      has: (flag) => flag !== MessageFlags.IsComponentsV2 && false,
+    };
+    interaction.message.embeds = [{ title: "Who's interested?" }];
+
+    await GatherInterest.handleButton(interaction, client);
+
+    expect(edits).toHaveLength(1);
+    expect(edits[0].flags).toBeUndefined();
+    expect(edits[0].embeds).toHaveLength(1);
+    expect(edits[0].embeds[0].data.title).toBe("Who's interested? (closed)");
+  });
+
+  test("message with IsComponentsV2 flag uses V2 path even if stored doc lacked panelVersion", async () => {
+    const gather = sampleGather();
+    delete gather.panelVersion;
+    const client = memoryClient({
+      [`${gather.guildId}:${GatherInterest.COLLECTION}:${gather.id}`]: gather,
+    });
+    const edits = [];
+    const replies = [];
+    const interaction = buttonInteraction({
+      customId: GatherInterest.interestCustomId(gather.id, "very"),
+      edits,
+      replies,
+    });
+    interaction.message.flags = {
+      has: (flag) => flag === MessageFlags.IsComponentsV2,
+    };
+
+    await GatherInterest.handleButton(interaction, client);
+
+    const container = getV2Container(edits[0]);
+    expect(getContainerText(container)).toContain("Alex · <@user-1>");
+  });
+
+  test("BGG gather without box-art image falls back to a View on BGG link button accessory", () => {
+    const gather = sampleGather({
+      game: sampleGame({ image: null }),
+    });
+    const payload = GatherInterest.buildPanelPayload(gather);
+    const container = getV2Container(payload);
+    const header = container.components[0];
+    expect(header.type).toBe(ComponentType.Section);
+    expect(header.accessory.type).toBe(ComponentType.Button);
+    expect(header.accessory.style).toBe(ButtonStyle.Link);
+    expect(header.accessory.url).toBe("https://boardgamegeek.com/boardgame/266192");
+  });
+
+  test("started V2 panel uses blue accent, shows Currently Playing above Interest, and links to thread", () => {
+    const gather = sampleGather();
+    GatherInterest.upsertInterest(gather, "a", "very", "Ann");
+    GatherInterest.markStarted(gather, {
+      threadId: "thread-9",
+      gameId: "thread-9",
+      seatedUserIds: ["a", "guest-1"],
+      seatedDisplayNames: { "guest-1": "Guest" },
+    });
+
+    const payload = GatherInterest.buildPanelPayload(gather);
+    const container = getV2Container(payload);
+    expect(container.accent_color).toBe(0x3498db);
+    const text = getContainerText(container);
+    expect(text).toContain("### Game started");
+    expect(text).toContain("<#thread-9>");
+    expect(text).toContain("**Currently Playing**");
+    expect(text).toContain("Guest · <@guest-1>");
+    expect(text.indexOf("**Currently Playing**")).toBeLessThan(
+      text.indexOf("**Interest**")
+    );
+    const rows = getContainerActionRows(container);
+    expect(rows[0].components.every((c) => c.disabled)).toBe(true);
+    expect(rows[1].components[0].style).toBe(ButtonStyle.Link);
+    expect(rows[1].components[0].url).toBe(
+      "https://discord.com/channels/guild-1/thread-9"
+    );
+  });
+
+  test("V2 panel prioritizes roster over huge BGG collapsible sections to stay under 4000 chars and 40 components", () => {
+    const gather = sampleGather({
+      game: sampleGame({
+        bggSections: [
+          {
+            label: "Description",
+            description: "Full BoardGameGeek overview",
+            text: "A".repeat(3800),
+          },
+          {
+            label: "Details & Credits",
+            description: "Credits",
+            text: "B".repeat(2500),
+          },
+        ],
+      }),
+    });
+    for (let i = 1; i <= 20; i++) {
+      GatherInterest.upsertInterest(gather, `u-${i}`, "very", `Player ${i}`);
+    }
+
+    const payload = GatherInterest.buildPanelPayload(gather);
+    const container = getV2Container(payload);
+    const text = getContainerText(container);
+    expect(text).toContain("Player 20 · <@u-20>");
+    expect(BoardGameGeek.countV2TextDisplayChars(payload.components)).toBeLessThanOrEqual(
+      BoardGameGeek.MAX_V2_TEXT_CHARS
+    );
+    expect(BoardGameGeek.countV2Components(payload.components)).toBeLessThanOrEqual(
+      BoardGameGeek.MAX_V2_COMPONENTS
+    );
+  });
+
+  test("/lfg with real BGG XML fixture renders single /bgg-style V2 container via harness", async () => {
+    const xml = fs
+      .readFileSync(path.join(__dirname, "fixtures", "bgg-boardgame.xml"), "utf8")
+      .replace(
+        "<yearpublished>2013</yearpublished>",
+        "<image>https://cf.geekdo-images.com/example/pic1234.jpg</image>\n    <yearpublished>2013</yearpublished>"
+      );
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/xmlapi/boardgame/")) {
+        return new Response(xml, {
+          status: 200,
+          headers: { "content-type": "text/xml" },
+        });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    };
+
+    await withHarness(
+      {
+        options: { strings: { game: "102794" } },
+        clientExtras: {
+          queryGameData: async () => [
+            { id: "chan-1", isdeleted: false, winner: "Alice" },
+          ],
+        },
+      },
+      async (harness) => {
+        harness.guild.name = "Board Game Club";
+        const command = new Lfg(harness.client);
+        await command.execute(harness.interaction);
+
+        expect(harness.calls.editReply).toHaveLength(1);
+        expect(harness.calls.followUp).toHaveLength(0);
+
+        const payload = harness.calls.editReply[0];
+        const container = getV2Container(payload);
+        expect(container.accent_color).toBe(0x2ecc71);
+        const header = container.components[0];
+        expect(header.type).toBe(ComponentType.Section);
+        expect(header.accessory.type).toBe(ComponentType.Thumbnail);
+        expect(header.accessory.media.url).toBe(
+          "https://cf.geekdo-images.com/example/pic1234.jpg"
+        );
+        expect(header.components[0].content).toContain("Sid Meier's Caverna");
+
+        const collapsible = container.components.find(
+          (c) => c.type === ComponentType.Collapsible
+        );
+        expect(collapsible).toBeDefined();
+        expect(collapsible.items.map((i) => i.label)).toEqual([
+          "Details & Credits",
+          "Description",
+          "Awards & Honors",
+          "Play History in Board Game Club",
+        ]);
+        expect(collapsible.items.every((i) => i.expanded === false)).toBe(true);
+
+        const text = getContainerText(container);
+        expect(text).toContain("1–7");
+        expect(text).toContain("30–210 min");
+        expect(text).toContain("8.12");
+        expect(text).toContain("#25");
+        expect(text).toContain("3.80/5");
+        expect(text).toContain("Who's interested?");
+
+        expect(BoardGameGeek.countV2TextDisplayChars(payload.components)).toBeLessThanOrEqual(
+          BoardGameGeek.MAX_V2_TEXT_CHARS
+        );
+        expect(BoardGameGeek.countV2Components(payload.components)).toBeLessThanOrEqual(
+          BoardGameGeek.MAX_V2_COMPONENTS
+        );
+      }
+    );
   });
 });
