@@ -336,12 +336,18 @@ function setDeckActionsLocked(locked: boolean) {
   document.querySelectorAll<HTMLButtonElement>("button.deck-nav").forEach((button) => {
     button.disabled = locked;
   });
+  const editingScores = Boolean(document.querySelector(".status-scores-editing"));
   document
-    .querySelectorAll<HTMLButtonElement>(
-      "button.status-edit-scores, button.status-turn-next, button.status-turn-btn"
-    )
+    .querySelectorAll<HTMLButtonElement>("button.status-edit-scores")
     .forEach((button) => {
       button.disabled = locked;
+    });
+  document
+    .querySelectorAll<HTMLButtonElement>(
+      "button.status-turn-next, button.status-turn-btn"
+    )
+    .forEach((button) => {
+      button.disabled = locked || editingScores;
     });
   setInspectActionButtonsLocked(locked);
   const select = document.getElementById("game-select") as HTMLSelectElement | null;

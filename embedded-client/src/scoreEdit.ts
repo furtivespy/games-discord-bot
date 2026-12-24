@@ -233,9 +233,16 @@ export function renderPlayerScoreBlock(
     block.append(row);
   }
 
+  const syncTurnButtonsDisabled = (saving: boolean) => {
+    const disabled = saving || block.classList.contains(SCORE_EDITING_CLASS);
+    if (nextTurnBtn) nextTurnBtn.disabled = disabled;
+    for (const btn of turnButtons) btn.disabled = disabled;
+  };
+
   const enterEdit = () => {
     block.classList.add(SCORE_EDITING_CLASS);
     edit.textContent = SAVE_SCORES_LABEL;
+    syncTurnButtonsDisabled(false);
     fillScoreInputs(block, players);
     setScoreError(block, null);
     const first = block.querySelector<HTMLInputElement>(`.${SCORE_INPUT_CLASS}`);
@@ -272,8 +279,7 @@ export function renderPlayerScoreBlock(
   Object.assign(block, {
     setSaving(saving: boolean) {
       edit.disabled = saving;
-      if (nextTurnBtn) nextTurnBtn.disabled = saving;
-      for (const btn of turnButtons) btn.disabled = saving;
+      syncTurnButtonsDisabled(saving);
     },
     setError(message: string | null) {
       setScoreError(block, message);

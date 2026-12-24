@@ -1,6 +1,7 @@
 const { MessageFlags } = require("discord.js");
 // Alerts the next player in turn order that it is their turn
 const GameHelper = require("../../modules/GlobalGameHelper");
+const GameStatusHelper = require("../../modules/GameStatusHelper");
 const Turns = require("../../modules/gameLogic/turns");
 const { find } = require("lodash");
 
@@ -55,12 +56,24 @@ class Next {
       interaction.guildId,
       "game",
       interaction.channelId,
-      gameData
+      gameData,
+      { skipPinnedRefresh: true }
     );
 
     await interaction.reply({
       content: result.content,
     });
+
+    await GameStatusHelper.refreshPinnedStatusAfterGameSave(
+      client,
+      {
+        guildId: interaction.guildId,
+        channelId: interaction.channelId,
+        channel: interaction.channel,
+        interaction,
+      },
+      gameData
+    );
   }
 }
 

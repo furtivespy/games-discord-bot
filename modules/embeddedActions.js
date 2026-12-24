@@ -162,11 +162,17 @@ function parseVisualActionBody(body = {}) {
   }
   if (action === "set_turn") {
     const rawTarget = body.targetUserId;
-    const targetUserId =
-      rawTarget === null || rawTarget === undefined || String(rawTarget).trim() === ""
-        ? null
-        : String(rawTarget).trim();
-    return { action, targetUserId, requestId };
+    if (rawTarget === null) {
+      return { action, targetUserId: null, requestId };
+    }
+    if (typeof rawTarget === "string" && rawTarget.trim() !== "") {
+      return { action, targetUserId: rawTarget.trim(), requestId };
+    }
+    return {
+      error: "invalid_turn_target",
+      status: 400,
+      message: ACTION_ERROR_MESSAGES.invalid_turn_target,
+    };
   }
   if (action === "next_turn") {
     return { action, requestId };
@@ -1610,7 +1616,7 @@ function applyVisualTurnAction(
   { action, targetUserId, actor, userId, playerNames } = {}
 ) {
   if (action === "set_turn") {
-    if (targetUserId == null || String(targetUserId).trim() === "") {
+    if (targetUserId === null) {
       const result = Turns.clearActivePlayer(gameData, {
         actor,
         actorDisplayName: actor?.displayName,
@@ -1618,10 +1624,16 @@ function applyVisualTurnAction(
       return {
         ok: true,
         content: result.content,
-        changed: result.changed,
       };
     }
-    const uid = String(targetUserId).trim();
+    const uid = typeof targetUserId === "string" ? targetUserId.trim() : "";
+    if (!uid) {
+      return {
+        ok: false,
+        error: "invalid_turn_target",
+        status: 400,
+      };
+    }
     const result = Turns.setActivePlayer(gameData, {
       targetUserId: uid,
       actor,
@@ -1638,7 +1650,6 @@ function applyVisualTurnAction(
     return {
       ok: true,
       content: result.content,
-      changed: true,
     };
   }
   if (action === "next_turn") {
@@ -1658,7 +1669,6 @@ function applyVisualTurnAction(
     return {
       ok: true,
       content: result.content,
-      changed: true,
     };
   }
   return { ok: false, error: "invalid_action", status: 400 };

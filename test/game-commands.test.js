@@ -542,6 +542,61 @@ describe("/game command handlers", () => {
     );
   });
 
+  test("next replies before refreshing pinned status so slow pin updates do not block Discord ack", async () => {
+    const GameStatusHelper = require("../modules/GameStatusHelper");
+    const order = [];
+    const origRefresh = GameStatusHelper.refreshPinnedStatusAfterGameSave;
+    GameStatusHelper.refreshPinnedStatusAfterGameSave = async (
+      _client,
+      _ctx,
+      _data,
+      options = {}
+    ) => {
+      if (options?.skipPinnedRefresh) return;
+      order.push("refreshPin");
+    };
+    try {
+      await withHarness(
+        {
+          gameData: createActiveGame({
+            activePlayerId: "user-1",
+            pinnedStatusMode: "on",
+          }),
+          options: { subcommand: "next" },
+        },
+        async (harness) => {
+          const origReply = harness.interaction.reply.bind(harness.interaction);
+          harness.interaction.reply = async (payload) => {
+            order.push("reply");
+            return origReply(payload);
+          };
+          await runGame(harness);
+          expect(order).toEqual(["reply", "refreshPin"]);
+          expect(harness.calls.reply[0].content).toBe("<@user-2>, it's your turn!");
+        }
+      );
+    } finally {
+      GameStatusHelper.refreshPinnedStatusAfterGameSave = origRefresh;
+    }
+  });
+
+  test("next falls back to caller when activePlayerId is unset and respects reverseOrder", async () => {
+    const bob = createUser({ id: "user-2", username: "Bob" });
+    await withHarness(
+      {
+        user: bob,
+        gameData: createActiveGame({ activePlayerId: null, reverseOrder: true }),
+        options: { subcommand: "next" },
+      },
+      async (harness) => {
+        await runGame(harness);
+        expect(harness.calls.reply[0].content).toBe("<@user-1>, it's your turn!");
+        const saved = await harness.getSavedGame();
+        expect(saved.activePlayerId).toBe("user-1");
+      }
+    );
+  });
+
   test("turn views current active player, assigns a seated player, and clears active turn", async () => {
     const bob = createUser({ id: "user-2", username: "Bob" });
     const outsider = createUser({ id: "user-99", username: "Outsider" });

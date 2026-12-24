@@ -1,5 +1,9 @@
 const { describe, expect, test } = require("bun:test");
+const http = require("http");
 const Players = require("../slashcommands/players/players");
+const GameFormatter = require("../modules/GameFormatter");
+const TableRenderer = require("../modules/TableRenderer");
+const { createEmbeddedApp } = require("../modules/embeddedApp");
 const { snapshotFromGameData } = require("../modules/embeddedGames");
 const {
   drainLockedVisualActions,
@@ -7,6 +11,7 @@ const {
   runVisualTurnAction,
 } = require("../modules/embeddedActions");
 const {
+  MOCK_ACCESS_TOKEN,
   MOCK_USER,
   createMockGameSession,
   populatedSeed,
@@ -18,6 +23,7 @@ const {
 const {
   CLEAR_TURN_LABEL,
   NEXT_TURN_LABEL,
+  SCORE_EDIT_BUTTON_CLASS,
   SET_TURN_LABEL,
   TURN_BADGE_CLASS,
   TURN_NEXT_BUTTON_CLASS,
@@ -65,6 +71,8 @@ function createFakeDom() {
     setAttribute(k, v) {
       this.attributes.set(k, v);
     }
+    focus() {}
+    select() {}
     append(...nodes) {
       this.children.push(...nodes);
     }
@@ -162,6 +170,15 @@ describe("Turn tracker — embedded snapshots, actions, mock, UI, and player rem
       action: "next_turn",
       requestId: "req-turn-3",
     });
+
+    for (const invalidTarget of [undefined, "", "   ", 123, [], {}]) {
+      const parsed = parseVisualActionBody({
+        action: "set_turn",
+        targetUserId: invalidTarget,
+      });
+      expect(parsed.error).toBe("invalid_turn_target");
+      expect(parsed.status).toBe(400);
+    }
   });
 
   test("runVisualTurnAction persists set_turn/next_turn, pings Discord channel, and rejects invalid target or non-player", async () => {
@@ -244,6 +261,23 @@ describe("Turn tracker — embedded snapshots, actions, mock, UI, and player rem
     expect(clearRes.status).toBe(200);
     expect(clearRes.body.status.activePlayerId).toBeNull();
     expect(savedGame.activePlayerId).toBeNull();
+
+    // Assign turn -> user-1 via set_turn
+    const assignRes = await runVisualTurnAction({
+      action: "set_turn",
+      targetUserId: "user-1",
+      user: { id: "user-2", username: "Bob" },
+      guildId: "guild-1",
+      channelId: "chan-1",
+      discordClient,
+    });
+    await drainLockedVisualActions();
+    expect(assignRes.status).toBe(200);
+    expect(assignRes.body.status.activePlayerId).toBe("user-1");
+    expect(savedGame.activePlayerId).toBe("user-1");
+    expect(sentMessages.some((m) => m.content === "<@user-1>, it's your turn!")).toBe(
+      true
+    );
   });
 
   test("embeddedAppMock populatedSeed defaults to Player 1 and supports set_turn and next_turn", async () => {
@@ -330,8 +364,102 @@ describe("Turn tracker — embedded snapshots, actions, mock, UI, and player rem
       rowBtns[0].click();
       rowBtns[1].click();
       expect(setCalls).toEqual([null, "u2"]);
+
+      // Entering Edit Scores disables turn buttons and keeps them disabled after setSaving(false)
+      const editBtn = block.querySelector(`.${SCORE_EDIT_BUTTON_CLASS}`);
+      editBtn.click();
+      expect(nextBtn.disabled).toBe(true);
+      expect(rowBtns.every((b) => b.disabled)).toBe(true);
+      block.setSaving(false);
+      expect(nextBtn.disabled).toBe(true);
+      expect(rowBtns.every((b) => b.disabled)).toBe(true);
     } finally {
       globalThis.document = prevDocument;
+    }
+  });
+
+  test("POST /api/game/action routes set_turn and next_turn through embeddedApp", async () => {
+    const app = createEmbeddedApp({ mock: true });
+    const server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    try {
+      const postAction = async (body) => {
+        const res = await fetch(`http://127.0.0.1:${port}/api/game/action`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${MOCK_ACCESS_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        });
+        return { status: res.status, body: await res.json() };
+      };
+
+      const nextRes = await postAction({
+        action: "next_turn",
+        fixture: "populated",
+        requestId: "http-next-1",
+      });
+      expect(nextRes.status).toBe(200);
+      expect(nextRes.body.status.activePlayerId).toBe("other-player-2");
+
+      const setRes = await postAction({
+        action: "set_turn",
+        targetUserId: "other-player-3",
+        fixture: "populated",
+        requestId: "http-set-1",
+      });
+      expect(setRes.status).toBe(200);
+      expect(setRes.body.status.activePlayerId).toBe("other-player-3");
+
+      const badRes = await postAction({
+        action: "set_turn",
+        fixture: "populated",
+        requestId: "http-bad-1",
+      });
+      expect(badRes.status).toBe(400);
+      expect(badRes.body.error).toBe("invalid_turn_target");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test("GameFormatter.GameStatusV2 highlights only the active player row", async () => {
+    let capturedData = null;
+    const origCalc = TableRenderer.calculateRequiredDimensions;
+    const origGenerate = TableRenderer.prototype.generateTable;
+    const origRender = TableRenderer.prototype.renderToBuffer;
+    TableRenderer.calculateRequiredDimensions = (_cols, data) => {
+      capturedData = data;
+      return { canvasWidth: 400, canvasHeight: 200 };
+    };
+    TableRenderer.prototype.generateTable = async () => {};
+    TableRenderer.prototype.renderToBuffer = async () => Buffer.from("png");
+    try {
+      const game = createActiveGame({
+        activePlayerId: "user-2",
+        players: [
+          createPlayer({ userId: "user-1", name: "Alice", order: 0, color: "teal" }),
+          createPlayer({ userId: "user-2", name: "Bob", order: 1, color: "crimson" }),
+        ],
+      });
+      const guild = { members: { cache: new Map() } };
+      await GameFormatter.GameStatusV2(game, guild, "bot-1");
+      expect(capturedData).toBeTruthy();
+      // Row 0: Alice (inactive)
+      expect(capturedData[0][0].value).toBe("(1) Alice");
+      expect(capturedData[0][0].background).toBe("#ffffff");
+      expect(capturedData[0][0].fontWeight).toBeUndefined();
+      // Row 1: Bob (active)
+      expect(capturedData[1][0].value).toBe("▶ (2) Bob");
+      expect(capturedData[1][0].background).toBe("#fff4cc");
+      expect(capturedData[1][0].fontWeight).toBe("bold");
+      expect(capturedData[1][0].color).toBe("crimson");
+    } finally {
+      TableRenderer.calculateRequiredDimensions = origCalc;
+      TableRenderer.prototype.generateTable = origGenerate;
+      TableRenderer.prototype.renderToBuffer = origRender;
     }
   });
 
