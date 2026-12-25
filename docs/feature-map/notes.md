@@ -76,6 +76,8 @@ Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with p
 
 Create, advance, inspect and finish games: new game, active turn tracking (`turn`, `next`, `reverse`), status, winner, history, links and images.
 
+Active turn state (`activePlayerId`) stores the Discord `userId` rather than seat index so the active turn stays stable across `/players first`, `/players add`, and `/players remove` re-indexing; it defaults to Player 1 (`order === 0`) on game start and clears when that player is removed or `/game winner` ends the game (FUR-396).
+
 - Seed: `newgame` needs none; every other subcommand needs an active game.
 - Reach: `ctx.session({ gameData: ctx.game.createActiveGame() })`, then `session.run("game", { subcommand: "status" })` or `session.run("game", { subcommand: "turn" })`. Winner portraits use canvas, which the control preload stubs, so image output is not checked.
 
@@ -83,12 +85,16 @@ Create, advance, inspect and finish games: new game, active turn tracking (`turn
 
 Help topics built from `modules/helpCatalog`.
 
+Renders as an ephemeral Components V2 container; `/help topic:cards` truncates long subcommand groups (`/cards deck`, `/cards hand`, `/cards pile`) with `… (+N more)` to stay within Discord's 4,000-character and 40-component V2 limits (FUR-399).
+
 - Seed: none.
 - Reach: `ctx.run("help", { strings: { topic: "cards" } })`.
 
 ## /lfg
 
 Looking-for-group post for a game, with BGG autocomplete and an interest button.
+
+Newly posted panels render as a single Components V2 container; because Discord rejects adding `IsComponentsV2` when editing a pre-existing non-V2 message, pre-rollout active gathers continue using the legacy embed-update path until removed (FUR-400, tracked in FUR-407).
 
 - Seed: none. Uses BoardGameGeek and `modules/GatherInterest`. Start game prefixes the play thread with a Gemini-chosen unicode emoji (`modules/GameNameEmoji`); missing key, timeout, blocked, truncated thinking output, or invalid output leaves the name unprefixed. Prefixed names truncate on grapheme boundaries; a failed prefixed create retries once with the plain name. The emoji call uses `maxOutputTokens` 256 and `thinkingLevel` LOW so `gemini-3.8-flash` can return a glyph after thinking.
 - Reach: `test/gather-interest.test.js` covers the interest flow; use `withBggStub` for game lookups. Button clicks are not simulated by `execute`. Thread naming is covered by `test/gather-start-game.test.js` and `test/game-name-emoji.test.js`.
