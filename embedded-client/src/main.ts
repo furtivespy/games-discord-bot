@@ -195,6 +195,7 @@ let trickDialogBound = false;
 let lastTricksSnapshot: SnapshotTricks | null = null;
 let lastSeatedPlayers: OtherPlayer[] = [];
 let deckNavBound = false;
+let deckActionDismissBound = false;
 let diceToolbarBound = false;
 let diceRollInFlight = false;
 let diceScene: DiceSceneController | null = null;
@@ -964,6 +965,7 @@ function handCardDropHooks(card: SnapshotCard): Pick<
     },
     onDragMove: (ctx) => {
       closeDockedBoardInspect();
+      clearOpenDeckActions(document.getElementById("decks"));
       dragZones = collectDropZones(document);
       paintDropZones(document, dragZones, dropZoneAtPoint(dragZones, ctx.point)?.id ?? null);
     },
@@ -1804,7 +1806,12 @@ function bindDeckNav() {
   deckNavBound = true;
   document.getElementById("deck-nav-prev")?.addEventListener("click", onDeckNavClick);
   document.getElementById("deck-nav-next")?.addEventListener("click", onDeckNavClick);
-  document.addEventListener("click", (event) => {
+}
+
+function bindDeckActionDismiss() {
+  if (deckActionDismissBound) return;
+  deckActionDismissBound = true;
+  document.addEventListener("pointerdown", (event) => {
     const target = event.target as HTMLElement | null;
     if (target?.closest?.(".deck-tile:not(.discard-tile)")) return;
     clearOpenDeckActions(document.getElementById("decks"));
@@ -1817,6 +1824,7 @@ function bindDeckNav() {
 
 function renderDecks(config: EmbeddedConfig, decks: SnapshotDeck[] | undefined) {
   bindDeckNav();
+  bindDeckActionDismiss();
   const list = asRecordList<SnapshotDeck>(decks);
   lastDeckRender = { config, decks: list };
   deckWindowStartIndex = deckWindowStart(deckWindowStartIndex, list.length);

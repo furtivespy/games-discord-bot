@@ -675,5 +675,14 @@ describe("drop-zone markup and styles", () => {
     toggleDeckActionsTile(root, deckA);
     clearOpenDeckActions(root);
     expect(deckA.classList.contains(DECK_ACTIONS_OPEN_CLASS)).toBe(false);
+
+    const mainTs = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "main.ts"),
+      "utf8"
+    );
+    expect(mainTs).toMatch(
+      /onDragMove:\s*\([^)]*\)\s*=>\s*\{[\s\S]*?clearOpenDeckActions\(/
+    );
+    expect(mainTs).toContain('document.addEventListener("pointerdown"');
   });
 });
