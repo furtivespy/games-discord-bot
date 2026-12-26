@@ -76,7 +76,7 @@ Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with p
 
 Create, advance, inspect and finish games: new game, active turn tracking (`turn`, `next`, `reverse`), status, winner, history, links and images.
 
-Active turn state (`activePlayerId`) stores the Discord `userId` rather than seat index so the active turn stays stable across `/players first`, `/players add`, and `/players remove` re-indexing; it defaults to Player 1 (`order === 0`) on game start and clears when that player is removed or `/game winner` ends the game (FUR-396).
+Active turn state (`activePlayerId`) stores the Discord `userId` rather than seat index so the active turn stays stable across `/players first`, `/players add`, and `/players remove` re-indexing; it defaults to Player 1 (`order === 0`) on game start and clears when that player is removed or `/game winner` ends the game (FUR-396). `/game status` and live pinned status render as a Components V2 container with collapsed-by-default secondary zones (enforcing Discord's 4,000-char, 40-component, and 10-file limits), while pre-rollout non-V2 pins keep using the legacy embed-update path until removed (FUR-413, tracked in FUR-415).
 
 - Seed: `newgame` needs none; every other subcommand needs an active game.
 - Reach: `ctx.session({ gameData: ctx.game.createActiveGame() })`, then `session.run("game", { subcommand: "status" })` or `session.run("game", { subcommand: "turn" })`. Winner portraits use canvas, which the control preload stubs, so image output is not checked.
