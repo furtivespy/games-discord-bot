@@ -25,17 +25,9 @@ export type FeedbackContextInfo = {
 };
 
 export type FeedbackDrawerController = {
-  setVisible: (visible: boolean) => void;
-  setOpen: (open: boolean) => void;
-  isOpen: () => boolean;
   focusInput: () => void;
   setContext: (context: FeedbackContextInfo) => void;
   getContextText: () => string;
-};
-
-export type FeedbackDrawerOptions = {
-  onOpen?: () => void;
-  manageOpenState?: boolean;
 };
 
 export function formatFeedbackContextChip(info: FeedbackContextInfo): string {
@@ -120,17 +112,8 @@ export function feedbackErrorMessage(
 
 export function bindFeedbackDrawer(
   doc: Document,
-  onSubmit: (text: string) => Promise<FeedbackSubmitResult>,
-  options: FeedbackDrawerOptions = {}
+  onSubmit: (text: string) => Promise<FeedbackSubmitResult>
 ): FeedbackDrawerController {
-  const widget = doc.getElementById("feedback-widget");
-  const toggle = doc.getElementById(
-    "feedback-toggle"
-  ) as HTMLButtonElement | null;
-  const drawer = doc.getElementById("feedback-drawer");
-  const closeBtn = doc.getElementById(
-    "feedback-close"
-  ) as HTMLButtonElement | null;
   const form = doc.getElementById("feedback-form") as HTMLFormElement | null;
   const input = doc.getElementById(
     "feedback-input"
@@ -141,8 +124,6 @@ export function bindFeedbackDrawer(
   const statusEl = doc.getElementById("feedback-status");
   const contextEl = doc.getElementById("feedback-context-chip");
 
-  const manageOpenState = options.manageOpenState !== false;
-  let open = false;
   let submitting = false;
   let contextText = "";
 
@@ -169,54 +150,6 @@ export function bindFeedbackDrawer(
       submitBtn.disabled = next;
       submitBtn.textContent = next ? "Submitting…" : "Submit";
     }
-  }
-
-  function setOpen(next: boolean, { restoreFocus = false } = {}) {
-    const wasOpen = open;
-    open = next;
-    if (next && !wasOpen) {
-      options.onOpen?.();
-    }
-    drawer?.classList.toggle("is-open", next);
-    widget?.classList.toggle("is-open", next);
-    toggle?.setAttribute("aria-expanded", next ? "true" : "false");
-    if (drawer) {
-      drawer.setAttribute("aria-hidden", next ? "false" : "true");
-      if (next) {
-        drawer.removeAttribute("inert");
-      } else {
-        drawer.setAttribute("inert", "");
-      }
-    }
-    if (next) {
-      input?.focus();
-    } else if (restoreFocus) {
-      toggle?.focus();
-    }
-  }
-
-  function setVisible(visible: boolean) {
-    if (!widget) return;
-    widget.hidden = !visible;
-    if (!visible && open) {
-      setOpen(false);
-    }
-  }
-
-  if (manageOpenState) {
-    toggle?.addEventListener("click", () => {
-      setOpen(!open, { restoreFocus: false });
-    });
-
-    closeBtn?.addEventListener("click", () => {
-      setOpen(false, { restoreFocus: true });
-    });
-
-    doc.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || !open) return;
-      event.preventDefault();
-      setOpen(false, { restoreFocus: true });
-    });
   }
 
   input?.addEventListener("input", () => {
@@ -252,9 +185,6 @@ export function bindFeedbackDrawer(
   });
 
   return {
-    setVisible,
-    setOpen: (next: boolean) => setOpen(next),
-    isOpen: () => open,
     focusInput: () => input?.focus(),
     setContext,
     getContextText: () => contextText,

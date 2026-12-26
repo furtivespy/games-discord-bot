@@ -2874,14 +2874,10 @@ async function submitVisualChatMessage(
 
 function ensureUtilityDrawerBound() {
   if (!feedbackDrawer) {
-    feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion, {
-      manageOpenState: false,
-    });
+    feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion);
   }
   if (!chatDrawer) {
-    chatDrawer = bindChatDrawer(document, submitVisualChatMessage, {
-      manageOpenState: false,
-    });
+    chatDrawer = bindChatDrawer(document, submitVisualChatMessage);
   }
   if (!utilityDrawer) {
     utilityDrawer = bindUtilityDrawer(document, {
