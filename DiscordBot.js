@@ -28,6 +28,7 @@ const { startEmbeddedAppServer } = require("./modules/embeddedApp");
 const { registerApplicationCommands } = require("./modules/applicationCommands");
 const VisualLaunch = require("./modules/visualLaunch");
 const DicePoolButtons = require("./subcommands/dicepool/buttons");
+const GameHistory = require("./subcommands/genericgame/history");
 const { isQaUnlockAdminCommands } = require("./modules/qaUnlock.js");
 
 class DiscordBot extends Client {
@@ -774,6 +775,10 @@ client.on("interactionCreate", async (interaction) => {
       }
       if (DicePoolButtons.isDicePoolButton(interaction.customId)) {
         await DicePoolButtons.handleButton(interaction, interaction.client);
+        return;
+      }
+      if (GameHistory.isHistoryButton(interaction.customId)) {
+        await GameHistory.handleButton(interaction, interaction.client);
         return;
       }
       if (await DeckEditCardModal.handleButton(interaction, interaction.client)) {
