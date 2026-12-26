@@ -144,6 +144,11 @@ import {
   type PlayerScoreBlock,
   type ScoreMap,
 } from "./scoreEdit";
+import {
+  renderLobby,
+  setLobbyCardsDisabled,
+  type LobbyGame,
+} from "./lobby";
 import { isPickerFixture, isSnapshotFixture } from "./mockFixtures";
 import { MockDiscordSDK } from "./mockSdk";
 import { asCardList, createSnapshotLoader, shouldApplySnapshot } from "./requestSeq";
@@ -238,6 +243,7 @@ let selectedDicePoolId: string | null = null;
 let rollingDicePoolId: string | null = null;
 let rollingDicePoolDieIds: Set<string> | null = null;
 let rollingDicePoolTimer: number | null = null;
+let lastLoadedGames: PickerGame[] = [];
 
 type EmbeddedConfig = {
   clientId: string;
@@ -275,10 +281,7 @@ type GameSnapshot = {
   version?: string;
 };
 
-type PickerGame = {
-  channelId?: string;
-  channelName?: string;
-};
+type PickerGame = LobbyGame;
 
 function readSearchParams(): URLSearchParams {
   if (typeof window === "undefined") return new URLSearchParams();
@@ -321,6 +324,7 @@ function setConnected(connected: boolean) {
   if (!connected) {
     utilityDrawer?.setGameActive(false);
     utilityDrawer?.setDicePoolBadge(false);
+    renderLobby(document, "hidden");
   }
   updateFeedbackContext();
 }
@@ -381,6 +385,7 @@ function setDeckActionsLocked(locked: boolean) {
   setInspectActionButtonsLocked(locked);
   const select = document.getElementById("game-select") as HTMLSelectElement | null;
   if (select) select.disabled = locked;
+  setLobbyCardsDisabled(document, locked);
   const { confirm } = actionDialogElements();
   if (confirm) confirm.disabled = locked;
   const collectBtn = document.getElementById("collect-trick-btn") as HTMLButtonElement | null;
@@ -393,7 +398,9 @@ function setDeckActionsLocked(locked: boolean) {
 }
 
 function setTableVisible(visible: boolean) {
-  if (!visible) {
+  if (visible) {
+    renderLobby(document, "hidden");
+  } else {
     closeCardInspect();
     hideDropLayer(document);
   }
@@ -1321,6 +1328,15 @@ function renderTrickControls(tricks: SnapshotTricks | undefined) {
   }
 }
 
+function selectGameFromLobby(channelId: string) {
+  const select = document.getElementById("game-select") as HTMLSelectElement | null;
+  if (!select || select.disabled || actionInFlight) return;
+  const match = [...select.options].some((option) => option.value === channelId);
+  if (!match) return;
+  select.value = channelId;
+  select.dispatchEvent(new Event("change"));
+}
+
 function bindGameSelect(
   config: EmbeddedConfig,
   accessToken: string,
@@ -1336,10 +1352,17 @@ function bindGameSelect(
       cancelSnapshotLoad();
       setTableVisible(false);
       setSnapshotStatus(null);
+      if (lastLoadedGames.length > 0) {
+        renderLobby(document, "games", lastLoadedGames, {
+          disabled: actionInFlight,
+          onSelectGame: selectGameFromLobby,
+        });
+      }
       return;
     }
     // Picker option value is the game document key (thread id for thread games).
     // discordSdk.channelId is the Activity launch channel and is not this key.
+    renderLobby(document, "hidden");
     setTableVisible(false);
     setSnapshotStatus(SNAPSHOT_LOADING_MESSAGE);
     void loadSnapshot(config, accessToken, { channelId, guildId });
@@ -1370,6 +1393,7 @@ function renderGameOptions(games: PickerGame[]) {
 }
 
 function showGamesEmpty() {
+  lastLoadedGames = [];
   const empty = document.getElementById("games-empty");
   if (empty) empty.textContent = GAMES_EMPTY_MESSAGE;
   setGamesStatus(null);
@@ -1380,6 +1404,7 @@ function showGamesEmpty() {
   cancelSnapshotLoad();
   setTableVisible(false);
   setSnapshotStatus(null);
+  renderLobby(document, "empty");
 }
 
 function showGamesList(
@@ -1388,6 +1413,7 @@ function showGamesList(
   accessToken: string,
   guildId: string
 ) {
+  lastLoadedGames = games;
   setGamesStatus(null);
   setHidden("games-empty", true);
   setHidden("game-select-label", false);
@@ -1395,6 +1421,10 @@ function showGamesList(
   renderGameOptions(games);
   bindGameSelect(config, accessToken, guildId);
   showSelectedChannel(null);
+  renderLobby(document, "games", games, {
+    disabled: actionInFlight,
+    onSelectGame: selectGameFromLobby,
+  });
   const autoId = autoSelectGameId(window.location.search, config.mock);
   const select = document.getElementById("game-select") as HTMLSelectElement | null;
   if (!autoId || !select) return;
@@ -1409,6 +1439,8 @@ async function loadGames(
   accessToken: string,
   guildId: string
 ) {
+  lastLoadedGames = [];
+  renderLobby(document, "hidden");
   setPickerVisible(true);
   setHidden("game-select-label", true);
   setHidden("game-select", true);
