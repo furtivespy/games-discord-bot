@@ -1117,17 +1117,20 @@ describe("chat drawer client module", () => {
     );
   });
 
-  test("embedded-client/index.html renders chat drawer alongside feedback drawer with required button text", () => {
+  test("embedded-client/index.html renders unified utility drawer with chat and feedback panels and required button text", () => {
     const html = fs.readFileSync(
       path.join(__dirname, "..", "embedded-client", "index.html"),
       "utf8"
     );
-    expect(html).toContain('id="drawer-dock"');
-    expect(html).toContain('id="chat-widget"');
-    expect(html).toContain('id="chat-toggle"');
+    expect(html).toContain('id="utility-dock"');
+    expect(html).toContain('id="utility-rail"');
+    expect(html).toContain('id="utility-tab-chat"');
+    expect(html).toContain('id="utility-panel-chat"');
     expect(html).toContain('id="chat-drawer"');
     expect(html).toContain('id="chat-input"');
     expect(html).toContain(">Send message to chat</button>");
-    expect(html).toContain('id="feedback-widget"');
+    expect(html).toContain('id="utility-tab-bug"');
+    expect(html).toContain('id="utility-panel-bug"');
+    expect(html).toContain('id="feedback-drawer"');
   });
 });

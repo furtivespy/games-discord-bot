@@ -22,12 +22,14 @@ export type ChatDrawerController = {
   setVisible: (visible: boolean) => void;
   setOpen: (open: boolean) => void;
   isOpen: () => boolean;
+  focusInput: () => void;
   clearStatus: () => void;
   reset: () => void;
 };
 
 export type ChatDrawerOptions = {
   onOpen?: () => void;
+  manageOpenState?: boolean;
 };
 
 export function validateChatInput(raw: unknown): ChatValidation {
@@ -82,6 +84,7 @@ export function bindChatDrawer(
   ) as HTMLButtonElement | null;
   const statusEl = doc.getElementById("chat-status");
 
+  const manageOpenState = options.manageOpenState !== false;
   let open = false;
   let submitting = false;
   let submitSeq = 0;
@@ -173,19 +176,21 @@ export function bindChatDrawer(
       });
   }
 
-  toggle?.addEventListener("click", () => {
-    setOpen(!open, { restoreFocus: false });
-  });
+  if (manageOpenState) {
+    toggle?.addEventListener("click", () => {
+      setOpen(!open, { restoreFocus: false });
+    });
 
-  closeBtn?.addEventListener("click", () => {
-    setOpen(false, { restoreFocus: true });
-  });
+    closeBtn?.addEventListener("click", () => {
+      setOpen(false, { restoreFocus: true });
+    });
 
-  doc.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !open) return;
-    event.preventDefault();
-    setOpen(false, { restoreFocus: true });
-  });
+    doc.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !open) return;
+      event.preventDefault();
+      setOpen(false, { restoreFocus: true });
+    });
+  }
 
   input?.addEventListener("input", () => {
     setStatus(null);
@@ -207,6 +212,7 @@ export function bindChatDrawer(
     setVisible,
     setOpen: (next: boolean) => setOpen(next),
     isOpen: () => open,
+    focusInput: () => input?.focus(),
     clearStatus: () => setStatus(null),
     reset,
   };

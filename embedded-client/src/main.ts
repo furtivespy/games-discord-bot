@@ -24,6 +24,7 @@ import {
   versionRequestUrl,
 } from "./handshake";
 import {
+  appendFeedbackContext,
   bindFeedbackDrawer,
   feedbackErrorMessage,
   type FeedbackDrawerController,
@@ -35,6 +36,10 @@ import {
   type ChatDrawerController,
   type ChatSubmitResult,
 } from "./chatDrawer";
+import {
+  bindUtilityDrawer,
+  type UtilityDrawerController,
+} from "./utilityDrawer";
 import {
   HISTORY_CHANGED_CLASS,
   HISTORY_FLASH_MS,
@@ -219,6 +224,11 @@ let snapshotPollVisibilityBound = false;
 let snapshotApplyResumeBound = false;
 let feedbackDrawer: FeedbackDrawerController | null = null;
 let chatDrawer: ChatDrawerController | null = null;
+let utilityDrawer: UtilityDrawerController | null = null;
+let feedbackContextResizeBound = false;
+let recentDiceRolls: string[] = [];
+const MAX_RECENT_DICE_ROLLS = 8;
+const PIN_DICE_BAR_STORAGE_KEY = "gamebot.visual.pinDiceBar";
 let lastDicePools: SnapshotDicePool[] = [];
 let selectedDicePoolId: string | null = null;
 let rollingDicePoolId: string | null = null;
@@ -303,10 +313,12 @@ function setGreeting(text: string | null) {
 
 function setConnected(connected: boolean) {
   document.getElementById("app")?.classList.toggle("connected", connected);
-  feedbackDrawer?.setVisible(connected);
+  utilityDrawer?.setVisible(connected);
   if (!connected) {
-    chatDrawer?.setVisible(false);
+    utilityDrawer?.setGameActive(false);
+    utilityDrawer?.setDicePoolBadge(false);
   }
+  updateFeedbackContext();
 }
 
 function setOrigin(text: string | null) {
@@ -383,9 +395,11 @@ function setTableVisible(visible: boolean) {
   }
   const table = document.getElementById("table");
   if (table) table.hidden = !visible;
-  chatDrawer?.setVisible(visible);
+  utilityDrawer?.setGameActive(visible);
   if (!visible) {
     chatDrawer?.reset();
+    clearRecentDiceRolls();
+    utilityDrawer?.setDicePoolBadge(false);
     stopSnapshotPolling();
     pendingSnapshot = null;
     resetHistoryHighlightState();
@@ -401,6 +415,7 @@ function setTableVisible(visible: boolean) {
     renderGameChannelLink(null, null);
     setActionNotice(null);
   }
+  updateFeedbackContext();
 }
 
 function setPickerVisible(visible: boolean) {
@@ -2111,6 +2126,7 @@ function applySnapshot(
       lastCustomDiceSignature = "";
       selectedDicePoolId = null;
       clearDicePoolRollAnimation();
+      clearRecentDiceRolls();
       diceRollSeq += 1;
       setDiceResult(null);
       setDiceError(null);
@@ -2202,6 +2218,7 @@ function clearDicePoolRollAnimation() {
 
 function renderDicePoolTray(pools: SnapshotDicePool[]) {
   lastDicePools = Array.isArray(pools) ? pools : [];
+  utilityDrawer?.setDicePoolBadge(lastDicePools.length > 0);
   const root = document.getElementById("dice-pool-tray");
   selectedDicePoolId = renderDicePoolTrayElement(root, lastDicePools, {
     selectedPoolId: selectedDicePoolId,
@@ -2388,6 +2405,107 @@ function setDiceError(
   }
 }
 
+function renderRecentDiceRolls() {
+  const section = document.getElementById("dice-recent-rolls");
+  const list = document.getElementById("dice-recent-list");
+  if (!section || !list) return;
+  list.replaceChildren();
+  if (recentDiceRolls.length === 0) {
+    section.hidden = true;
+    return;
+  }
+  for (const entry of recentDiceRolls) {
+    const li = document.createElement("li");
+    li.className = "dice-recent-item";
+    li.textContent = entry;
+    list.append(li);
+  }
+  section.hidden = false;
+}
+
+function recordRecentDiceRoll(summary: string) {
+  const clean = summary.trim();
+  if (!clean) return;
+  recentDiceRolls = [clean, ...recentDiceRolls].slice(0, MAX_RECENT_DICE_ROLLS);
+  renderRecentDiceRolls();
+}
+
+function clearRecentDiceRolls() {
+  recentDiceRolls = [];
+  renderRecentDiceRolls();
+}
+
+function readPinDiceBarPreference(): boolean {
+  try {
+    return window.localStorage.getItem(PIN_DICE_BAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writePinDiceBarPreference(pinned: boolean) {
+  try {
+    window.localStorage.setItem(
+      PIN_DICE_BAR_STORAGE_KEY,
+      pinned ? "true" : "false"
+    );
+  } catch {
+    // Ignore storage errors in restricted iframes.
+  }
+}
+
+function applyDiceBarPinned(pinned: boolean) {
+  const toolbar = document.getElementById("dice-toolbar");
+  const tableTopRow = document.querySelector(".table-top-row");
+  const drawerSlot = document.getElementById("utility-dice-slot");
+  const pinnedNote = document.getElementById("dice-pinned-note");
+  const toggle = document.getElementById(
+    "setting-pin-dice-bar"
+  ) as HTMLInputElement | null;
+
+  if (toolbar) {
+    if (pinned && tableTopRow) {
+      tableTopRow.append(toolbar);
+    } else if (!pinned && drawerSlot) {
+      drawerSlot.append(toolbar);
+    }
+  }
+  if (pinnedNote) {
+    pinnedNote.hidden = !pinned;
+  }
+  if (toggle) {
+    toggle.checked = pinned;
+  }
+}
+
+function resolveFeedbackChannelLabel(): string {
+  const selectedEl = document.getElementById("selected-channel");
+  const selectedText = selectedEl?.textContent?.trim() || "";
+  if (selectedText) return selectedText;
+  const select = document.getElementById(
+    "game-select"
+  ) as HTMLSelectElement | null;
+  const optionText = select?.selectedOptions?.[0]?.textContent?.trim() || "";
+  if (select?.value && optionText) return optionText;
+  const snapshotName = lastAuthoritativeSnapshot?.payload?.gameName?.trim() || "";
+  if (snapshotName) return snapshotName;
+  return "";
+}
+
+function updateFeedbackContext() {
+  if (!feedbackDrawer) return;
+  const channelId =
+    appliedChannelId ||
+    (activeSession ? liveSelectedChannelId(activeSession.config.channelId) : "");
+  feedbackDrawer.setContext({
+    channelLabel: resolveFeedbackChannelLabel(),
+    channelId,
+    viewportWidth: typeof window !== "undefined" ? window.innerWidth : null,
+    viewportHeight: typeof window !== "undefined" ? window.innerHeight : null,
+    snapshotVersion: appliedVersion || null,
+  });
+}
+
 function setDiceResult(text: string | null) {
   const el = document.getElementById("dice-result");
   if (!el) return;
@@ -2506,6 +2624,7 @@ async function submitDiceRoll(
           onLanded: () => {
             if (rollToken === diceRollSeq) {
               setDiceResult(summary);
+              recordRecentDiceRoll(summary);
             }
           },
         });
@@ -2515,6 +2634,7 @@ async function submitDiceRoll(
       diceScene?.clear();
     }
     setDiceResult(summary);
+    recordRecentDiceRoll(summary);
   } catch {
     if (rollToken === diceRollSeq) {
       setDiceError(ACTION_ERROR_MESSAGES.action_failed);
@@ -2617,7 +2737,12 @@ async function submitVisualSuggestion(text: string): Promise<FeedbackSubmitResul
     return { ok: false, message: feedbackErrorMessage("unauthorized") };
   }
   try {
+    updateFeedbackContext();
     const guildId = session.guildId || session.config.guildId || undefined;
+    const suggestionWithContext = appendFeedbackContext(
+      text,
+      feedbackDrawer?.getContextText() ?? ""
+    );
     const response = await fetch(
       suggestionsRequestUrl(session.config.apiHost, window.location.protocol),
       {
@@ -2627,7 +2752,7 @@ async function submitVisualSuggestion(text: string): Promise<FeedbackSubmitResul
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          suggestion: text,
+          suggestion: suggestionWithContext,
           ...(guildId ? { guildId } : {}),
         }),
       }
@@ -2708,12 +2833,39 @@ async function submitVisualChatMessage(
 function ensureFeedbackDrawerBound() {
   if (!feedbackDrawer) {
     feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion, {
-      onOpen: () => chatDrawer?.setOpen(false),
+      manageOpenState: false,
     });
   }
   if (!chatDrawer) {
     chatDrawer = bindChatDrawer(document, submitVisualChatMessage, {
-      onOpen: () => feedbackDrawer?.setOpen(false),
+      manageOpenState: false,
+    });
+  }
+  if (!utilityDrawer) {
+    utilityDrawer = bindUtilityDrawer(document, {
+      onTabActivated: (tab) => {
+        if (tab === "chat") {
+          chatDrawer?.focusInput();
+        } else if (tab === "bug") {
+          updateFeedbackContext();
+          feedbackDrawer?.focusInput();
+        }
+      },
+    });
+    const pinToggle = document.getElementById(
+      "setting-pin-dice-bar"
+    ) as HTMLInputElement | null;
+    pinToggle?.addEventListener("change", () => {
+      const nextPinned = Boolean(pinToggle.checked);
+      writePinDiceBarPreference(nextPinned);
+      applyDiceBarPinned(nextPinned);
+    });
+    applyDiceBarPinned(readPinDiceBarPreference());
+  }
+  if (!feedbackContextResizeBound && typeof window !== "undefined") {
+    feedbackContextResizeBound = true;
+    window.addEventListener("resize", () => {
+      updateFeedbackContext();
     });
   }
 }
