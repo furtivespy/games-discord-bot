@@ -1244,7 +1244,7 @@ body::before {
   flex-wrap: nowrap;
   justify-content: center;
   gap: 0;
-  padding: 0.45rem 1.2rem 0.2rem 0.25rem;
+  padding: 0.45rem 1.2rem 0.2rem 1.2rem;
   overflow: visible;
 }
 
@@ -1292,8 +1292,13 @@ body::before {
   transition: none;
 }
 
-.card-tile:hover {
+.card-tile:hover,
+.hand-fan .card-tile:focus-visible {
   z-index: 30;
+}
+
+.hand-fan .card-tile:focus-visible {
+  outline: 2px solid transparent;
 }
 
 /* Raise the hovered, tapped, or keyboard-focused deck so Deal/Draw sit above a sibling. Do not zoom. */
@@ -1377,11 +1382,20 @@ body::before {
   align-self: start;
 }
 
+.hand-fan .card-tile .card-face {
+  transform: translateY(var(--fan-drop, 0px)) rotate(var(--fan-angle, 0deg));
+}
+
 /* Extra translate is a clamp so edge cards stay inside #table / #table-main.
    Dragging skips it so the zoomed face stays centered on the moving tile. */
 .card-tile:hover .card-face {
   transform: translateY(-38px) translate(var(--hover-shift-x, 0px), var(--hover-shift-y, 0px)) scale(var(--card-hover-scale));
   box-shadow: var(--card-frame), var(--shadow-card-lifted);
+}
+
+.hand-fan .card-tile:focus-visible .card-face {
+  transform: translateY(-38px) translate(var(--hover-shift-x, 0px), var(--hover-shift-y, 0px)) scale(var(--card-hover-scale));
+  box-shadow: var(--card-frame), var(--ring-focus), var(--shadow-card-lifted);
 }
 
 .card-tile.dragging .card-face {
@@ -1392,6 +1406,10 @@ body::before {
 .card-tile:hover .card-face.has-art,
 .card-tile.dragging .card-face.has-art {
   box-shadow: var(--shadow-card-lifted);
+}
+
+.hand-fan .card-tile:focus-visible .card-face.has-art {
+  box-shadow: var(--ring-focus), var(--shadow-card-lifted);
 }
 
 #card-drop-layer {
@@ -1460,7 +1478,9 @@ body::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-drop-zone {
+  .card-drop-zone,
+  .card-face,
+  .card-tile.snapping {
     transition: none;
   }
 }
@@ -1470,6 +1490,10 @@ body::before {
   box-shadow: var(--shadow-card);
 }
 
+.hand-fan .card-tile.snapping .card-face {
+  transform: translateY(var(--fan-drop, 0px)) rotate(var(--fan-angle, 0deg));
+}
+
 .card-tile.card-entering:not(:hover):not(.dragging):not(.snapping) .card-face {
   animation: card-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1477,11 +1501,11 @@ body::before {
 @keyframes card-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.94);
+    transform: translateY(calc(var(--fan-drop, 0px) + 10px)) rotate(var(--fan-angle, 0deg)) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(var(--fan-drop, 0px)) rotate(var(--fan-angle, 0deg)) scale(1);
   }
 }
 
