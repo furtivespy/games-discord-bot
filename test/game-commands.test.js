@@ -635,7 +635,7 @@ describe("/game command handlers", () => {
         await runGame(harness);
         const saved = await harness.getSavedGame();
         expect(saved.activePlayerId).toBe("user-2");
-        expect(harness.lastContent()).toBe("<@user-2>, it's your turn!");
+        expect(harness.lastContent()).toContain("<@user-2>, it's your turn!");
       }
     );
 
@@ -661,7 +661,7 @@ describe("/game command handlers", () => {
         await runGame(harness);
         const saved = await harness.getSavedGame();
         expect(saved.activePlayerId).toBeNull();
-        expect(harness.lastContent()).toBe("Active turn cleared.");
+        expect(harness.lastContent()).toContain("Active turn cleared.");
       }
     );
 

@@ -78,7 +78,7 @@ class Take {
         }
         
         if (shouldPass){
-            await GameStatusHelper.sendGameStatus(interaction, client, gameData,
+            await GameStatusHelper.sendPublicStatusUpdate(interaction, client, gameData,
               { content: `It's probably time to pass!` }
             );
         }

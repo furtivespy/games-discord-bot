@@ -1,12 +1,20 @@
 const { describe, expect, test, beforeEach, afterEach, afterAll } = require("bun:test");
-const { ChannelType } = require("discord.js");
+const {
+  ChannelType,
+  ComponentType,
+  ContainerBuilder,
+  MessageFlags,
+  TextDisplayBuilder,
+} = require("discord.js");
 const GameStatusHelper = require("../modules/GameStatusHelper");
 const VisualLaunch = require("../modules/visualLaunch");
 const Formatter = require("../modules/GameFormatter");
+const DiscordV2 = require("../modules/DiscordV2");
 const GameDB = require("../db/anygame");
-const { createHarness: createSharedHarness } = require("./helpers/harness");
+const { createHarness: createSharedHarness, replyContent } = require("./helpers/harness");
 
 const originalCreateGameStatusReply = Formatter.createGameStatusReply;
+const originalCreateGameStatusReplyV2 = Formatter.createGameStatusReplyV2;
 const openHarnesses = [];
 
 function snapshotReply(content = "📊") {
@@ -15,6 +23,40 @@ function snapshotReply(content = "📊") {
     embeds: [{ title: "Game Status" }],
     files: [{ name: "table.png" }],
   };
+}
+
+function snapshotReplyV2(options = {}) {
+  const components = [];
+  const rawContent = typeof options.content === "string" ? options.content.trim() : "";
+  if (!options.isPinned && rawContent && rawContent !== "📊") {
+    components.push(new TextDisplayBuilder().setContent(rawContent));
+  }
+  const header = options.isPinned ? "## 📌 Game Status — Live Status" : "## 📊 Game Status";
+  const container = new ContainerBuilder().addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(header)
+  );
+  if (Array.isArray(options.statusComponents) && options.statusComponents.length > 0) {
+    container.addActionRowComponents(...options.statusComponents);
+  }
+  components.push(container);
+  return {
+    components,
+    files: [{ name: "table.png" }],
+    flags: MessageFlags.IsComponentsV2,
+  };
+}
+
+function isPinnedPayload(payload) {
+  if (
+    typeof payload?.content === "string" &&
+    payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+  ) {
+    return true;
+  }
+  return (
+    payload?.flags === MessageFlags.IsComponentsV2 &&
+    String(replyContent(payload) || "").includes("Live Status")
+  );
 }
 
 function createGameData(overrides = {}) {
@@ -54,6 +96,8 @@ describe("GameStatusHelper pinned live status", () => {
   beforeEach(() => {
     Formatter.createGameStatusReply = async (_gameData, _guild, _clientUserId, options = {}) =>
       snapshotReply(options.content);
+    Formatter.createGameStatusReplyV2 = async (_gameData, _guild, _clientUserId, options = {}) =>
+      snapshotReplyV2(options);
   });
 
   afterEach(() => {
@@ -64,6 +108,7 @@ describe("GameStatusHelper pinned live status", () => {
 
   afterAll(() => {
     Formatter.createGameStatusReply = originalCreateGameStatusReply;
+    Formatter.createGameStatusReplyV2 = originalCreateGameStatusReplyV2;
   });
 
   test("new games default pinned live status to off", () => {
@@ -101,7 +146,7 @@ describe("GameStatusHelper pinned live status", () => {
     });
 
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content).toBe("drew a card");
+    expect(replyContent(harness.sendCalls[0])).toContain("drew a card");
     expect(harness.pinCalls).toHaveLength(0);
     expect(harness.gameData.pinnedStatusMessageId).toBeNull();
   });
@@ -134,11 +179,12 @@ describe("GameStatusHelper pinned live status", () => {
     });
 
     expect(harness.chatReplyCalls).toHaveLength(1);
-    expect(harness.chatReplyCalls[0].content).toBe(
+    expect(replyContent(harness.chatReplyCalls[0])).toContain(
       "Forest cleared the Game Board (1 card moved to discard piles)"
     );
     const chatSends = harness.sendCalls.filter(
-      (payload) => payload.content === "Forest cleared the Game Board (1 card moved to discard piles)"
+      (payload) =>
+        replyContent(payload)?.includes("Forest cleared the Game Board (1 card moved to discard piles)")
     );
     expect(chatSends).toHaveLength(0);
     expect(harness.interaction.replied).toBe(true);
@@ -170,7 +216,7 @@ describe("GameStatusHelper pinned live status", () => {
 
     expect(harness.interaction.replied).toBe(true);
     expect(harness.chatReplyCalls).toHaveLength(1);
-    expect(harness.chatReplyCalls[0].content).toBe(
+    expect(replyContent(harness.chatReplyCalls[0])).toContain(
       "Forest cleared the Game Board (1 card moved to discard piles)"
     );
   });
@@ -313,16 +359,16 @@ describe("GameStatusHelper pinned live status", () => {
     });
 
     expect(harness.chatReplyCalls).toHaveLength(1);
-    expect(harness.chatReplyCalls[0].content).toBe("📊");
+    expect(harness.chatReplyCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
-    expect(harness.sendCalls[0].content.includes("📊")).toBe(false);
-    expect(harness.sendCalls[0].embeds).toEqual([{ title: "Game Status" }]);
+    expect(isPinnedPayload(harness.sendCalls[0])).toBe(true);
+    expect(harness.sendCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
     expect(harness.pinCalls).toHaveLength(1);
     expect(harness.gameData.lastStatusMessageId).toBe("chat-1");
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
     expect(harness.gameData.pinnedStatusChannelId).toBe("channel-1");
     expect(harness.gameData.pinnedStatusPinned).toBe(true);
+    expect(harness.gameData.pinnedStatusVersion).toBe(GameStatusHelper.PINNED_STATUS_VERSION_V2);
     expect(harness.persistCalls.length).toBeGreaterThanOrEqual(2);
     const lastPersist = harness.persistCalls[harness.persistCalls.length - 1][3];
     expect(lastPersist.pinnedStatusMessageId).toBe("pin-1");
@@ -344,10 +390,10 @@ describe("GameStatusHelper pinned live status", () => {
       content: "Alice drew 3 cards",
     });
 
-    const pinSends = harness.sendCalls.filter((payload) =>
-      typeof payload.content === "string" && payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+    const pinSends = harness.sendCalls.filter((payload) => isPinnedPayload(payload));
+    const chatSends = harness.sendCalls.filter((payload) =>
+      replyContent(payload)?.includes("Alice drew 3 cards")
     );
-    const chatSends = harness.sendCalls.filter((payload) => payload.content === "Alice drew 3 cards");
     expect(chatSends).toHaveLength(1);
     expect(pinSends).toHaveLength(0);
     expect(harness.fetchCalls).toContain("pin-1");
@@ -702,7 +748,7 @@ describe("GameStatusHelper pinned live status", () => {
     });
     harness.channel.send = async (payload) => {
       harness.sendCalls.push(payload);
-      if (typeof payload.content === "string" && payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)) {
+      if (isPinnedPayload(payload)) {
         throw new Error("cannot send pin");
       }
       return { id: "chat-1" };
@@ -748,10 +794,13 @@ describe("GameStatusHelper pinnedStatusMode", () => {
   beforeEach(() => {
     Formatter.createGameStatusReply = async (_gameData, _guild, _clientUserId, options = {}) =>
       snapshotReply(options.content);
+    Formatter.createGameStatusReplyV2 = async (_gameData, _guild, _clientUserId, options = {}) =>
+      snapshotReplyV2(options);
   });
 
   afterAll(() => {
     Formatter.createGameStatusReply = originalCreateGameStatusReply;
+    Formatter.createGameStatusReplyV2 = originalCreateGameStatusReplyV2;
   });
 
   test("legacy boolean true/false/undefined map to on/off, and an existing mode wins", () => {
@@ -823,7 +872,7 @@ describe("GameStatusHelper pinnedStatusMode", () => {
     });
 
     expect(harness.chatReplyCalls).toHaveLength(1);
-    expect(harness.chatReplyCalls[0].embeds).toEqual([{ title: "Game Status" }]);
+    expect(harness.chatReplyCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
     expect(harness.sendCalls).toHaveLength(1);
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
   });
@@ -860,8 +909,8 @@ describe("GameStatusHelper pinnedStatusMode", () => {
     expect(harness.chatReplyCalls[0].embeds).toBeUndefined();
     expect(harness.chatReplyCalls[0].files).toBeUndefined();
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
-    expect(harness.sendCalls[0].embeds).toEqual([{ title: "Game Status" }]);
+    expect(isPinnedPayload(harness.sendCalls[0])).toBe(true);
+    expect(harness.sendCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
     expect(harness.pinCalls).toHaveLength(1);
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
     expect(harness.gameData.lastStatusMessageId).toBeNull();
@@ -914,8 +963,8 @@ describe("GameStatusHelper pinnedStatusMode", () => {
     expect(harness.chatReplyCalls[0].embeds).toEqual([cardEmbed]);
     expect(harness.chatReplyCalls[0].files).toBeUndefined();
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
-    expect(harness.sendCalls[0].embeds).toEqual([{ title: "Game Status" }]);
+    expect(isPinnedPayload(harness.sendCalls[0])).toBe(true);
+    expect(harness.sendCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
     expect(harness.sendCalls[0].files).toEqual([{ name: "table.png" }]);
     expect(harness.gameData.lastStatusMessageId).toBeNull();
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
@@ -1006,10 +1055,9 @@ describe("GameStatusHelper pinnedStatusMode", () => {
     });
 
     expect(harness.chatReplyCalls).toHaveLength(1);
-    expect(harness.chatReplyCalls[0].content).toBe("📊");
-    expect(harness.chatReplyCalls[0].embeds).toEqual([{ title: "Game Status" }]);
+    expect(harness.chatReplyCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
+    expect(isPinnedPayload(harness.sendCalls[0])).toBe(true);
     expect(harness.gameData.lastStatusMessageId).toBe("chat-1");
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
   });
@@ -1024,7 +1072,7 @@ describe("GameStatusHelper pinnedStatusMode", () => {
     });
 
     expect(harness.chatReplyCalls).toHaveLength(1);
-    expect(harness.chatReplyCalls[0].embeds).toEqual([{ title: "Game Status" }]);
+    expect(harness.chatReplyCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
     expect(harness.sendCalls).toHaveLength(1);
     expect(harness.gameData.lastStatusMessageId).toBe("chat-1");
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
@@ -1040,7 +1088,7 @@ describe("GameStatusHelper pinnedStatusMode", () => {
     });
 
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content).toBe("drew a card");
+    expect(replyContent(harness.sendCalls[0])).toContain("drew a card");
     expect(harness.pinCalls).toHaveLength(0);
     expect(harness.gameData.pinnedStatusMessageId).toBeNull();
   });
@@ -1077,7 +1125,7 @@ describe("GameStatusHelper pinnedStatusMode", () => {
 
     expect(harness.chatReplyCalls).toHaveLength(0);
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
+    expect(isPinnedPayload(harness.sendCalls[0])).toBe(true);
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
   });
 
@@ -1095,7 +1143,7 @@ describe("GameStatusHelper pinnedStatusMode", () => {
 
     expect(harness.chatReplyCalls).toHaveLength(0);
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
+    expect(isPinnedPayload(harness.sendCalls[0])).toBe(true);
     expect(harness.gameData.lastStatusMessageId).toBeNull();
   });
 
@@ -1125,6 +1173,8 @@ describe("GameStatusHelper.refreshPinnedStatusAfterGameSave", () => {
   beforeEach(() => {
     Formatter.createGameStatusReply = async (_gameData, _guild, _clientUserId, options = {}) =>
       snapshotReply(options.content);
+    Formatter.createGameStatusReplyV2 = async (_gameData, _guild, _clientUserId, options = {}) =>
+      snapshotReplyV2(options);
   });
 
   afterEach(() => {
@@ -1203,7 +1253,7 @@ describe("GameStatusHelper.refreshPinnedStatusAfterGameSave", () => {
     );
 
     expect(harness.sendCalls).toHaveLength(1);
-    expect(harness.sendCalls[0].content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)).toBe(true);
+    expect(isPinnedPayload(harness.sendCalls[0])).toBe(true);
     expect(harness.pinCalls).toHaveLength(1);
     expect(harness.gameData.pinnedStatusMessageId).toBe("pin-1");
   });
@@ -1235,6 +1285,8 @@ describe("GameStatusHelper Open Table button", () => {
   beforeEach(() => {
     Formatter.createGameStatusReply = async (_gameData, _guild, _clientUserId, options = {}) =>
       snapshotReply(options.content);
+    Formatter.createGameStatusReplyV2 = async (_gameData, _guild, _clientUserId, options = {}) =>
+      snapshotReplyV2(options);
   });
 
   afterEach(() => {
@@ -1245,10 +1297,17 @@ describe("GameStatusHelper Open Table button", () => {
 
   afterAll(() => {
     Formatter.createGameStatusReply = originalCreateGameStatusReply;
+    Formatter.createGameStatusReplyV2 = originalCreateGameStatusReplyV2;
   });
 
   function openTableButtonJson(payload) {
-    return payload?.components?.[0]?.toJSON?.()?.components?.[0] || null;
+    let found = null;
+    DiscordV2.walkV2Components(payload?.components || [], (comp) => {
+      if (comp.type === ComponentType.Button && comp.label === VisualLaunch.OPEN_TABLE_LABEL) {
+        found = comp;
+      }
+    });
+    return found;
   }
 
   test("attaches Open Table button to chat status and pinned status in a normal text channel", async () => {
@@ -1305,8 +1364,8 @@ describe("GameStatusHelper Open Table button", () => {
       content: "📊",
     });
 
-    expect(harness.chatReplyCalls[0].components).toBeUndefined();
-    expect(harness.sendCalls[0].components).toEqual([]);
+    expect(openTableButtonJson(harness.chatReplyCalls[0])).toBeNull();
+    expect(openTableButtonJson(harness.sendCalls[0])).toBeNull();
   });
 
   test("full mode keeps Open Table on the pin and does not add it to non-status chat replies", async () => {

@@ -17,12 +17,18 @@ const {
   withGameDocumentLock,
 } = require("../modules/embeddedActions");
 const CardMoves = require("../modules/gameLogic/cardMoves");
-const { PermissionsBitField } = require("discord.js");
+const {
+  ContainerBuilder,
+  MessageFlags,
+  PermissionsBitField,
+  TextDisplayBuilder,
+} = require("discord.js");
 const GameDB = require("../db/anygame");
 const Formatter = require("../modules/GameFormatter");
 const GameStatusHelper = require("../modules/GameStatusHelper");
 const {
   createActiveGame,
+  replyContent,
   createCard,
   createDeck,
   createPlayer,
@@ -406,6 +412,7 @@ describe("applyVisualScoreAction", () => {
 
 describe("runVisualCardAction", () => {
   const originalCreateGameStatusReply = Formatter.createGameStatusReply;
+  const originalCreateGameStatusReplyV2 = Formatter.createGameStatusReplyV2;
 
   beforeAll(() => {
     Formatter.createGameStatusReply = async (gameData, _guild, _clientUserId, options = {}) => {
@@ -428,10 +435,42 @@ describe("runVisualCardAction", () => {
         files: [...(options.additionalFiles || [])],
       };
     };
+    Formatter.createGameStatusReplyV2 = async (gameData, _guild, _clientUserId, options = {}) => {
+      const draw = gameData?.decks?.[0]?.piles?.draw?.cards;
+      const hand = gameData?.players?.[0]?.hands?.main;
+      const components = [];
+      const rawContent = typeof options.content === "string" ? options.content.trim() : "";
+      if (!options.isPinned && rawContent && rawContent !== "📊") {
+        components.push(new TextDisplayBuilder().setContent(rawContent));
+      }
+      const header = options.isPinned ? "## 📌 Game Status — Live Status" : "## 📊 Game Status";
+      const meta = Array.isArray(draw)
+        ? `remaining=${draw.length} handSize=${Array.isArray(hand) ? hand.length : 0}`
+        : "";
+      const embedTitles = (options.additionalEmbeds || [])
+        .map((embed) => embed?.data?.title || embed?.title)
+        .filter(Boolean);
+      const containerLines = [header];
+      if (meta) containerLines.push(meta);
+      if (embedTitles.length > 0) containerLines.push(embedTitles.join(" | "));
+      const container = new ContainerBuilder().addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(containerLines.join("\n"))
+      );
+      if (Array.isArray(options.statusComponents) && options.statusComponents.length > 0) {
+        container.addActionRowComponents(...options.statusComponents);
+      }
+      components.push(container);
+      return {
+        components,
+        files: [...(options.additionalFiles || [])],
+        flags: MessageFlags.IsComponentsV2,
+      };
+    };
   });
 
   afterAll(() => {
     Formatter.createGameStatusReply = originalCreateGameStatusReply;
+    Formatter.createGameStatusReplyV2 = originalCreateGameStatusReplyV2;
   });
 
   afterEach(async () => {
@@ -439,9 +478,15 @@ describe("runVisualCardAction", () => {
   });
 
   function isPinnedStatusPayload(payload) {
-    return (
+    if (
       typeof payload?.content === "string" &&
       payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+    ) {
+      return true;
+    }
+    return (
+      payload?.flags === MessageFlags.IsComponentsV2 &&
+      String(replyContent(payload) || "").includes("Live Status")
     );
   }
 
@@ -455,10 +500,13 @@ describe("runVisualCardAction", () => {
     let seq = 0;
 
     function registerMessage(payload, id) {
+      const isV2 = payload?.flags === MessageFlags.IsComponentsV2;
       const message = {
         id,
         content: payload?.content,
         embeds: payload?.embeds || [],
+        components: payload?.components || [],
+        flags: isV2 ? { has: (flag) => flag === MessageFlags.IsComponentsV2 } : { has: () => false },
         pinned: false,
         async pin() {
           message.pinned = true;
@@ -473,6 +521,7 @@ describe("runVisualCardAction", () => {
         async edit(next) {
           if (typeof next?.content === "string") message.content = next.content;
           if (next?.embeds) message.embeds = next.embeds;
+          if (next?.components) message.components = next.components;
           return message;
         },
       };
@@ -518,8 +567,10 @@ describe("runVisualCardAction", () => {
         return [...messages.values()].filter(
           (message) =>
             message.pinned &&
-            typeof message.content === "string" &&
-            message.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+            ((typeof message.content === "string" &&
+              message.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)) ||
+              (message.flags?.has?.(MessageFlags.IsComponentsV2) &&
+                String(replyContent(message) || "").includes("Live Status")))
         );
       },
       store,
@@ -565,7 +616,7 @@ describe("runVisualCardAction", () => {
     expect(result.body.message).toBe("Will drew 2 cards from Main");
     expect(result.body.hand.map((card) => card.name)).toEqual(["Copper", "Ace", "King"]);
     expect(result.body.status.history.at(-1).summary).toBe("Will drew 2 cards from Main");
-    expect(posted[0].content).toContain("Will drew 2 cards from Main");
+    expect(replyContent(posted[0])).toContain("Will drew 2 cards from Main");
     const saved = store.get("guild-1:game:thread-game");
     expect(saved.history.at(-1).action.type).toBe(GameDB.ACTION_TYPES.DRAW);
   });
@@ -584,8 +635,9 @@ describe("runVisualCardAction", () => {
     expect(played.status).toBe(200);
     expect(played.body.message).toBe("Will has Played to discard pile:");
     expect(played.body.hand).toEqual([]);
-    expect(playClient.posted[0].content).toContain("Will has Played to discard pile:");
-    expect(playClient.posted[0].embeds?.length).toBeGreaterThan(0);
+    expect(replyContent(playClient.posted[0])).toContain("Will has Played to discard pile:");
+    expect(playClient.posted[0].flags).toBe(MessageFlags.IsComponentsV2);
+    expect(playClient.posted[0].components?.length).toBeGreaterThan(0);
 
     const discardClient = clientForGame(gameWithDeck());
     const discarded = await runVisualCardAction({
@@ -600,10 +652,9 @@ describe("runVisualCardAction", () => {
     expect(discarded.status).toBe(200);
     expect(discarded.body.message).toBe("Will has Discarded a card");
     expect(discarded.body.hand).toEqual([]);
-    expect(discardClient.posted[0].content).toContain("Will has Discarded a card");
-    expect(discardClient.posted[0].embeds?.some((embed) => embed?.data?.title || embed?.title)).toBe(
-      true
-    );
+    expect(replyContent(discardClient.posted[0])).toContain("Will has Discarded a card");
+    expect(discardClient.posted[0].flags).toBe(MessageFlags.IsComponentsV2);
+    expect(replyContent(discardClient.posted[0])).toContain("Game Status");
 
     const showClient = clientForGame(gameWithDeck());
     const shown = await runVisualCardAction({
@@ -618,7 +669,7 @@ describe("runVisualCardAction", () => {
     expect(shown.status).toBe(200);
     expect(shown.body.message).toBe("Showing a card:");
     expect(shown.body.hand.map((card) => card.id)).toEqual(["hand-1"]);
-    expect(showClient.posted[0].content).toContain("Showing a card:");
+    expect(replyContent(showClient.posted[0])).toContain("Showing a card:");
   });
 
   test("pass and return save, post, and return an updated snapshot", async () => {
@@ -636,7 +687,7 @@ describe("runVisualCardAction", () => {
     expect(passed.status).toBe(200);
     expect(passed.body.message).toBe("Will passed 1 card(s) to Riley.");
     expect(passed.body.hand).toEqual([]);
-    expect(passClient.posted[0].content).toContain("Will passed 1 card(s) to Riley.");
+    expect(replyContent(passClient.posted[0])).toContain("Will passed 1 card(s) to Riley.");
     const passSaved = passClient.store.get("guild-1:game:thread-game");
     expect(passSaved.players[1].hands.main.map((card) => card.id)).toEqual(["hand-1"]);
 
@@ -653,7 +704,7 @@ describe("runVisualCardAction", () => {
     expect(returned.status).toBe(200);
     expect(returned.body.message).toBe("Will returned a card");
     expect(returned.body.hand).toEqual([]);
-    expect(returnClient.posted[0].content).toContain("Will returned a card");
+    expect(replyContent(returnClient.posted[0])).toContain("Will returned a card");
     const returnSaved = returnClient.store.get("guild-1:game:thread-game");
     expect(returnSaved.decks[0].piles.draw.cards[0].id).toBe("hand-1");
   });
@@ -1111,7 +1162,7 @@ describe("runVisualCardAction", () => {
     expect(result.body.status.history.at(-1).summary).toBe(
       "WillOnServer drew 1 cards from Main"
     );
-    expect(posted[0].content).toContain("WillOnServer drew 1 cards from Main");
+    expect(replyContent(posted[0])).toContain("WillOnServer drew 1 cards from Main");
   });
 
   test("channel post failure still leaves the saved table in the HTTP body", async () => {
@@ -1261,7 +1312,7 @@ describe("runVisualCardAction", () => {
     const chatPosts = posted.filter((payload) => !isPinnedStatusPayload(payload));
     expect(chatPosts).toHaveLength(2);
     expect(
-      chatPosts.every((payload) => payload.content === "Will drew 1 cards from Main")
+      chatPosts.every((payload) => replyContent(payload)?.includes("Will drew 1 cards from Main"))
     ).toBe(true);
   });
 
@@ -1304,7 +1355,7 @@ describe("runVisualCardAction", () => {
     const chatPosts = posted.filter((payload) => !isPinnedStatusPayload(payload));
     expect(chatPosts).toHaveLength(2);
     expect(
-      chatPosts.every((payload) => payload.content === "Dealt out a total of 2 cards from Main.")
+      chatPosts.every((payload) => replyContent(payload)?.includes("Dealt out a total of 2 cards from Main."))
     ).toBe(true);
   });
 
@@ -1548,7 +1599,7 @@ describe("runVisualCardAction", () => {
     }
     await drainLockedVisualActions();
     expect(posted).toHaveLength(1);
-    expect(posted[0].content).toContain("Dealt out a total of 2 cards from Main.");
+    expect(replyContent(posted[0])).toContain("Dealt out a total of 2 cards from Main.");
   });
 
   test("a hung channel post does not stall the next same-channel Deal/Draw", async () => {
@@ -1673,8 +1724,8 @@ describe("runVisualCardAction", () => {
 
     const pins = pinnedStatusMessages();
     expect(pins).toHaveLength(1);
-    expect(pins[0].embeds[0].remaining).toBe(8);
-    expect(pins[0].embeds[0].handSize).toBe(3);
+    expect(replyContent(pins[0])).toContain("remaining=8");
+    expect(replyContent(pins[0])).toContain("handSize=3");
     const afterPosts = store.get("guild-1:game:thread-game");
     expect(afterPosts.pinnedStatusMessageId).toBe(pins[0].id);
     expect(afterPosts.lastStatusMessageId).toBeTruthy();
@@ -1712,8 +1763,8 @@ describe("runVisualCardAction", () => {
     expect(chatPosts).toHaveLength(burst);
     const pins = pinnedStatusMessages();
     expect(pins).toHaveLength(1);
-    expect(pins[0].embeds[0].remaining).toBe(drawCount - burst);
-    expect(pins[0].embeds[0].handSize).toBe(1 + burst);
+    expect(replyContent(pins[0])).toContain(`remaining=${drawCount - burst}`);
+    expect(replyContent(pins[0])).toContain(`handSize=${1 + burst}`);
     expect(saved.pinnedStatusMessageId).toBe(pins[0].id);
   });
 
@@ -1873,7 +1924,7 @@ describe("runVisualCardAction", () => {
       "21",
       "9",
     ]);
-    expect(posted[0].content).toContain("Player scores updated successfully.");
+    expect(replyContent(posted[0])).toContain("Player scores updated successfully.");
     const saved = store.get("guild-1:game:thread-game");
     expect(saved.players[0].score).toBe("21");
     expect(saved.players[1].score).toBe("9");
@@ -1912,7 +1963,7 @@ describe("runVisualCardAction", () => {
     });
     await drainLockedVisualActions();
     expect(result.status).toBe(200);
-    expect(posted[0].content).toContain("Player scores updated successfully.");
+    expect(replyContent(posted[0])).toContain("Player scores updated successfully.");
     expect(result.body.status.history.at(-1).summary).toBe(
       "WillOnServer updated player scores:\nWillOnServer's score changed from 1 to 21\nRileyOnServer's score changed from 0 to 9"
     );

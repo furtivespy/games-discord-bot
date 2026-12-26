@@ -1,10 +1,19 @@
-const { AttachmentBuilder, PermissionsBitField } = require('discord.js');
+const {
+  AttachmentBuilder,
+  ComponentType,
+  MessageFlags,
+  PermissionsBitField,
+  TextDisplayBuilder,
+} = require('discord.js');
+const DiscordV2 = require('./DiscordV2');
 const Formatter = require('./GameFormatter');
 const VisualLaunch = require('./visualLaunch');
 
 const UNKNOWN_MESSAGE_CODE = 10008;
 const MISSING_PERMISSIONS_CODE = 50013;
 const PINNED_STATUS_HEADER = '📌 Live game status';
+const PINNED_STATUS_VERSION_LEGACY = 1;
+const PINNED_STATUS_VERSION_V2 = 2;
 const MANUAL_PIN_COMMAND_NOTICE = "\n\n⚠️ I can't pin messages in this channel. Please pin the live status message manually.";
 const PINNED_STATUS_MODES = Object.freeze({
   OFF: 'off',
@@ -174,8 +183,21 @@ class GameStatusHelper {
     }
   }
 
+  static hasActionRowComponent(components) {
+    let found = false;
+    DiscordV2.walkV2Components(components, (comp) => {
+      if (comp.type === ComponentType.ActionRow) {
+        found = true;
+      }
+    });
+    return found;
+  }
+
   static attachStatusComponents(reply, components) {
     if (!reply || !components?.length) {
+      return reply;
+    }
+    if (DiscordV2.hasComponentsV2Flag(reply) && this.hasActionRowComponent(reply.components)) {
       return reply;
     }
     return {
@@ -185,7 +207,7 @@ class GameStatusHelper {
   }
 
   static buildPinSnapshot(snapshotReply) {
-    if (!snapshotReply) {
+    if (!snapshotReply || DiscordV2.hasComponentsV2Flag(snapshotReply)) {
       return null;
     }
 
@@ -197,6 +219,21 @@ class GameStatusHelper {
       snapshot.components = snapshotReply.components;
     }
     return snapshot;
+  }
+
+  static extractPreservedV2CleanupText(previousMessage) {
+    const first = Array.isArray(previousMessage?.components)
+      ? DiscordV2.toPlainComponent(previousMessage.components[0])
+      : null;
+    if (
+      first &&
+      first.type === ComponentType.TextDisplay &&
+      typeof first.content === 'string' &&
+      first.content.trim().length > 0
+    ) {
+      return first.content;
+    }
+    return '📊';
   }
 
   static isUnknownMessageError(error) {
@@ -227,12 +264,22 @@ class GameStatusHelper {
       try {
         const previousMessage = await channel.messages.fetch(gameData.lastStatusMessageId);
         if (previousMessage) {
-          await previousMessage.edit({
-            content: previousMessage.content, // Preserve the original content
-            attachments: [],
-            embeds: [],
-            components: [],
-          });
+          if (DiscordV2.hasComponentsV2Flag(previousMessage)) {
+            const preservedText = this.extractPreservedV2CleanupText(previousMessage);
+            await previousMessage.edit({
+              components: [new TextDisplayBuilder().setContent(preservedText)],
+              attachments: [],
+              files: [],
+              flags: MessageFlags.IsComponentsV2,
+            });
+          } else {
+            await previousMessage.edit({
+              content: previousMessage.content, // Preserve the original content
+              attachments: [],
+              embeds: [],
+              components: [],
+            });
+          }
         }
       } catch (error) {
         console.error("Could not clean up previous status message. It may have been deleted.", error);
@@ -247,11 +294,17 @@ class GameStatusHelper {
       await this.cleanUpPreviousMessage(interaction.channel, gameData);
     }
 
-    const [statusReply, statusComponents] = await Promise.all([
-      this.buildStatusReplyOptions(gameData, interaction.guild, client.user.id, options),
-      this.buildStatusComponents(interaction.channel, client),
-    ]);
-    const fullReply = this.attachStatusComponents(statusReply, statusComponents);
+    const statusComponents = await this.buildStatusComponents(interaction.channel, client);
+    let fullReply = null;
+    if (postChat) {
+      const statusReply = await this.buildStatusReplyOptions(
+        gameData,
+        interaction.guild,
+        client.user.id,
+        { ...options, statusComponents }
+      );
+      fullReply = this.attachStatusComponents(statusReply, statusComponents);
+    }
 
     if (postChat) {
       let sentMessage;
@@ -284,18 +337,24 @@ class GameStatusHelper {
       interaction,
       gameData,
       this.buildPinSnapshot(fullReply),
-      options
+      { ...options, statusComponents }
     );
   }
 
   static async sendPublicStatusUpdate(interaction, client, gameData, options = {}) {
     const channel = interaction.channel;
     const postChat = this.shouldPostChatFullStatus(gameData, options);
-    const [statusReply, statusComponents] = await Promise.all([
-      this.buildStatusReplyOptions(gameData, channel.guild, client.user.id, options),
-      this.buildStatusComponents(channel, client),
-    ]);
-    const fullReply = this.attachStatusComponents(statusReply, statusComponents);
+    const statusComponents = await this.buildStatusComponents(channel, client);
+    let fullReply = null;
+    if (postChat) {
+      const statusReply = await this.buildStatusReplyOptions(
+        gameData,
+        channel.guild,
+        client.user.id,
+        { ...options, statusComponents }
+      );
+      fullReply = this.attachStatusComponents(statusReply, statusComponents);
+    }
 
     if (postChat) {
       await this.cleanUpPreviousMessage(channel, gameData);
@@ -332,7 +391,7 @@ class GameStatusHelper {
         interaction,
         gameData,
         this.buildPinSnapshot(fullReply),
-        options
+        { ...options, statusComponents }
       );
     }
   }
@@ -342,15 +401,32 @@ class GameStatusHelper {
   // so this degrades to a text-only reply rather than letting the failure
   // propagate and leave the interaction with no response at all.
   static async buildStatusReplyOptions(gameData, guild, clientUserId, options = {}) {
+    const useLegacy = options.legacy === true;
     try {
+      if (useLegacy) {
         return await Formatter.createGameStatusReply(gameData, guild, clientUserId, options);
+      }
+      return await Formatter.createGameStatusReplyV2(gameData, guild, clientUserId, options);
     } catch (error) {
-        console.error('Failed to render game status; falling back to a text-only status update.', error);
-        const fallback = { embeds: [], files: [] };
-        fallback.content = options.content
+      console.error('Failed to render game status; falling back to a text-only status update.', error);
+      const fallbackText = options.content && options.content.trim() !== '📊'
+        ? `${options.content}\n\n⚠️ Could not render the full game status due to an error.`
+        : '⚠️ Could not render the full game status due to an error.';
+      if (useLegacy) {
+        return {
+          embeds: [],
+          files: [],
+          content: options.content
             ? `${options.content}\n\n⚠️ Could not render the full game status due to an error.`
-            : '⚠️ Could not render the full game status due to an error.';
-        return fallback;
+            : '⚠️ Could not render the full game status due to an error.',
+        };
+      }
+      const safeFallbackText = DiscordV2.truncateText(fallbackText, DiscordV2.MAX_V2_TEXT_CHARS);
+      return {
+        components: [new TextDisplayBuilder().setContent(safeFallbackText)],
+        files: [],
+        flags: MessageFlags.IsComponentsV2,
+      };
     }
   }
 
@@ -403,6 +479,9 @@ class GameStatusHelper {
       fresh.pinnedStatusMessageId = gameData.pinnedStatusMessageId;
       fresh.pinnedStatusChannelId = gameData.pinnedStatusChannelId;
       fresh.pinnedStatusPinned = gameData.pinnedStatusPinned;
+      if (gameData.pinnedStatusVersion !== undefined) {
+        fresh.pinnedStatusVersion = gameData.pinnedStatusVersion;
+      }
       await client.setGameDataV2(guildId, "game", channelId, fresh, { skipPinnedRefresh: true });
     });
   }
@@ -511,6 +590,42 @@ class GameStatusHelper {
     }
   }
 
+  static async _buildV2PinPayload(pinSource, channel, client, statusComponents) {
+    const statusReply = await this.buildStatusReplyOptions(
+      pinSource,
+      channel.guild,
+      client.user.id,
+      { isPinned: true, statusComponents }
+    );
+    const fullReply = this.attachStatusComponents(statusReply, statusComponents);
+    return {
+      components: fullReply.components || [],
+      files: fullReply.files || [],
+      flags: MessageFlags.IsComponentsV2,
+    };
+  }
+
+  static async _buildLegacyPinPayload(pinSource, channel, client, statusComponents, snapshotReply, rebuildFromLatest) {
+    let snapshot = !rebuildFromLatest && snapshotReply && !DiscordV2.hasComponentsV2Flag(snapshotReply)
+      ? snapshotReply
+      : null;
+    if (!snapshot) {
+      const statusReply = await this.buildStatusReplyOptions(
+        pinSource,
+        channel.guild,
+        client.user.id,
+        { legacy: true }
+      );
+      snapshot = this.attachStatusComponents(statusReply, statusComponents);
+    }
+    return {
+      content: this.buildPinnedStatusContent(),
+      embeds: snapshot.embeds || [],
+      files: snapshot.files || [],
+      components: snapshot.components || [],
+    };
+  }
+
   static async upsertPinnedStatus(channel, client, interaction, gameData, snapshotReply = null, options = {}) {
     if (!this.isPinnedStatusEnabled(gameData)) {
       return;
@@ -527,25 +642,16 @@ class GameStatusHelper {
       gameData.pinnedStatusMessageId = latest.pinnedStatusMessageId;
       gameData.pinnedStatusChannelId = latest.pinnedStatusChannelId;
       gameData.pinnedStatusPinned = latest.pinnedStatusPinned;
+      if (latest.pinnedStatusVersion !== undefined) {
+        gameData.pinnedStatusVersion = latest.pinnedStatusVersion;
+      }
     }
 
     const rebuildFromLatest = options.pinFromLatest === true;
     const pinSource = rebuildFromLatest ? latest : gameData;
-    let snapshot = snapshotReply;
-    if (rebuildFromLatest || !snapshot) {
-      const [statusReply, statusComponents] = await Promise.all([
-        this.buildStatusReplyOptions(pinSource, channel.guild, client.user.id, {}),
-        this.buildStatusComponents(channel, client),
-      ]);
-      snapshot = this.attachStatusComponents(statusReply, statusComponents);
-    }
-
-    const pinPayload = {
-      content: this.buildPinnedStatusContent(),
-      embeds: snapshot.embeds || [],
-      files: snapshot.files || [],
-      components: snapshot.components || [],
-    };
+    const statusComponents = Array.isArray(options.statusComponents)
+      ? options.statusComponents
+      : await this.buildStatusComponents(channel, client);
 
     const channelMismatch = gameData.pinnedStatusChannelId && gameData.pinnedStatusChannelId !== channel.id;
 
@@ -554,14 +660,43 @@ class GameStatusHelper {
         const existing = await this.fetchPinnedMessage(channel, gameData.pinnedStatusMessageId);
         if (existing) {
           const pinnedBefore = gameData.pinnedStatusPinned;
-          await existing.edit({
-            ...pinPayload,
-            attachments: [],
-          });
+          const versionBefore = gameData.pinnedStatusVersion;
+          const existingIsV2 = DiscordV2.hasComponentsV2Flag(existing);
+
+          if (existingIsV2) {
+            const v2PinPayload = await this._buildV2PinPayload(
+              pinSource,
+              channel,
+              client,
+              statusComponents
+            );
+            await existing.edit({
+              ...v2PinPayload,
+              attachments: [],
+            });
+            gameData.pinnedStatusVersion = PINNED_STATUS_VERSION_V2;
+          } else {
+            const legacyPinPayload = await this._buildLegacyPinPayload(
+              pinSource,
+              channel,
+              client,
+              statusComponents,
+              snapshotReply,
+              rebuildFromLatest
+            );
+            await existing.edit({
+              ...legacyPinPayload,
+              attachments: [],
+            });
+          }
+
           await this.ensurePinned(existing, channel, client, gameData, { isNew: false });
           // Pin ids are already stored. Rewriting the whole game doc here can
           // clobber a newer chat status persist from a concurrent command.
-          if (gameData.pinnedStatusPinned !== pinnedBefore) {
+          if (
+            gameData.pinnedStatusPinned !== pinnedBefore ||
+            gameData.pinnedStatusVersion !== versionBefore
+          ) {
             await this.persistPinFields(client, interaction, gameData, options);
           }
           return;
@@ -575,9 +710,16 @@ class GameStatusHelper {
       }
     }
 
-    const sent = await channel.send(pinPayload);
+    const v2PinPayload = await this._buildV2PinPayload(
+      pinSource,
+      channel,
+      client,
+      statusComponents
+    );
+    const sent = await channel.send(v2PinPayload);
     gameData.pinnedStatusMessageId = sent.id;
     gameData.pinnedStatusChannelId = channel.id;
+    gameData.pinnedStatusVersion = PINNED_STATUS_VERSION_V2;
     await this.ensurePinned(sent, channel, client, gameData, { isNew: true });
     try {
       await this.persistPinFields(client, interaction, gameData, options);
@@ -676,13 +818,22 @@ class GameStatusHelper {
           ? `${PINNED_STATUS_HEADER} — this game has ended.`
           : `${PINNED_STATUS_HEADER} is off for this game.`;
         try {
-          await message.edit({
-            content: endedContent,
-            embeds: [],
-            files: [],
-            attachments: [],
-            components: [],
-          });
+          if (DiscordV2.hasComponentsV2Flag(message)) {
+            await message.edit({
+              components: [new TextDisplayBuilder().setContent(endedContent)],
+              files: [],
+              attachments: [],
+              flags: MessageFlags.IsComponentsV2,
+            });
+          } else {
+            await message.edit({
+              content: endedContent,
+              embeds: [],
+              files: [],
+              attachments: [],
+              components: [],
+            });
+          }
         } catch (error) {
           console.error("Could not edit pinned status message while clearing it.", error);
         }
@@ -703,10 +854,13 @@ class GameStatusHelper {
     gameData.pinnedStatusMessageId = null;
     gameData.pinnedStatusChannelId = null;
     gameData.pinnedStatusPinned = false;
+    gameData.pinnedStatusVersion = null;
   }
 }
 
 GameStatusHelper.PINNED_STATUS_HEADER = PINNED_STATUS_HEADER;
+GameStatusHelper.PINNED_STATUS_VERSION_LEGACY = PINNED_STATUS_VERSION_LEGACY;
+GameStatusHelper.PINNED_STATUS_VERSION_V2 = PINNED_STATUS_VERSION_V2;
 GameStatusHelper.MANUAL_PIN_COMMAND_NOTICE = MANUAL_PIN_COMMAND_NOTICE;
 GameStatusHelper.PINNED_STATUS_MODES = PINNED_STATUS_MODES;
 

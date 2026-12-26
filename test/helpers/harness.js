@@ -1,7 +1,13 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { ComponentType, PermissionsBitField } = require("discord.js");
+const {
+  ComponentType,
+  ContainerBuilder,
+  MessageFlags,
+  PermissionsBitField,
+  TextDisplayBuilder,
+} = require("discord.js");
 const GameDB = require("../../db/anygame.js");
 const GameStore = require("../../db/gameStore.js");
 const Formatter = require("../../modules/GameFormatter");
@@ -14,6 +20,7 @@ const DEFAULT_CHANNEL_ID = "channel-1";
 
 const formatterOriginals = {
   createGameStatusReply: Formatter.createGameStatusReply,
+  createGameStatusReplyV2: Formatter.createGameStatusReplyV2,
   playerSecretHandAndImages: Formatter.playerSecretHandAndImages,
   playerSecretTokens: Formatter.playerSecretTokens,
   genericCardZoneDisplay: Formatter.genericCardZoneDisplay,
@@ -188,6 +195,26 @@ function stubGameFormatter() {
     embeds: [{ title: "Game Status" }],
     files: [],
   });
+  Formatter.createGameStatusReplyV2 = async (_gameData, _guild, _clientUserId, options = {}) => {
+    const components = [];
+    const rawContent = typeof options.content === "string" ? options.content.trim() : "";
+    if (!options.isPinned && rawContent && rawContent !== "📊") {
+      components.push(new TextDisplayBuilder().setContent(rawContent));
+    }
+    const header = options.isPinned ? "## 📌 Game Status — Live Status" : "## 📊 Game Status";
+    const container = new ContainerBuilder().addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(header)
+    );
+    if (Array.isArray(options.statusComponents) && options.statusComponents.length > 0) {
+      container.addActionRowComponents(...options.statusComponents);
+    }
+    components.push(container);
+    return {
+      components,
+      files: [],
+      flags: MessageFlags.IsComponentsV2,
+    };
+  };
   Formatter.playerSecretHandAndImages = async () => ({ embeds: [], attachments: [] });
   Formatter.playerSecretTokens = async () => null;
   Formatter.genericCardZoneDisplay = async () => null;
@@ -424,10 +451,17 @@ function createHarness({
     },
     send: async (payload) => {
       sendCalls.push(payload);
-      if (
+      const isLegacyPin =
         typeof payload.content === "string" &&
-        payload.content.startsWith("📌 Live game status")
-      ) {
+        payload.content.startsWith("📌 Live game status");
+      const isV2Pin =
+        payload.flags === MessageFlags.IsComponentsV2 &&
+        String(replyContent(payload) || "").includes("Live Status");
+      if (isLegacyPin || isV2Pin) {
+        if (isV2Pin) {
+          pinMessage.flags = { has: (flag) => flag === MessageFlags.IsComponentsV2 };
+          pinMessage.components = payload.components || [];
+        }
         return pinMessage;
       }
       return { id: "chat-1" };
