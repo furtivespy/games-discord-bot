@@ -1292,9 +1292,10 @@ body::before {
   z-index: 30;
 }
 
-/* Raise the hovered (or keyboard-focused) deck so Deal/Draw sit above a sibling. Do not zoom. */
+/* Raise the hovered, tapped, or keyboard-focused deck so Deal/Draw sit above a sibling. Do not zoom. */
 .deck-tile:hover,
-.deck-tile:has(:focus-visible) {
+.deck-tile:has(:focus-visible),
+.deck-tile.is-actions-open {
   z-index: 30;
 }
 
@@ -1414,17 +1415,27 @@ body::before {
   gap: 0.18rem;
   padding: 0.45rem 0.6rem;
   border-radius: 14px;
-  border: 1px solid var(--accent-brass);
-  background: color-mix(in srgb, var(--surface-felt-deep) 92%, var(--surface-shadow-base));
+  border: 1.5px dashed rgba(201, 162, 39, 0.85);
+  background: rgba(19, 41, 32, 0.72);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
   color: var(--text-primary);
   text-align: center;
   pointer-events: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .card-drop-zone.is-over {
+  border-style: solid;
   border-color: var(--accent-brass-bright);
-  background: color-mix(in srgb, var(--surface-felt-mid) 74%, var(--surface-felt-deep));
-  box-shadow: var(--shadow-card);
+  background: rgba(42, 83, 70, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(243, 217, 140, 0.55),
+    0 0 18px rgba(201, 162, 39, 0.45),
+    var(--shadow-card);
 }
 
 .card-drop-label {
@@ -1433,6 +1444,7 @@ body::before {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
 }
 
 .card-drop-detail {
@@ -1440,6 +1452,13 @@ body::before {
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-muted);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-drop-zone {
+    transition: none;
+  }
 }
 
 .card-tile.snapping .card-face {
@@ -1496,16 +1515,24 @@ body::before {
   display: flex;
   flex-direction: column;
   gap: 0.22rem;
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0.78;
+  pointer-events: auto;
   transition: opacity 0.12s ease;
   z-index: 2;
 }
 
 .deck-tile:hover .deck-actions,
-.deck-tile:has(:focus-visible) .deck-actions {
+.deck-tile:has(:focus-visible) .deck-actions,
+.deck-tile.is-actions-open .deck-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .deck-actions {
+    opacity: 0.95;
+    pointer-events: auto;
+  }
 }
 
 .deck-action {
@@ -1517,9 +1544,18 @@ body::before {
   padding: 0.3rem 0.44rem;
   border-radius: 0.44rem;
   border: 1px solid var(--border-strong);
-  background: var(--surface-overlay-strong);
+  background: var(--surface-overlay);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   color: var(--accent-brass-soft);
   cursor: pointer;
+}
+
+.deck-tile:hover .deck-action,
+.deck-tile:has(:focus-visible) .deck-action,
+.deck-tile.is-actions-open .deck-action {
+  border-color: var(--accent-brass-bright);
+  background: var(--surface-overlay-strong);
 }
 
 .deck-action:hover,
@@ -2484,23 +2520,25 @@ body::before {
 }
 
 .drawer-dock {
-  position: fixed;
-  right: 0.85rem;
-  bottom: 0.85rem;
-  z-index: 60;
+  margin-top: auto;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-hairline);
   display: flex;
-  flex-direction: row;
-  align-items: flex-end;
-  gap: 0.5rem;
-  pointer-events: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.drawer-dock:not(:has(> :not([hidden]))) {
+  display: none;
 }
 
 .chat-widget,
 .feedback-widget {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  pointer-events: none;
+  align-items: flex-start;
+  flex: 1 1 auto;
 }
 
 .chat-widget[hidden],
@@ -2514,13 +2552,18 @@ body::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.35rem;
-  height: 2.35rem;
-  padding: 0.35rem;
-  border-radius: 10px;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.15rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: 999px;
   border: 1px solid var(--border-control);
   background: var(--surface-control-elevated);
   color: var(--accent-brass-bright);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   box-shadow: var(--shadow-card);
   cursor: pointer;
   transition:
@@ -2536,9 +2579,15 @@ body::before {
 
 .chat-toggle svg,
 .feedback-toggle svg {
-  width: 100%;
-  height: 100%;
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
   display: block;
+}
+
+.drawer-toggle-label {
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .chat-toggle:hover,
@@ -2563,8 +2612,9 @@ body::before {
 .chat-drawer,
 .feedback-drawer {
   position: fixed;
-  right: 0.85rem;
-  bottom: 3.65rem;
+  left: 0.85rem;
+  bottom: 3.75rem;
+  z-index: 60;
   width: min(20rem, calc(100vw - 1.7rem));
   box-sizing: border-box;
   padding: 0.85rem 0.95rem 0.9rem;
@@ -2576,7 +2626,7 @@ body::before {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translateX(calc(100% + 1.5rem));
+  transform: translateY(0.75rem);
   transition:
     transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 160ms ease,
@@ -2588,11 +2638,22 @@ body::before {
   pointer-events: auto;
   opacity: 1;
   visibility: visible;
-  transform: translateX(0);
+  transform: translateY(0);
   transition:
     transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 160ms ease,
     visibility 0s linear 0s;
+}
+
+@media (max-width: 920px) {
+  .drawer-dock {
+    margin-top: 0;
+  }
+
+  .chat-drawer,
+  .feedback-drawer {
+    bottom: 0.85rem;
+  }
 }
 
 .chat-header,

@@ -145,6 +145,7 @@ import {
   applyPileBackImage,
   asRecordList,
   autoSelectGameId,
+  clearOpenDeckActions,
   deckActionsFor,
   deckCountLabel,
   deckNavDirectionFromDataset,
@@ -157,6 +158,7 @@ import {
   rotateDeckWindow,
   syncCustomDiceSelect,
   tablePlayersInSeatOrder,
+  toggleDeckActionsTile,
   tricksCountLabel,
   suitColorClass,
   suitGlyph,
@@ -193,6 +195,7 @@ let trickDialogBound = false;
 let lastTricksSnapshot: SnapshotTricks | null = null;
 let lastSeatedPlayers: OtherPlayer[] = [];
 let deckNavBound = false;
+let deckActionDismissBound = false;
 let diceToolbarBound = false;
 let diceRollInFlight = false;
 let diceScene: DiceSceneController | null = null;
@@ -962,6 +965,7 @@ function handCardDropHooks(card: SnapshotCard): Pick<
     },
     onDragMove: (ctx) => {
       closeDockedBoardInspect();
+      clearOpenDeckActions(document.getElementById("decks"));
       dragZones = collectDropZones(document);
       paintDropZones(document, dragZones, dropZoneAtPoint(dragZones, ctx.point)?.id ?? null);
     },
@@ -1065,6 +1069,7 @@ function onDeckActionButtonClick(event: Event) {
   const target = event.currentTarget as HTMLElement | null;
   const parsed = deckActionFromDataset(target?.dataset);
   target?.blur?.();
+  clearOpenDeckActions(document.getElementById("decks"));
   if (!parsed) return;
   openActionDialog(parsed.action, parsed.deckName);
 }
@@ -1754,6 +1759,11 @@ function renderPileTile(
     count.textContent = deckCountLabel(deck.remaining, deck.total);
     face.append(name, count);
     tile.append(face, renderDeckActions(deck));
+    tile.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.(".deck-action")) return;
+      toggleDeckActionsTile(document.getElementById("decks"), tile);
+    });
   }
   return tile;
 }
@@ -1798,8 +1808,23 @@ function bindDeckNav() {
   document.getElementById("deck-nav-next")?.addEventListener("click", onDeckNavClick);
 }
 
+function bindDeckActionDismiss() {
+  if (deckActionDismissBound) return;
+  deckActionDismissBound = true;
+  document.addEventListener("pointerdown", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.(".deck-tile:not(.discard-tile)")) return;
+    clearOpenDeckActions(document.getElementById("decks"));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    clearOpenDeckActions(document.getElementById("decks"));
+  });
+}
+
 function renderDecks(config: EmbeddedConfig, decks: SnapshotDeck[] | undefined) {
   bindDeckNav();
+  bindDeckActionDismiss();
   const list = asRecordList<SnapshotDeck>(decks);
   lastDeckRender = { config, decks: list };
   deckWindowStartIndex = deckWindowStart(deckWindowStartIndex, list.length);
