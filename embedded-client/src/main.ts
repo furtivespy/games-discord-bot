@@ -55,6 +55,7 @@ import {
   type SnapshotRefreshResult,
   type VersionPollResult,
 } from "./snapshotPoll";
+import { applyHandFanLayout } from "./handFan";
 import {
   CARD_ENTERING_CLASS,
   CARD_ENTER_MS,
@@ -1593,17 +1594,39 @@ function renderCards(
     const dockAboveHand = containerId === "board-cards";
     if (enableInspectNav) sequence.push({ card, imageSrc, tile, handActions, dockAboveHand });
     if (cardId) {
+      const openInspect = () =>
+        openCardInspect(card, imageSrc, tile, enableInspectNav ? sequence : undefined, {
+          handActions,
+          dockAboveHand,
+        });
       const hooks: CardDropHooks = {
-        onInspect: () =>
-          openCardInspect(card, imageSrc, tile, enableInspectNav ? sequence : undefined, {
-            handActions,
-            dockAboveHand,
-          }),
+        onInspect: openInspect,
       };
-      if (handActions) Object.assign(hooks, handCardDropHooks(card));
+      if (handActions) {
+        tile.setAttribute("tabindex", "0");
+        Object.assign(hooks, handCardDropHooks(card));
+        tile.addEventListener("keydown", (event) => {
+          if (
+            event.repeat ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          ) {
+            return;
+          }
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openInspect();
+          }
+        });
+      }
       enableCardDrag(tile, cardId, positions, hooks);
     }
     container.append(tile);
+  }
+  if (containerId === "hand-cards") {
+    applyHandFanLayout(container);
   }
 }
 
@@ -2224,6 +2247,7 @@ function applySnapshot(
     }
   }
   setTableVisible(true);
+  applyHandFanLayout(document.getElementById("hand-cards"));
   if (!optimistic) {
     startSnapshotPolling(appliedVersion);
   }
@@ -2904,6 +2928,7 @@ function ensureUtilityDrawerBound() {
     feedbackContextResizeBound = true;
     window.addEventListener("resize", () => {
       updateFeedbackContext();
+      applyHandFanLayout(document.getElementById("hand-cards"));
     });
   }
 }

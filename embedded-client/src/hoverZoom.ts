@@ -341,13 +341,32 @@ export function enableHoverZoomClamp(tile: HTMLElement) {
     }, SNAP_BACK_DURATION_MS + 80);
   }
 
+  let hovered = false;
+  let focused = false;
+
   tile.addEventListener("pointerenter", () => {
+    hovered = true;
     apply();
     startLayoutListeners();
   });
   tile.addEventListener("pointerleave", () => {
-    stopLayoutListeners();
-    clearHoverShift(tile);
+    hovered = false;
+    if (!focused) {
+      stopLayoutListeners();
+      clearHoverShift(tile);
+    }
+  });
+  tile.addEventListener("focus", () => {
+    focused = true;
+    apply();
+    startLayoutListeners();
+  });
+  tile.addEventListener("blur", () => {
+    focused = false;
+    if (!hovered) {
+      stopLayoutListeners();
+      clearHoverShift(tile);
+    }
   });
   tile.addEventListener("pointerup", afterPointerRelease);
   tile.addEventListener("pointercancel", afterPointerRelease);
