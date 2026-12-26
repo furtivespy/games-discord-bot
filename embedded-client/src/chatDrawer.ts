@@ -19,15 +19,9 @@ export type ChatSubmitResult =
   | { ok: false; message: string };
 
 export type ChatDrawerController = {
-  setVisible: (visible: boolean) => void;
-  setOpen: (open: boolean) => void;
-  isOpen: () => boolean;
+  focusInput: () => void;
   clearStatus: () => void;
   reset: () => void;
-};
-
-export type ChatDrawerOptions = {
-  onOpen?: () => void;
 };
 
 export function validateChatInput(raw: unknown): ChatValidation {
@@ -68,13 +62,8 @@ export function chatErrorMessage(
 
 export function bindChatDrawer(
   doc: Document,
-  onSubmit: (text: string) => Promise<ChatSubmitResult>,
-  options: ChatDrawerOptions = {}
+  onSubmit: (text: string) => Promise<ChatSubmitResult>
 ): ChatDrawerController {
-  const widget = doc.getElementById("chat-widget");
-  const toggle = doc.getElementById("chat-toggle") as HTMLButtonElement | null;
-  const drawer = doc.getElementById("chat-drawer");
-  const closeBtn = doc.getElementById("chat-close") as HTMLButtonElement | null;
   const form = doc.getElementById("chat-form") as HTMLFormElement | null;
   const input = doc.getElementById("chat-input") as HTMLTextAreaElement | null;
   const submitBtn = doc.getElementById(
@@ -82,7 +71,6 @@ export function bindChatDrawer(
   ) as HTMLButtonElement | null;
   const statusEl = doc.getElementById("chat-status");
 
-  let open = false;
   let submitting = false;
   let submitSeq = 0;
 
@@ -100,38 +88,6 @@ export function bindChatDrawer(
     if (submitBtn) {
       submitBtn.disabled = next;
       submitBtn.textContent = next ? CHAT_SUBMITTING_LABEL : CHAT_SUBMIT_LABEL;
-    }
-  }
-
-  function setOpen(next: boolean, { restoreFocus = false } = {}) {
-    const wasOpen = open;
-    open = next;
-    if (next && !wasOpen) {
-      options.onOpen?.();
-    }
-    drawer?.classList.toggle("is-open", next);
-    widget?.classList.toggle("is-open", next);
-    toggle?.setAttribute("aria-expanded", next ? "true" : "false");
-    if (drawer) {
-      drawer.setAttribute("aria-hidden", next ? "false" : "true");
-      if (next) {
-        drawer.removeAttribute("inert");
-      } else {
-        drawer.setAttribute("inert", "");
-      }
-    }
-    if (next) {
-      input?.focus();
-    } else if (restoreFocus) {
-      toggle?.focus();
-    }
-  }
-
-  function setVisible(visible: boolean) {
-    if (!widget) return;
-    widget.hidden = !visible;
-    if (!visible && open) {
-      setOpen(false);
     }
   }
 
@@ -173,20 +129,6 @@ export function bindChatDrawer(
       });
   }
 
-  toggle?.addEventListener("click", () => {
-    setOpen(!open, { restoreFocus: false });
-  });
-
-  closeBtn?.addEventListener("click", () => {
-    setOpen(false, { restoreFocus: true });
-  });
-
-  doc.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !open) return;
-    event.preventDefault();
-    setOpen(false, { restoreFocus: true });
-  });
-
   input?.addEventListener("input", () => {
     setStatus(null);
   });
@@ -204,9 +146,7 @@ export function bindChatDrawer(
   });
 
   return {
-    setVisible,
-    setOpen: (next: boolean) => setOpen(next),
-    isOpen: () => open,
+    focusInput: () => input?.focus(),
     clearStatus: () => setStatus(null),
     reset,
   };

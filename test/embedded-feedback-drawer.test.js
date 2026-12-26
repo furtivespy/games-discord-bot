@@ -116,36 +116,18 @@ function makeFakeElement(tag = "div") {
 
 function makeFakeFeedbackDoc() {
   const elements = {
-    "feedback-widget": makeFakeElement("div"),
-    "feedback-toggle": makeFakeElement("button"),
-    "feedback-drawer": makeFakeElement("section"),
-    "feedback-close": makeFakeElement("button"),
     "feedback-form": makeFakeElement("form"),
     "feedback-input": makeFakeElement("textarea"),
     "feedback-submit": makeFakeElement("button"),
     "feedback-status": makeFakeElement("p"),
+    "feedback-context-chip": makeFakeElement("p"),
   };
-  elements["feedback-widget"].hidden = true;
   elements["feedback-status"].hidden = true;
-  elements["feedback-drawer"].setAttribute("aria-hidden", "true");
-  elements["feedback-drawer"].setAttribute("inert", "");
-  elements["feedback-toggle"].setAttribute("aria-expanded", "false");
+  elements["feedback-context-chip"].hidden = true;
 
-  const docListeners = new Map();
   const doc = {
     getElementById(id) {
       return elements[id] || null;
-    },
-    addEventListener(type, fn) {
-      if (!docListeners.has(type)) docListeners.set(type, []);
-      docListeners.get(type).push(fn);
-    },
-    dispatch(type, event = {}) {
-      const evt = { preventDefault() {}, ...event };
-      for (const fn of docListeners.get(type) || []) {
-        fn(evt);
-      }
-      return evt;
     },
   };
   return { doc, elements };
@@ -586,7 +568,7 @@ describe("embedded client feedback drawer", () => {
     );
   });
 
-  test("bindFeedbackDrawer toggles open/close, handles Escape, and submits feedback", async () => {
+  test("bindFeedbackDrawer handles focus, context chip, validation, submit, and error recovery", async () => {
     const { doc, elements } = makeFakeFeedbackDoc();
     const submitted = [];
     let nextResult = { ok: true };
@@ -596,18 +578,23 @@ describe("embedded client feedback drawer", () => {
       return nextResult;
     });
 
-    controller.setVisible(true);
-    expect(elements["feedback-widget"].hidden).toBe(false);
-    expect(controller.isOpen()).toBe(false);
-
-    // Click warning icon to open
-    elements["feedback-toggle"].dispatch("click");
-    expect(controller.isOpen()).toBe(true);
-    expect(elements["feedback-drawer"].classList.contains("is-open")).toBe(true);
-    expect(elements["feedback-drawer"].getAttribute("aria-hidden")).toBe("false");
-    expect(elements["feedback-drawer"].hasAttribute("inert")).toBe(false);
-    expect(elements["feedback-toggle"].getAttribute("aria-expanded")).toBe("true");
+    controller.focusInput();
     expect(elements["feedback-input"].focused).toBe(true);
+
+    // Context chip updates text and visibility
+    controller.setContext({
+      channelLabel: "#game-table",
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      snapshotVersion: "1234567890abcdef",
+    });
+    expect(controller.getContextText()).toBe(
+      "Channel: #game-table · 1280×800 · v12345678"
+    );
+    expect(elements["feedback-context-chip"].textContent).toBe(
+      "Channel: #game-table · 1280×800 · v12345678"
+    );
+    expect(elements["feedback-context-chip"].hidden).toBe(false);
 
     // Empty submit shows validation error
     elements["feedback-input"].value = "   ";
@@ -635,12 +622,8 @@ describe("embedded client feedback drawer", () => {
     expect(elements["feedback-status"].textContent).toBe("Server unavailable");
     expect(elements["feedback-status"].classList.contains("is-error")).toBe(true);
 
-    // Escape closes the drawer and restores focus to toggle
-    elements["feedback-toggle"].focused = false;
-    doc.dispatch("keydown", { key: "Escape" });
-    expect(controller.isOpen()).toBe(false);
-    expect(elements["feedback-drawer"].classList.contains("is-open")).toBe(false);
-    expect(elements["feedback-drawer"].hasAttribute("inert")).toBe(true);
-    expect(elements["feedback-toggle"].focused).toBe(true);
+    // Editing input clears status
+    elements["feedback-input"].dispatch("input");
+    expect(elements["feedback-status"].hidden).toBe(true);
   });
 });

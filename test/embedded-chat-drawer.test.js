@@ -32,7 +32,6 @@ const {
   chatErrorMessage,
   validateChatInput,
 } = require("../embedded-client/src/chatDrawer.ts");
-const { bindFeedbackDrawer } = require("../embedded-client/src/feedbackDrawer.ts");
 
 function jsonResponse(status, body) {
   return {
@@ -180,53 +179,19 @@ function makeFakeElement(tag = "div") {
   };
 }
 
-function makeFakeDrawersDoc() {
+function makeFakeChatDoc() {
   const elements = {
-    "chat-widget": makeFakeElement("div"),
-    "chat-toggle": makeFakeElement("button"),
-    "chat-drawer": makeFakeElement("section"),
-    "chat-close": makeFakeElement("button"),
     "chat-form": makeFakeElement("form"),
     "chat-input": makeFakeElement("textarea"),
     "chat-submit": makeFakeElement("button"),
     "chat-status": makeFakeElement("p"),
-    "feedback-widget": makeFakeElement("div"),
-    "feedback-toggle": makeFakeElement("button"),
-    "feedback-drawer": makeFakeElement("section"),
-    "feedback-close": makeFakeElement("button"),
-    "feedback-form": makeFakeElement("form"),
-    "feedback-input": makeFakeElement("textarea"),
-    "feedback-submit": makeFakeElement("button"),
-    "feedback-status": makeFakeElement("p"),
   };
-  elements["chat-widget"].hidden = true;
   elements["chat-status"].hidden = true;
   elements["chat-submit"].textContent = CHAT_SUBMIT_LABEL;
-  elements["chat-drawer"].setAttribute("aria-hidden", "true");
-  elements["chat-drawer"].setAttribute("inert", "");
-  elements["chat-toggle"].setAttribute("aria-expanded", "false");
 
-  elements["feedback-widget"].hidden = true;
-  elements["feedback-status"].hidden = true;
-  elements["feedback-drawer"].setAttribute("aria-hidden", "true");
-  elements["feedback-drawer"].setAttribute("inert", "");
-  elements["feedback-toggle"].setAttribute("aria-expanded", "false");
-
-  const docListeners = new Map();
   const doc = {
     getElementById(id) {
       return elements[id] || null;
-    },
-    addEventListener(type, fn) {
-      if (!docListeners.has(type)) docListeners.set(type, []);
-      docListeners.get(type).push(fn);
-    },
-    dispatch(type, event = {}) {
-      const evt = { preventDefault() {}, ...event };
-      for (const fn of docListeners.get(type) || []) {
-        fn(evt);
-      }
-      return evt;
     },
   };
   return { doc, elements };
@@ -977,8 +942,8 @@ describe("chat drawer client module", () => {
     );
   });
 
-  test("bindChatDrawer handles open/close, Escape, validation, submit, and error recovery", async () => {
-    const { doc, elements } = makeFakeDrawersDoc();
+  test("bindChatDrawer handles focus, validation, submit, Ctrl+Enter, and error recovery", async () => {
+    const { doc, elements } = makeFakeChatDoc();
     const submitted = [];
     let resolveSubmit;
 
@@ -989,13 +954,7 @@ describe("chat drawer client module", () => {
       });
     });
 
-    controller.setVisible(true);
-    expect(elements["chat-widget"].hidden).toBe(false);
-
-    elements["chat-toggle"].dispatch("click");
-    expect(controller.isOpen()).toBe(true);
-    expect(elements["chat-drawer"].classList.contains("is-open")).toBe(true);
-    expect(elements["chat-drawer"].hasAttribute("inert")).toBe(false);
+    controller.focusInput();
     expect(elements["chat-input"].focused).toBe(true);
 
     // Empty submit shows validation error
@@ -1030,15 +989,18 @@ describe("chat drawer client module", () => {
     expect(elements["chat-status"].textContent).toBe("Channel unavailable");
     expect(elements["chat-status"].classList.contains("is-error")).toBe(true);
 
-    // Escape closes drawer and restores focus to toggle
-    doc.dispatch("keydown", { key: "Escape" });
-    expect(controller.isOpen()).toBe(false);
-    expect(elements["chat-drawer"].hasAttribute("inert")).toBe(true);
-    expect(elements["chat-toggle"].focused).toBe(true);
+    // Editing input or calling clearStatus clears status message
+    elements["chat-input"].dispatch("input");
+    expect(elements["chat-status"].hidden).toBe(true);
+    elements["chat-input"].value = "";
+    elements["chat-form"].dispatch("submit");
+    expect(elements["chat-status"].hidden).toBe(false);
+    controller.clearStatus();
+    expect(elements["chat-status"].hidden).toBe(true);
   });
 
   test("reset clears draft and ignores stale in-flight completion across game switches", async () => {
-    const { doc, elements } = makeFakeDrawersDoc();
+    const { doc, elements } = makeFakeChatDoc();
     let resolveStale;
 
     const controller = bindChatDrawer(
@@ -1049,14 +1011,11 @@ describe("chat drawer client module", () => {
         })
     );
 
-    controller.setVisible(true);
-    controller.setOpen(true);
     elements["chat-input"].value = "Message for Game A";
     elements["chat-form"].dispatch("submit");
     expect(elements["chat-submit"].disabled).toBe(true);
 
     // Simulate switching games while Game A's POST is still in flight
-    controller.setVisible(false);
     controller.reset();
     expect(elements["chat-input"].value).toBe("");
     expect(elements["chat-submit"].disabled).toBe(false);
@@ -1064,8 +1023,6 @@ describe("chat drawer client module", () => {
     expect(elements["chat-status"].hidden).toBe(true);
 
     // Game B opens and player starts typing a new draft
-    controller.setVisible(true);
-    controller.setOpen(true);
     elements["chat-input"].value = "Draft for Game B";
 
     // Stale Game A request finishes — must NOT clear Game B's draft or write status
@@ -1076,75 +1033,20 @@ describe("chat drawer client module", () => {
     expect(elements["chat-submit"].disabled).toBe(false);
   });
 
-  test("only one bottom-right pull-out drawer can be open at a time", () => {
-    const { doc, elements } = makeFakeDrawersDoc();
-    let feedbackController;
-    const chatController = bindChatDrawer(
-      doc,
-      async () => ({ ok: true }),
-      { onOpen: () => feedbackController.setOpen(false) }
-    );
-    feedbackController = bindFeedbackDrawer(
-      doc,
-      async () => ({ ok: true }),
-      { onOpen: () => chatController.setOpen(false) }
-    );
-
-    chatController.setVisible(true);
-    feedbackController.setVisible(true);
-
-    // Open chat drawer
-    elements["chat-toggle"].dispatch("click");
-    expect(chatController.isOpen()).toBe(true);
-    expect(feedbackController.isOpen()).toBe(false);
-
-    // Opening feedback drawer closes chat drawer
-    elements["feedback-toggle"].dispatch("click");
-    expect(feedbackController.isOpen()).toBe(true);
-    expect(chatController.isOpen()).toBe(false);
-    expect(elements["chat-drawer"].classList.contains("is-open")).toBe(false);
-    expect(elements["chat-toggle"].getAttribute("aria-expanded")).toBe("false");
-
-    // Opening chat drawer closes feedback drawer
-    elements["chat-toggle"].dispatch("click");
-    expect(chatController.isOpen()).toBe(true);
-    expect(feedbackController.isOpen()).toBe(false);
-    expect(elements["feedback-drawer"].classList.contains("is-open")).toBe(
-      false
-    );
-    expect(elements["feedback-toggle"].getAttribute("aria-expanded")).toBe(
-      "false"
-    );
-  });
-
-  test("embedded-client/index.html renders chat drawer alongside feedback drawer inside the sidebar footer with pill labels", () => {
+  test("embedded-client/index.html renders unified utility drawer with chat and feedback panels and required button text", () => {
     const html = fs.readFileSync(
       path.join(__dirname, "..", "embedded-client", "index.html"),
       "utf8"
     );
-    const css = fs.readFileSync(
-      path.join(__dirname, "..", "embedded-client", "src", "style.css"),
-      "utf8"
-    );
-    expect(html).toContain('id="drawer-dock"');
-    expect(html).toContain('id="chat-widget"');
-    expect(html).toContain('id="chat-toggle"');
+    expect(html).toContain('id="utility-dock"');
+    expect(html).toContain('id="utility-rail"');
+    expect(html).toContain('id="utility-tab-chat"');
+    expect(html).toContain('id="utility-panel-chat"');
     expect(html).toContain('id="chat-drawer"');
     expect(html).toContain('id="chat-input"');
     expect(html).toContain(">Send message to chat</button>");
-    expect(html).toContain('id="feedback-widget"');
-    expect(html).toContain('<span class="drawer-toggle-label">Chat</span>');
-    expect(html).toContain('<span class="drawer-toggle-label">Feedback</span>');
-
-    const sidePanelStart = html.indexOf('<aside id="side-panel">');
-    const sidePanelEnd = html.indexOf("</aside>", sidePanelStart);
-    const dockIndex = html.indexOf('id="drawer-dock"');
-    expect(sidePanelStart).toBeGreaterThan(-1);
-    expect(dockIndex).toBeGreaterThan(sidePanelStart);
-    expect(dockIndex).toBeLessThan(sidePanelEnd);
-
-    const dockRule = css.match(/\.drawer-dock\s*\{[^}]*\}/)?.[0] || "";
-    expect(dockRule).not.toMatch(/position:\s*fixed/);
-    expect(dockRule).toMatch(/margin-top:\s*auto/);
+    expect(html).toContain('id="utility-tab-bug"');
+    expect(html).toContain('id="utility-panel-bug"');
+    expect(html).toContain('id="feedback-drawer"');
   });
 });

@@ -16,15 +16,66 @@ export type FeedbackSubmitResult =
   | { ok: true }
   | { ok: false; message: string };
 
-export type FeedbackDrawerController = {
-  setVisible: (visible: boolean) => void;
-  setOpen: (open: boolean) => void;
-  isOpen: () => boolean;
+export type FeedbackContextInfo = {
+  channelLabel?: string | null;
+  channelId?: string | null;
+  viewportWidth?: number | null;
+  viewportHeight?: number | null;
+  snapshotVersion?: string | null;
 };
 
-export type FeedbackDrawerOptions = {
-  onOpen?: () => void;
+export type FeedbackDrawerController = {
+  focusInput: () => void;
+  setContext: (context: FeedbackContextInfo) => void;
+  getContextText: () => string;
 };
+
+export function formatFeedbackContextChip(info: FeedbackContextInfo): string {
+  const parts: string[] = [];
+  const label =
+    typeof info.channelLabel === "string" ? info.channelLabel.trim() : "";
+  const channelId =
+    typeof info.channelId === "string" ? info.channelId.trim() : "";
+  if (label) {
+    parts.push(`Channel: ${label}`);
+  } else if (channelId) {
+    parts.push(`Channel: ${channelId}`);
+  } else {
+    parts.push("No active game");
+  }
+
+  const width =
+    typeof info.viewportWidth === "number" && Number.isFinite(info.viewportWidth)
+      ? Math.round(info.viewportWidth)
+      : 0;
+  const height =
+    typeof info.viewportHeight === "number" && Number.isFinite(info.viewportHeight)
+      ? Math.round(info.viewportHeight)
+      : 0;
+  if (width > 0 && height > 0) {
+    parts.push(`${width}×${height}`);
+  }
+
+  const version =
+    typeof info.snapshotVersion === "string" ? info.snapshotVersion.trim() : "";
+  parts.push(version ? `v${version.slice(0, 8)}` : "v—");
+
+  return parts.join(" · ");
+}
+
+export function appendFeedbackContext(
+  text: string,
+  contextText: string
+): string {
+  const cleanText = text.trim();
+  const cleanContext = contextText.trim();
+  if (!cleanContext) return cleanText;
+  const suffix = ` [${cleanContext}]`;
+  if (cleanText.length + suffix.length <= FEEDBACK_MAX_LENGTH) {
+    return `${cleanText}${suffix}`;
+  }
+  return cleanText;
+}
 
 export function validateFeedbackInput(raw: unknown): FeedbackValidation {
   if (typeof raw !== "string") {
@@ -61,17 +112,8 @@ export function feedbackErrorMessage(
 
 export function bindFeedbackDrawer(
   doc: Document,
-  onSubmit: (text: string) => Promise<FeedbackSubmitResult>,
-  options: FeedbackDrawerOptions = {}
+  onSubmit: (text: string) => Promise<FeedbackSubmitResult>
 ): FeedbackDrawerController {
-  const widget = doc.getElementById("feedback-widget");
-  const toggle = doc.getElementById(
-    "feedback-toggle"
-  ) as HTMLButtonElement | null;
-  const drawer = doc.getElementById("feedback-drawer");
-  const closeBtn = doc.getElementById(
-    "feedback-close"
-  ) as HTMLButtonElement | null;
   const form = doc.getElementById("feedback-form") as HTMLFormElement | null;
   const input = doc.getElementById(
     "feedback-input"
@@ -80,9 +122,18 @@ export function bindFeedbackDrawer(
     "feedback-submit"
   ) as HTMLButtonElement | null;
   const statusEl = doc.getElementById("feedback-status");
+  const contextEl = doc.getElementById("feedback-context-chip");
 
-  let open = false;
   let submitting = false;
+  let contextText = "";
+
+  function setContext(info: FeedbackContextInfo) {
+    contextText = formatFeedbackContextChip(info);
+    if (contextEl) {
+      contextEl.textContent = contextText;
+      contextEl.hidden = !contextText;
+    }
+  }
 
   function setStatus(message: string | null, isError = false) {
     if (!statusEl) return;
@@ -100,52 +151,6 @@ export function bindFeedbackDrawer(
       submitBtn.textContent = next ? "Submitting…" : "Submit";
     }
   }
-
-  function setOpen(next: boolean, { restoreFocus = false } = {}) {
-    const wasOpen = open;
-    open = next;
-    if (next && !wasOpen) {
-      options.onOpen?.();
-    }
-    drawer?.classList.toggle("is-open", next);
-    widget?.classList.toggle("is-open", next);
-    toggle?.setAttribute("aria-expanded", next ? "true" : "false");
-    if (drawer) {
-      drawer.setAttribute("aria-hidden", next ? "false" : "true");
-      if (next) {
-        drawer.removeAttribute("inert");
-      } else {
-        drawer.setAttribute("inert", "");
-      }
-    }
-    if (next) {
-      input?.focus();
-    } else if (restoreFocus) {
-      toggle?.focus();
-    }
-  }
-
-  function setVisible(visible: boolean) {
-    if (!widget) return;
-    widget.hidden = !visible;
-    if (!visible && open) {
-      setOpen(false);
-    }
-  }
-
-  toggle?.addEventListener("click", () => {
-    setOpen(!open, { restoreFocus: false });
-  });
-
-  closeBtn?.addEventListener("click", () => {
-    setOpen(false, { restoreFocus: true });
-  });
-
-  doc.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !open) return;
-    event.preventDefault();
-    setOpen(false, { restoreFocus: true });
-  });
 
   input?.addEventListener("input", () => {
     setStatus(null);
@@ -180,8 +185,8 @@ export function bindFeedbackDrawer(
   });
 
   return {
-    setVisible,
-    setOpen: (next: boolean) => setOpen(next),
-    isOpen: () => open,
+    focusInput: () => input?.focus(),
+    setContext,
+    getContextText: () => contextText,
   };
 }
