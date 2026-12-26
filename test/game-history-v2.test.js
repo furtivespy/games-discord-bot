@@ -336,7 +336,9 @@ describe("/game history Components V2 and pagination", () => {
         expect(totalComponents).toBeLessThanOrEqual(DiscordV2.MAX_V2_COMPONENTS);
 
         const { body } = getContainerParts(getContainerJson(payload));
-        expect(body).toContain("… and ");
+        expect(body).toStartWith("… and ");
+        expect(body).toContain("card #25");
+        expect(body).not.toContain("card #1 ");
         for (const line of body.split("\n")) {
           if (line.includes("<t:")) {
             expect(line).toMatch(/<t:\d+:R>/);
@@ -363,12 +365,20 @@ describe("/game history Components V2 and pagination", () => {
       expect(click.replies[0].content).toContain("No active game");
     });
 
-    // Unrelated or malformed customId -> returns false
+    // Unrelated customId -> returns false; malformed history:* -> ephemeral reply
     await withHarness(
       { gameData: createActiveGame({ history: makeHistoryEntries(5) }) },
       async (harness) => {
+        const unrelatedClick = createButtonInteraction(
+          harness,
+          "other:next:2::"
+        );
+        expect(
+          await History.handleButton(unrelatedClick.interaction, harness.client)
+        ).toBe(false);
+        expect(unrelatedClick.replies).toHaveLength(0);
+
         for (const badId of [
-          "other:next:2::",
           "history:jump:2::",
           "history:next:0::",
           "history:next:2:invalidcat:",
@@ -377,7 +387,10 @@ describe("/game history Components V2 and pagination", () => {
           const click = createButtonInteraction(harness, badId);
           expect(
             await History.handleButton(click.interaction, harness.client)
-          ).toBe(false);
+          ).toBe(true);
+          expect(click.replies).toHaveLength(1);
+          expect(click.replies[0].flags).toBe(MessageFlags.Ephemeral);
+          expect(click.replies[0].content).toContain("invalid or expired");
         }
 
         // Stale page 5 when only 1 page exists -> clamps to page 1

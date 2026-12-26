@@ -170,8 +170,17 @@ class History {
   }
 
   async handleButton(interaction, client) {
-    const parsed = this.parseHistoryButtonId(interaction?.customId);
-    if (!parsed) return false;
+    if (!this.isHistoryButton(interaction?.customId)) return false;
+
+    const parsed = this.parseHistoryButtonId(interaction.customId);
+    if (!parsed) {
+      await interaction.reply({
+        content:
+          "That history pagination button is invalid or expired. Please run `/game history` again.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
 
     const gameData = await GameHelper.getGameData(client, interaction);
 
@@ -280,10 +289,8 @@ class History {
       DiscordV2.MAX_V2_TEXT_CHARS - headerText.length
     );
     const bodyText =
-      DiscordV2.truncateLines(
-        formattedEntries.map((entry) => entry.line),
-        entriesBudget
-      ) || "No history entries to display for this page.";
+      this.formatEntriesWithinBudget(formattedEntries, entriesBudget) ||
+      "No history entries to display for this page.";
 
     const container = new ContainerBuilder()
       .setAccentColor(HISTORY_ACCENT_COLOR)
@@ -308,6 +315,31 @@ class History {
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [] },
     };
+  }
+
+  formatEntriesWithinBudget(formattedEntries, maxLength) {
+    if (!Array.isArray(formattedEntries) || formattedEntries.length === 0) {
+      return "";
+    }
+    const lines = formattedEntries.map((entry) =>
+      String(entry.line ?? "").replace(/\r?\n/g, " ")
+    );
+    const fullText = lines.join("\n");
+    if (fullText.length <= maxLength) {
+      return fullText;
+    }
+
+    // Keep the newest entries (bottom of page) when over budget so recent
+    // actions are never dropped off Page 1.
+    const newestFirst = [...lines].reverse();
+    const keptNewestFirst = DiscordV2.truncateLines(newestFirst, maxLength);
+    const keptLines = keptNewestFirst.split("\n");
+    const lastLine = keptLines[keptLines.length - 1];
+    if (lastLine?.startsWith("… and ")) {
+      const omittedLine = keptLines.pop();
+      return [omittedLine, ...keptLines.reverse()].join("\n");
+    }
+    return keptLines.reverse().join("\n");
   }
 
   buildHeaderText(
