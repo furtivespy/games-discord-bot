@@ -165,11 +165,11 @@ describe("clearCardEntrance and entrance CSS", () => {
       "utf8"
     );
     expect(css).toContain(
-      ".card-tile.card-entering:not(:hover):not(.dragging):not(.snapping) .card-face"
+      ".card-tile.card-entering:not(:hover):not(:focus-visible):not(.dragging):not(.snapping) .card-face"
     );
     expect(css).toContain("@keyframes card-enter");
     const reduced = css.match(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.card-tile\.card-entering:not\(:hover\):not\(\.dragging\):not\(\.snapping\) \.card-face \{([^}]+)\}/
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.card-tile\.card-entering:not\(:hover\):not\(:focus-visible\):not\(\.dragging\):not\(\.snapping\) \.card-face \{([^}]+)\}/
     );
     expect(reduced?.[1]).toContain("animation: none");
     expect(CARD_ENTER_MS).toBeGreaterThanOrEqual(260);

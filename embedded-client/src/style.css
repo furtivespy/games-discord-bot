@@ -1494,12 +1494,8 @@ body::before {
   transform: translateY(var(--fan-drop, 0px)) rotate(var(--fan-angle, 0deg));
 }
 
-.card-tile.card-entering:not(:hover):not(.dragging):not(.snapping) .card-face {
+.card-tile.card-entering:not(:hover):not(:focus-visible):not(.dragging):not(.snapping) .card-face {
   animation: card-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.hand-fan .card-tile.card-entering:focus-visible .card-face {
-  animation: none;
 }
 
 @keyframes card-enter {
@@ -1514,7 +1510,7 @@ body::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-tile.card-entering:not(:hover):not(.dragging):not(.snapping) .card-face {
+  .card-tile.card-entering:not(:hover):not(:focus-visible):not(.dragging):not(.snapping) .card-face {
     animation: none;
   }
 }

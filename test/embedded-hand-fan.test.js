@@ -246,8 +246,8 @@ describe("hover zoom focus support and CSS contracts", () => {
     expect(css).toMatch(
       /\.hand-fan \.card-tile:focus-visible:not\(\.dragging\):not\(\.snapping\) \.card-face\s*\{[^}]*translateY\(-38px\)[^}]*scale\(var\(--card-hover-scale\)\)/
     );
-    expect(css).toMatch(
-      /\.hand-fan \.card-tile\.card-entering:focus-visible \.card-face\s*\{[^}]*animation:\s*none/
+    expect(css).toContain(
+      ".card-tile.card-entering:not(:hover):not(:focus-visible):not(.dragging):not(.snapping) .card-face"
     );
     expect(css).toMatch(
       /\.hand-fan \.card-tile\.snapping \.card-face\s*\{[^}]*rotate\(var\(--fan-angle, 0deg\)\)/
@@ -332,8 +332,16 @@ describe("hand fan browser layout and focus-vs-drag regression", () => {
       const lastFace = tiles[11].querySelector(".card-face");
       const firstRest = parseMatrix(getComputedStyle(firstFace).transform);
       const lastRest = parseMatrix(getComputedStyle(lastFace).transform);
-      const firstRect = tiles[0].getBoundingClientRect();
-      const lastRect = tiles[11].getBoundingClientRect();
+      const firstFaceRect = firstFace.getBoundingClientRect();
+      const lastFaceRect = lastFace.getBoundingClientRect();
+
+      // Verify focused entering hand card suppresses card-enter animation.
+      tiles[1].classList.add("card-entering");
+      tiles[1].focus({ focusVisible: true });
+      const focusedEnteringAnim = getComputedStyle(
+        tiles[1].querySelector(".card-face")
+      ).animationName;
+      tiles[1].classList.remove("card-entering");
 
       // Simulate a focused outer card with hover-shift, then start dragging it.
       tiles[0].style.setProperty("--hover-shift-x", "42px");
@@ -348,10 +356,11 @@ describe("hand fan browser layout and focus-vs-drag regression", () => {
         body: JSON.stringify({
           tableLeft: tableRect.left,
           tableRight: tableRect.right,
-          firstLeft: firstRect.left,
-          lastRight: lastRect.right,
+          firstFaceLeft: firstFaceRect.left,
+          lastFaceRight: lastFaceRect.right,
           firstRestB: firstRest.b,
           lastRestB: lastRest.b,
+          focusedEnteringAnim,
           draggingE: draggingMatrix.e,
           draggingB: draggingMatrix.b,
         }),
@@ -419,10 +428,11 @@ describe("hand fan browser layout and focus-vs-drag regression", () => {
         ),
       ]);
 
-      expect(result.firstLeft).toBeGreaterThanOrEqual(result.tableLeft - 1);
-      expect(result.lastRight).toBeLessThanOrEqual(result.tableRight + 1);
+      expect(result.firstFaceLeft).toBeGreaterThanOrEqual(result.tableLeft - 1);
+      expect(result.lastFaceRight).toBeLessThanOrEqual(result.tableRight + 1);
       expect(result.firstRestB).toBeLessThan(-0.05);
       expect(result.lastRestB).toBeGreaterThan(0.05);
+      expect(result.focusedEnteringAnim).toBe("none");
       expect(Math.abs(result.draggingB)).toBeLessThan(0.001);
       expect(Math.abs(result.draggingE)).toBeLessThan(0.5);
     },
