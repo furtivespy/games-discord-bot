@@ -4,10 +4,15 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
+  ContainerBuilder,
+  MessageFlags,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
 } = require("discord.js");
 const { nanoid } = require("nanoid");
 const GameDB = require("../../db/anygame");
+const DiscordV2 = require("../DiscordV2");
 const GameHelper = require("../GlobalGameHelper");
 const DiceRolls = require("./diceRolls");
 
@@ -16,9 +21,9 @@ const MAX_POOL_DICE = 20;
 const MAX_POOL_NAME_LENGTH = 64;
 const MAX_STANDARD_SIDES = 1000;
 const MIN_STANDARD_SIDES = 2;
-const MAX_EMBED_TITLE_LENGTH = 256;
-const MAX_EMBED_FIELD_VALUE_LENGTH = 1024;
-const MAX_EMBED_FOOTER_LENGTH = 2048;
+const MAX_POOL_HEADER_LENGTH = 256;
+const MAX_ZONE_TEXT_LENGTH = 1024;
+const MAX_POOL_FOOTER_LENGTH = 256;
 const DICEPOOL_EMBED_COLOR = 0x3f0542;
 const DICEPOOL_BUTTON_PREFIX = "dicepool:";
 
@@ -942,7 +947,7 @@ function truncateText(text, maxLength) {
   return `${str.slice(0, maxLength - 3)}...`;
 }
 
-function formatZoneFieldValue(dice) {
+function formatZoneFieldValue(dice, maxLength = MAX_ZONE_TEXT_LENGTH) {
   if (dice.length === 0) return "*Empty*";
   const lines = dice.map((d) => {
     const base = formatDieShort(d);
@@ -956,11 +961,11 @@ function formatZoneFieldValue(dice) {
   const sumSuffix = sum != null && dice.length > 1 ? `\nSum: **${sum}**` : "";
   const sep = "  •  ";
   const full = `${lines.join(sep)}${sumSuffix}`;
-  if (full.length <= MAX_EMBED_FIELD_VALUE_LENGTH) {
+  if (full.length <= maxLength) {
     return full;
   }
 
-  const budget = Math.max(1, MAX_EMBED_FIELD_VALUE_LENGTH - sumSuffix.length);
+  const budget = Math.max(1, maxLength - sumSuffix.length);
   const kept = [];
   for (let i = 0; i < lines.length; i += 1) {
     const remainingAfter = lines.length - (i + 1);
@@ -979,23 +984,17 @@ function formatZoneFieldValue(dice) {
   if (kept.length > 0) {
     const remaining = lines.length - kept.length;
     const tail = remaining > 0 ? `${sep}*... (+${remaining} more)*` : "";
-    return truncateText(
-      `${kept.join(sep)}${tail}${sumSuffix}`,
-      MAX_EMBED_FIELD_VALUE_LENGTH
-    );
+    return truncateText(`${kept.join(sep)}${tail}${sumSuffix}`, maxLength);
   }
 
   const remaining = lines.length - 1;
   const tail = remaining > 0 ? `${sep}*... (+${remaining} more)*` : "";
   const firstBudget = Math.max(1, budget - tail.length);
   const truncatedFirst = truncateText(lines[0], firstBudget);
-  return truncateText(
-    `${truncatedFirst}${tail}${sumSuffix}`,
-    MAX_EMBED_FIELD_VALUE_LENGTH
-  );
+  return truncateText(`${truncatedFirst}${tail}${sumSuffix}`, maxLength);
 }
 
-function buildPoolEmbed(pool, { actorName } = {}) {
+function buildPoolContainer(pool, { actorName } = {}) {
   const dice = Array.isArray(pool?.dice) ? pool.dice : [];
   const zones =
     Array.isArray(pool?.zones) && pool.zones.length > 0
@@ -1006,44 +1005,90 @@ function buildPoolEmbed(pool, { actorName } = {}) {
   const keptDice = dice.filter((d) => d.zone === "kept");
   const platterDice = dice.filter((d) => d.zone === "platter");
 
-  const rollLabel =
-    pool.rollCount > 0 ? `Roll #${pool.rollCount}` : "Ready to roll";
-
-  const embed = new EmbedBuilder()
-    .setTitle(
-      truncateText(`🎲 ${pool.name} — ${rollLabel}`, MAX_EMBED_TITLE_LENGTH)
-    )
-    .setColor(DICEPOOL_EMBED_COLOR)
-    .addFields({
-      name: `Active (${activeDice.length})`,
-      value: formatZoneFieldValue(activeDice),
-      inline: false,
-    });
-
-  if (zones.includes("kept") || keptDice.length > 0) {
-    embed.addFields({
-      name: `Kept 🔒 (${keptDice.length})`,
-      value: formatZoneFieldValue(keptDice),
-      inline: false,
-    });
-  }
-
-  if (zones.includes("platter") || platterDice.length > 0) {
-    embed.addFields({
-      name: `Platter 🍽️ (${platterDice.length})`,
-      value: formatZoneFieldValue(platterDice),
-      inline: false,
-    });
-  }
+  const poolName =
+    typeof pool?.name === "string" && pool.name.trim()
+      ? pool.name.trim()
+      : "Dice Pool";
+  const rollCount = Number(pool?.rollCount) || 0;
+  const rollLabel = rollCount > 0 ? `Roll #${rollCount}` : "Ready to roll";
+  const headerText = truncateText(
+    `## 🎲 ${poolName} — ${rollLabel}`,
+    MAX_POOL_HEADER_LENGTH
+  );
 
   const cycleHint = zones.join(" → ");
   const footerParts = [`Click a die to cycle (${cycleHint})`];
   if (actorName) footerParts.unshift(`Updated by ${actorName}`);
-  embed.setFooter({
-    text: truncateText(footerParts.join(" • "), MAX_EMBED_FOOTER_LENGTH),
-  });
+  const footerText = truncateText(
+    `-# ${footerParts.join(" • ")}`,
+    MAX_POOL_FOOTER_LENGTH
+  );
 
-  return embed;
+  const zoneEntries = [
+    { heading: `**Active (${activeDice.length})**`, dice: activeDice },
+  ];
+  if (zones.includes("kept") || keptDice.length > 0) {
+    zoneEntries.push({
+      heading: `**Kept 🔒 (${keptDice.length})**`,
+      dice: keptDice,
+    });
+  }
+  if (zones.includes("platter") || platterDice.length > 0) {
+    zoneEntries.push({
+      heading: `**Platter 🍽️ (${platterDice.length})**`,
+      dice: platterDice,
+    });
+  }
+
+  const remainingTextBudget = Math.max(
+    0,
+    DiscordV2.MAX_V2_TEXT_CHARS - headerText.length - footerText.length
+  );
+  const perZoneBudget = Math.floor(remainingTextBudget / zoneEntries.length);
+
+  const container = new ContainerBuilder()
+    .setAccentColor(DICEPOOL_EMBED_COLOR)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText))
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    );
+
+  for (const entry of zoneEntries) {
+    const prefix = `${entry.heading}\n`;
+    const valueBudget = Math.min(
+      MAX_ZONE_TEXT_LENGTH,
+      Math.max(1, perZoneBudget - prefix.length)
+    );
+    const zoneText = truncateText(
+      `${prefix}${formatZoneFieldValue(entry.dice, valueBudget)}`,
+      perZoneBudget
+    );
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(zoneText)
+    );
+  }
+
+  const rows = buildPoolComponents(pool);
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+    .addActionRowComponents(...rows)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(footerText));
+
+  return container;
+}
+
+function buildPoolPayload(pool, { actorName } = {}) {
+  return {
+    components: [buildPoolContainer(pool, { actorName })],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
+  };
 }
 
 function buttonLabelForDie(die) {
@@ -1158,7 +1203,8 @@ module.exports = {
   POOL_PRESETS,
   VALID_ZONES,
   buildPoolComponents,
-  buildPoolEmbed,
+  buildPoolContainer,
+  buildPoolPayload,
   colorEmoji,
   createPool,
   cycleDieZone,

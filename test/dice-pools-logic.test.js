@@ -1,7 +1,9 @@
 "use strict";
 
 const { describe, expect, test } = require("bun:test");
+const { ComponentType, MessageFlags } = require("discord.js");
 const GameDB = require("../db/anygame");
+const DiscordV2 = require("../modules/DiscordV2");
 const DicePools = require("../modules/gameLogic/dicePools");
 const { createActiveGame, createPlayer } = require("./helpers/harness");
 
@@ -222,27 +224,72 @@ describe("dicePools pure game logic", () => {
     expect(noActive.error).toBe("no_active_dice");
   });
 
-  test("buildPoolEmbed and buildPoolComponents produce valid Discord tray UI", () => {
+  test("buildPoolPayload and buildPoolContainer produce a unified Components V2 tray", () => {
     const game = createActiveGame();
     const { pool } = DicePools.createPool(game, { preset: "yahtzee", actor });
     DicePools.rollActive(game, { poolNameOrId: pool.id, actor, rng: makeRng([0.0, 0.5, 0.99]) });
     DicePools.moveDice(game, { poolNameOrId: pool.id, selectors: "2", targetZone: "kept", actor });
 
-    const embed = DicePools.buildPoolEmbed(pool, { actorName: "Alice" }).toJSON();
-    expect(embed.title).toContain("Yahtzee");
-    expect(embed.title).toContain("Roll #1");
-    expect(embed.fields.length).toBe(2);
+    const payload = DicePools.buildPoolPayload(pool, { actorName: "Alice" });
+    expect(payload.flags).toBe(MessageFlags.IsComponentsV2);
+    expect(payload.content).toBeUndefined();
+    expect(payload.embeds).toBeUndefined();
+    expect(payload.allowedMentions).toEqual({ parse: [] });
+    expect(payload.components).toHaveLength(1);
 
-    const rows = DicePools.buildPoolComponents(pool);
-    expect(rows).toHaveLength(2); // 5 dice in row 1 + action row 2
-    const actionRow = rows[1].toJSON();
-    expect(actionRow.components.map((c) => c.custom_id)).toEqual([
+    const containerJson = payload.components[0].toJSON();
+    expect(containerJson.type).toBe(ComponentType.Container);
+    expect(containerJson.accent_color).toBe(DicePools.DICEPOOL_EMBED_COLOR);
+
+    const textDisplays = containerJson.components
+      .filter((c) => c.type === ComponentType.TextDisplay)
+      .map((c) => c.content);
+    expect(textDisplays[0]).toContain("Yahtzee");
+    expect(textDisplays[0]).toContain("Roll #1");
+    expect(textDisplays.some((t) => t.startsWith("**Active (4)**"))).toBe(true);
+    expect(textDisplays.some((t) => t.startsWith("**Kept 🔒 (1)**"))).toBe(true);
+    expect(textDisplays.at(-1)).toContain("Updated by Alice");
+    expect(textDisplays.at(-1)).toContain("active → kept");
+
+    const actionRows = containerJson.components.filter(
+      (c) => c.type === ComponentType.ActionRow
+    );
+    expect(actionRows).toHaveLength(2); // 5 dice in row 1 + action row 2
+    expect(actionRows[1].components.map((c) => c.custom_id)).toEqual([
       `dicepool:roll:${pool.id}`,
       `dicepool:reset:${pool.id}`,
     ]);
+    expect(DiscordV2.countV2Components(payload.components)).toBeLessThanOrEqual(
+      DiscordV2.MAX_V2_COMPONENTS
+    );
+    expect(
+      DiscordV2.countV2TextDisplayChars(payload.components)
+    ).toBeLessThanOrEqual(DiscordV2.MAX_V2_TEXT_CHARS);
   });
 
-  test("buildPoolEmbed caps field values at Discord's 1024-character limit for long custom die names and faces", () => {
+  test("buildPoolPayload stays within Discord's 40-component and 4000-char caps at max pool size", () => {
+    const game = createActiveGame();
+    const { pool } = DicePools.createPool(game, {
+      spec: "20d6",
+      name: "Max Pool",
+      platter: true,
+      actor,
+    });
+    DicePools.rollActive(game, { poolNameOrId: pool.id, actor, rng: () => 0.5 });
+    DicePools.moveDice(game, { poolNameOrId: pool.id, selectors: "1,2", targetZone: "kept", actor });
+    DicePools.moveDice(game, { poolNameOrId: pool.id, selectors: "3,4", targetZone: "platter", actor });
+
+    const payload = DicePools.buildPoolPayload(pool, { actorName: "Alice" });
+    expect(DiscordV2.countV2Components(payload.components)).toBe(35);
+    expect(DiscordV2.countV2Components(payload.components)).toBeLessThanOrEqual(
+      DiscordV2.MAX_V2_COMPONENTS
+    );
+    expect(
+      DiscordV2.countV2TextDisplayChars(payload.components)
+    ).toBeLessThanOrEqual(DiscordV2.MAX_V2_TEXT_CHARS);
+  });
+
+  test("buildPoolContainer caps zone text and total V2 characters for long custom die names and faces", () => {
     const longName = "L".repeat(100);
     const hugeFace = "F".repeat(1100);
     const mediumFace = "M".repeat(200);
@@ -261,11 +308,16 @@ describe("dicePools pure game logic", () => {
       actor,
     });
     expect(p1.ok).toBe(true);
-    const embed1 = DicePools.buildPoolEmbed(p1.pool).toJSON();
-    for (const field of embed1.fields) {
-      expect(field.value.length).toBeLessThanOrEqual(1024);
-    }
-    expect(embed1.fields[0].value).toContain("more)");
+    const container1 = DicePools.buildPoolContainer(p1.pool);
+    expect(DiscordV2.countV2TextDisplayChars([container1])).toBeLessThanOrEqual(
+      DiscordV2.MAX_V2_TEXT_CHARS
+    );
+    const zone1 = container1
+      .toJSON()
+      .components.find(
+        (c) => c.type === ComponentType.TextDisplay && c.content.startsWith("**Active")
+      );
+    expect(zone1.content).toContain("more)");
 
     // Case 2: single 1100-character custom face
     const p2 = DicePools.createPool(game, {
@@ -279,10 +331,10 @@ describe("dicePools pure game logic", () => {
       actor,
       rng: () => 0.0,
     });
-    const embed2 = DicePools.buildPoolEmbed(p2.pool).toJSON();
-    for (const field of embed2.fields) {
-      expect(field.value.length).toBeLessThanOrEqual(1024);
-    }
+    const container2 = DicePools.buildPoolContainer(p2.pool);
+    expect(DiscordV2.countV2TextDisplayChars([container2])).toBeLessThanOrEqual(
+      DiscordV2.MAX_V2_TEXT_CHARS
+    );
 
     // Case 3: six 200-character custom faces
     const p3 = DicePools.createPool(game, {
@@ -296,11 +348,16 @@ describe("dicePools pure game logic", () => {
       actor,
       rng: () => 0.0,
     });
-    const embed3 = DicePools.buildPoolEmbed(p3.pool).toJSON();
-    for (const field of embed3.fields) {
-      expect(field.value.length).toBeLessThanOrEqual(1024);
-    }
-    expect(embed3.fields[0].value).toContain("more)");
+    const container3 = DicePools.buildPoolContainer(p3.pool);
+    expect(DiscordV2.countV2TextDisplayChars([container3])).toBeLessThanOrEqual(
+      DiscordV2.MAX_V2_TEXT_CHARS
+    );
+    const zone3 = container3
+      .toJSON()
+      .components.find(
+        (c) => c.type === ComponentType.TextDisplay && c.content.startsWith("**Active")
+      );
+    expect(zone3.content).toContain("more)");
   });
 
   test("deletePool removes pool and records history", () => {

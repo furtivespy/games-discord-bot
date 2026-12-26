@@ -1,9 +1,30 @@
 "use strict";
 
 const { describe, expect, test } = require("bun:test");
+const { ComponentType, MessageFlags } = require("discord.js");
+const DiscordV2 = require("../modules/DiscordV2");
 const DicePoolCommand = require("../slashcommands/games/dicepool");
 const DicePoolButtons = require("../subcommands/dicepool/buttons");
 const { createActiveGame, createPlayer, withHarness } = require("./helpers/harness");
+
+function expectV2TrayPayload(payload) {
+  expect(payload.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(payload.content).toBeUndefined();
+  expect(payload.embeds).toBeUndefined();
+  expect(payload.components).toHaveLength(1);
+  const container = payload.components[0].toJSON();
+  expect(container.type).toBe(ComponentType.Container);
+  const actionRows = container.components.filter(
+    (c) => c.type === ComponentType.ActionRow
+  );
+  expect(actionRows.length).toBeGreaterThanOrEqual(2);
+  expect(DiscordV2.countV2Components(payload.components)).toBeLessThanOrEqual(
+    DiscordV2.MAX_V2_COMPONENTS
+  );
+  expect(
+    DiscordV2.countV2TextDisplayChars(payload.components)
+  ).toBeLessThanOrEqual(DiscordV2.MAX_V2_TEXT_CHARS);
+}
 
 async function runDicePool({ gameData, clientExtras, ...options }) {
   return withHarness({ gameData, clientExtras, options }, async (harness) => {
@@ -34,8 +55,7 @@ describe("/dicepool slash command and buttons", () => {
     });
     expect(created.persistCount).toBe(1);
     expect(created.saved.dicePools).toHaveLength(1);
-    expect(created.lastPayload.embeds).toHaveLength(1);
-    expect(created.lastPayload.components.length).toBeGreaterThanOrEqual(2);
+    expectV2TrayPayload(created.lastPayload);
     gameData = created.saved;
 
     // 2. List pools
@@ -47,6 +67,7 @@ describe("/dicepool slash command and buttons", () => {
     expect(rolled.persistCount).toBe(1);
     expect(rolled.saved.dicePools[0].rollCount).toBe(1);
     expect(rolled.saved.dicePools[0].dice.every((d) => d.value != null)).toBe(true);
+    expectV2TrayPayload(rolled.lastPayload);
     gameData = rolled.saved;
 
     // 4. Keep by label ("yellow, blue")
@@ -57,6 +78,7 @@ describe("/dicepool slash command and buttons", () => {
     });
     expect(kept.saved.dicePools[0].dice[1].zone).toBe("kept");
     expect(kept.saved.dicePools[0].dice[2].zone).toBe("kept");
+    expectV2TrayPayload(kept.lastPayload);
     gameData = kept.saved;
 
     // 5. Unkeep by index ("2")
@@ -66,6 +88,7 @@ describe("/dicepool slash command and buttons", () => {
       strings: { dice: "2" },
     });
     expect(unkept.saved.dicePools[0].dice[1].zone).toBe("active");
+    expectV2TrayPayload(unkept.lastPayload);
     gameData = unkept.saved;
 
     // 6. Platter by index ("4,6")
@@ -76,18 +99,19 @@ describe("/dicepool slash command and buttons", () => {
     });
     expect(plattered.saved.dicePools[0].dice[3].zone).toBe("platter");
     expect(plattered.saved.dicePools[0].dice[5].zone).toBe("platter");
+    expectV2TrayPayload(plattered.lastPayload);
     gameData = plattered.saved;
 
     // 7. Status re-posts tray without mutating
     const status = await runDicePool({ gameData, subcommand: "status" });
     expect(status.persistCount).toBe(0);
-    expect(status.lastPayload.embeds).toHaveLength(1);
-    expect(status.lastPayload.components.length).toBeGreaterThanOrEqual(2);
+    expectV2TrayPayload(status.lastPayload);
 
     // 8. Reset
     const reset = await runDicePool({ gameData, subcommand: "reset" });
     expect(reset.saved.dicePools[0].rollCount).toBe(0);
     expect(reset.saved.dicePools[0].dice.every((d) => d.zone === "active")).toBe(true);
+    expectV2TrayPayload(reset.lastPayload);
     gameData = reset.saved;
 
     // 9. Delete
@@ -150,6 +174,7 @@ describe("/dicepool slash command and buttons", () => {
       );
       expect(rollHandled).toBe(true);
       expect(updates).toHaveLength(1);
+      expectV2TrayPayload(updates[0]);
       let saved = await harness.getSavedGame();
       expect(saved.dicePools[0].rollCount).toBe(1);
 
@@ -158,6 +183,8 @@ describe("/dicepool slash command and buttons", () => {
         makeButtonInteraction(`dicepool:toggle:${poolId}:1`),
         harness.client
       );
+      expect(updates).toHaveLength(2);
+      expectV2TrayPayload(updates[1]);
       saved = await harness.getSavedGame();
       expect(saved.dicePools[0].dice[0].zone).toBe("kept");
 
@@ -166,6 +193,8 @@ describe("/dicepool slash command and buttons", () => {
         makeButtonInteraction(`dicepool:reset:${poolId}`),
         harness.client
       );
+      expect(updates).toHaveLength(3);
+      expectV2TrayPayload(updates[2]);
       saved = await harness.getSavedGame();
       expect(saved.dicePools[0].rollCount).toBe(0);
       expect(saved.dicePools[0].dice[0].zone).toBe("active");

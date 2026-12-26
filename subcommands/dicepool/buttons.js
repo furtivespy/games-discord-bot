@@ -72,9 +72,9 @@ async function handleButton(interaction, client) {
     return true;
   }
 
-  const embed = DicePools.buildPoolEmbed(outcome.pool, { actorName });
-  const components = DicePools.buildPoolComponents(outcome.pool);
-  await interaction.update({ embeds: [embed], components });
+  await interaction.update(
+    DicePools.buildPoolPayload(outcome.pool, { actorName })
+  );
   return true;
 }
 
