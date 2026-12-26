@@ -48,8 +48,9 @@ function round2(value: number): number {
  * Returns 0 for 0–1 cards and scales smoothly within [2°, 8°] for 2–10+ cards.
  */
 export function handFanEdgeAngle(count: number): number {
-  if (!Number.isFinite(count) || count <= 1) return 0;
-  const raw = FAN_MIN_EDGE_ANGLE_DEG + (count - 2) * 0.75;
+  const safeCount = Number.isFinite(count) ? Math.floor(count) : 0;
+  if (safeCount <= 1) return 0;
+  const raw = FAN_MIN_EDGE_ANGLE_DEG + (safeCount - 2) * 0.75;
   return round2(Math.min(FAN_MAX_EDGE_ANGLE_DEG, Math.max(FAN_MIN_EDGE_ANGLE_DEG, raw)));
 }
 
@@ -58,11 +59,12 @@ export function handFanEdgeAngle(count: number): number {
  * relative to hand center.
  */
 export function handFanCardMetrics(index: number, count: number): HandFanCardMetrics {
-  if (!Number.isFinite(count) || count <= 1) {
+  const safeCount = Number.isFinite(count) ? Math.floor(count) : 0;
+  if (safeCount <= 1) {
     return { angleDeg: 0, dropPx: 0 };
   }
-  const safeCount = Math.floor(count);
-  const clampedIndex = Math.max(0, Math.min(safeCount - 1, Math.floor(index)));
+  const safeIndex = Number.isFinite(index) ? Math.floor(index) : 0;
+  const clampedIndex = Math.max(0, Math.min(safeCount - 1, safeIndex));
   const center = (safeCount - 1) / 2;
   const normalized = center > 0 ? (clampedIndex - center) / center : 0;
   const edgeAngle = handFanEdgeAngle(safeCount);
@@ -82,8 +84,8 @@ export function dynamicHandOverlapPx(
   count: number,
   options?: DynamicOverlapOptions
 ): number | null {
-  if (!Number.isFinite(count) || count <= 1) return null;
-  const safeCount = Math.floor(count);
+  const safeCount = Number.isFinite(count) ? Math.floor(count) : 0;
+  if (safeCount <= 1) return null;
   const cardWidth = options?.cardWidthPx ?? CARD_WIDTH_REM * 16;
   const baseOverlap = options?.baseOverlapPx ?? BASE_HAND_OVERLAP_REM * 16;
   if (!(cardWidth > 0) || !Number.isFinite(baseOverlap)) return null;

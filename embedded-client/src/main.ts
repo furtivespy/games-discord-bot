@@ -1592,9 +1592,6 @@ function renderCards(
     enableHoverZoomClamp(tile);
     const handActions = containerId === "hand-cards";
     const dockAboveHand = containerId === "board-cards";
-    if (handActions) {
-      tile.setAttribute("tabindex", "0");
-    }
     if (enableInspectNav) sequence.push({ card, imageSrc, tile, handActions, dockAboveHand });
     if (cardId) {
       const openInspect = () =>
@@ -1606,8 +1603,18 @@ function renderCards(
         onInspect: openInspect,
       };
       if (handActions) {
+        tile.setAttribute("tabindex", "0");
         Object.assign(hooks, handCardDropHooks(card));
         tile.addEventListener("keydown", (event) => {
+          if (
+            event.repeat ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          ) {
+            return;
+          }
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             openInspect();
