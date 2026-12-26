@@ -20,9 +20,15 @@ const {
 const VisualLaunch = require("../modules/visualLaunch");
 const { drainLockedVisualActions } = require("../modules/embeddedActions");
 const GameStatusHelper = require("../modules/GameStatusHelper");
-const { PermissionsBitField } = require("discord.js");
+const {
+  ContainerBuilder,
+  MessageFlags,
+  PermissionsBitField,
+  TextDisplayBuilder,
+} = require("discord.js");
 const GameStore = require("../db/gameStore");
 const GameDB = require("../db/anygame");
+const { replyContent } = require("./helpers/harness");
 const { DISCORD_API_BASE, GAME_COLLECTION } = require("../modules/embeddedGames");
 const {
   cardImagePath,
@@ -1620,6 +1626,7 @@ describe("POST /api/game/action", () => {
     } = {},
     run
   ) {
+    const originalCreateGameStatusReplyV2 = Formatter.createGameStatusReplyV2;
     Formatter.createGameStatusReply = async (gameData, _guild, _clientUserId, options = {}) => {
       const draw = gameData?.decks?.[0]?.piles?.draw?.cards;
       const hand = gameData?.players?.[0]?.hands?.main;
@@ -1640,6 +1647,31 @@ describe("POST /api/game/action", () => {
         files: [...(options.additionalFiles || [])],
       };
     };
+    Formatter.createGameStatusReplyV2 = async (gameData, _guild, _clientUserId, options = {}) => {
+      const draw = gameData?.decks?.[0]?.piles?.draw?.cards;
+      const hand = gameData?.players?.[0]?.hands?.main;
+      const components = [];
+      const rawContent = typeof options.content === "string" ? options.content.trim() : "";
+      if (!options.isPinned && rawContent && rawContent !== "📊") {
+        components.push(new TextDisplayBuilder().setContent(rawContent));
+      }
+      const header = options.isPinned ? "## 📌 Game Status — Live Status" : "## 📊 Game Status";
+      const meta = Array.isArray(draw)
+        ? `remaining=${draw.length} handSize=${Array.isArray(hand) ? hand.length : 0}`
+        : "";
+      const container = new ContainerBuilder().addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(meta ? `${header}\n${meta}` : header)
+      );
+      if (Array.isArray(options.statusComponents) && options.statusComponents.length > 0) {
+        container.addActionRowComponents(...options.statusComponents);
+      }
+      components.push(container);
+      return {
+        components,
+        files: [...(options.additionalFiles || [])],
+        flags: MessageFlags.IsComponentsV2,
+      };
+    };
     try {
       await withStore(async (store) => {
         store.upsertGameData("guild-1", GAME_COLLECTION, "thread-game", game);
@@ -1647,10 +1679,13 @@ describe("POST /api/game/action", () => {
         const messages = new Map();
         let seq = 0;
         function registerMessage(payload, id) {
+          const isV2 = payload?.flags === MessageFlags.IsComponentsV2;
           const message = {
             id,
             content: payload?.content,
             embeds: payload?.embeds || [],
+            components: payload?.components || [],
+            flags: isV2 ? { has: (flag) => flag === MessageFlags.IsComponentsV2 } : { has: () => false },
             pinned: false,
             async pin() {
               message.pinned = true;
@@ -1665,6 +1700,7 @@ describe("POST /api/game/action", () => {
             async edit(next) {
               if (typeof next?.content === "string") message.content = next.content;
               if (next?.embeds) message.embeds = next.embeds;
+              if (next?.components) message.components = next.components;
               return message;
             },
           };
@@ -1703,8 +1739,10 @@ describe("POST /api/game/action", () => {
           [...messages.values()].filter(
             (message) =>
               message.pinned &&
-              typeof message.content === "string" &&
-              message.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+              ((typeof message.content === "string" &&
+                message.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)) ||
+                (message.flags?.has?.(MessageFlags.IsComponentsV2) &&
+                  String(replyContent(message) || "").includes("Live Status")))
           );
         const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), "embedded-action-http-"));
         fs.writeFileSync(
@@ -1760,6 +1798,7 @@ describe("POST /api/game/action", () => {
       });
     } finally {
       Formatter.createGameStatusReply = originalCreateGameStatusReply;
+      Formatter.createGameStatusReplyV2 = originalCreateGameStatusReplyV2;
     }
   }
 
@@ -1811,7 +1850,7 @@ describe("POST /api/game/action", () => {
       expect(body.hand.map((card) => card.name)).toEqual(["Copper", "Ace", "King"]);
       expect(body.status.history.at(-1).summary).toBe("TableWill drew 2 cards from Main");
       await waitFor(() => posted.length === 1);
-      expect(posted[0].content).toContain("TableWill drew 2 cards from Main");
+      expect(replyContent(posted[0])).toContain("TableWill drew 2 cards from Main");
 
       const snapshot = await fetch(
         `${url}/api/game/snapshot?guildId=guild-1&channelId=thread-game`,
@@ -1833,7 +1872,7 @@ describe("POST /api/game/action", () => {
       expect(playBody.message).toBe("TableWill has Played to discard pile:");
       expect(playBody.hand).toEqual([]);
       await waitFor(() => posted.length >= 1);
-      expect(posted[0].content).toContain("has Played to discard pile:");
+      expect(replyContent(posted[0])).toContain("has Played to discard pile:");
       const afterPlay = store.getSpecificGameData("guild-1", GAME_COLLECTION, "thread-game");
       expect(afterPlay.decks[0].piles.discard.cards.map((card) => card.id)).toEqual(["hand-1"]);
     });
@@ -1845,7 +1884,7 @@ describe("POST /api/game/action", () => {
       expect(body.message).toBe("TableWill has Discarded a card");
       expect(body.hand).toEqual([]);
       await waitFor(() => posted.length >= 1);
-      expect(posted[0].content).toContain("has Discarded a card");
+      expect(replyContent(posted[0])).toContain("has Discarded a card");
     });
 
     await withActionApp({}, async ({ url, posted }) => {
@@ -1855,7 +1894,7 @@ describe("POST /api/game/action", () => {
       expect(body.message).toBe("Showing a card:");
       expect(body.hand.map((card) => card.id)).toEqual(["hand-1"]);
       await waitFor(() => posted.length >= 1);
-      expect(posted[0].content).toContain("Showing a card:");
+      expect(replyContent(posted[0])).toContain("Showing a card:");
     });
 
     await withActionApp({}, async ({ url }) => {
@@ -1902,7 +1941,7 @@ describe("POST /api/game/action", () => {
       expect(body.channelPosted).toBeUndefined();
       expect(body.hand.map((card) => card.name)).toEqual(["Copper", "Ace"]);
       await waitFor(() => posted.length === 1);
-      expect(posted[0].content).toContain("Dealt out a total of 2 cards from Main.");
+      expect(replyContent(posted[0])).toContain("Dealt out a total of 2 cards from Main.");
     });
   });
 
@@ -2100,7 +2139,7 @@ describe("POST /api/game/action", () => {
       expect(posted).toHaveLength(drawHistory.length);
       expect(
         posted.every((payload) =>
-          postMatchesHistory(payload.content, drawHistory[drawHistory.length - 1])
+          postMatchesHistory(replyContent(payload), drawHistory[drawHistory.length - 1])
         )
       ).toBe(true);
     });
@@ -2147,7 +2186,7 @@ describe("POST /api/game/action", () => {
       );
       await drainLockedVisualActions();
       expect(posted).toHaveLength(history.length);
-      const postedContents = posted.map((payload) => payload.content);
+      const postedContents = posted.map((payload) => replyContent(payload));
       const latest = history[history.length - 1];
       expect(
         postedContents.some((content) => postMatchesHistory(content, latest))
@@ -2197,7 +2236,7 @@ describe("POST /api/game/action", () => {
           releaseSend();
         }
         await waitFor(() => posted.length === 1);
-        expect(posted[0].content).toContain("Dealt out a total of 2 cards from Main.");
+        expect(replyContent(posted[0])).toContain("Dealt out a total of 2 cards from Main.");
       }
     );
   });
@@ -2292,14 +2331,18 @@ describe("POST /api/game/action", () => {
       expect(saved.decks[0].piles.draw.cards).toHaveLength(20 - burst);
       const chatPosts = posted.filter(
         (payload) =>
-          typeof payload?.content !== "string" ||
-          !payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+          (typeof payload?.content !== "string" ||
+            !payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)) &&
+          !(
+            payload?.flags === MessageFlags.IsComponentsV2 &&
+            String(replyContent(payload) || "").includes("Live Status")
+          )
       );
       expect(chatPosts).toHaveLength(burst);
       const pins = pinnedStatusMessages();
       expect(pins).toHaveLength(1);
-      expect(pins[0].embeds[0].remaining).toBe(20 - burst);
-      expect(pins[0].embeds[0].handSize).toBe(1 + burst);
+      expect(replyContent(pins[0])).toContain(`remaining=${20 - burst}`);
+      expect(replyContent(pins[0])).toContain(`handSize=${1 + burst}`);
       expect(saved.pinnedStatusMessageId).toBe(pins[0].id);
     });
   });
@@ -2316,7 +2359,7 @@ describe("POST /api/game/action", () => {
       expect(body.status.players.map((player) => player.score)).toEqual(["21", "9"]);
       expect(body.status.history.at(-1).summary).toContain("updated player scores");
       await drainLockedVisualActions();
-      expect(posted[0].content).toContain("Player scores updated successfully.");
+      expect(replyContent(posted[0])).toContain("Player scores updated successfully.");
       const saved = store.getSpecificGameData("guild-1", GAME_COLLECTION, "thread-game");
       expect(saved.players[0].score).toBe("21");
       expect(saved.players[1].score).toBe("9");

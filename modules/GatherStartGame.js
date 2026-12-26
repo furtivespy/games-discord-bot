@@ -5,6 +5,7 @@ const {
   ChannelType,
   MessageFlags,
   StringSelectMenuBuilder,
+  TextDisplayBuilder,
   ThreadAutoArchiveDuration,
   UserSelectMenuBuilder,
 } = require("discord.js");
@@ -288,7 +289,12 @@ class GatherStartGame {
       // id as the thread id, so we seed pinned live status from it after create.
       const GameStatusHelper = require("./GameStatusHelper");
       options.message = {
-        content: GameStatusHelper.buildPinnedStatusContent(),
+        components: [
+          new TextDisplayBuilder().setContent(
+            GameStatusHelper.buildPinnedStatusContent()
+          ),
+        ],
+        flags: MessageFlags.IsComponentsV2,
       };
     }
     return options;
@@ -1008,10 +1014,16 @@ class GatherStartGame {
 
     if (!gameData.pinnedStatusMessageId) {
       const sent = await thread.send({
-        content: GameStatusHelper.buildPinnedStatusContent(),
+        components: [
+          new TextDisplayBuilder().setContent(
+            GameStatusHelper.buildPinnedStatusContent()
+          ),
+        ],
+        flags: MessageFlags.IsComponentsV2,
       });
       gameData.pinnedStatusMessageId = sent.id;
       gameData.pinnedStatusChannelId = thread.id;
+      gameData.pinnedStatusVersion = GameStatusHelper.PINNED_STATUS_VERSION_V2;
       try {
         await sent.pin();
         gameData.pinnedStatusPinned = true;
