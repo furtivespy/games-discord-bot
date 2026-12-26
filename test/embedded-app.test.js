@@ -20,9 +20,15 @@ const {
 const VisualLaunch = require("../modules/visualLaunch");
 const { drainLockedVisualActions } = require("../modules/embeddedActions");
 const GameStatusHelper = require("../modules/GameStatusHelper");
-const { PermissionsBitField } = require("discord.js");
+const {
+  ContainerBuilder,
+  MessageFlags,
+  PermissionsBitField,
+  TextDisplayBuilder,
+} = require("discord.js");
 const GameStore = require("../db/gameStore");
 const GameDB = require("../db/anygame");
+const { replyContent } = require("./helpers/harness");
 const { DISCORD_API_BASE, GAME_COLLECTION } = require("../modules/embeddedGames");
 const {
   cardImagePath,
@@ -1622,6 +1628,7 @@ describe("POST /api/game/action", () => {
     } = {},
     run
   ) {
+    const originalCreateGameStatusReplyV2 = Formatter.createGameStatusReplyV2;
     Formatter.createGameStatusReply = async (gameData, _guild, _clientUserId, options = {}) => {
       const draw = gameData?.decks?.[0]?.piles?.draw?.cards;
       const hand = gameData?.players?.[0]?.hands?.main;
@@ -1642,6 +1649,31 @@ describe("POST /api/game/action", () => {
         files: [...(options.additionalFiles || [])],
       };
     };
+    Formatter.createGameStatusReplyV2 = async (gameData, _guild, _clientUserId, options = {}) => {
+      const draw = gameData?.decks?.[0]?.piles?.draw?.cards;
+      const hand = gameData?.players?.[0]?.hands?.main;
+      const components = [];
+      const rawContent = typeof options.content === "string" ? options.content.trim() : "";
+      if (!options.isPinned && rawContent && rawContent !== "📊") {
+        components.push(new TextDisplayBuilder().setContent(rawContent));
+      }
+      const header = options.isPinned ? "## 📌 Game Status — Live Status" : "## 📊 Game Status";
+      const meta = Array.isArray(draw)
+        ? `remaining=${draw.length} handSize=${Array.isArray(hand) ? hand.length : 0}`
+        : "";
+      const container = new ContainerBuilder().addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(meta ? `${header}\n${meta}` : header)
+      );
+      if (Array.isArray(options.statusComponents) && options.statusComponents.length > 0) {
+        container.addActionRowComponents(...options.statusComponents);
+      }
+      components.push(container);
+      return {
+        components,
+        files: [...(options.additionalFiles || [])],
+        flags: MessageFlags.IsComponentsV2,
+      };
+    };
     try {
       await withStore(async (store) => {
         store.upsertGameData("guild-1", GAME_COLLECTION, "thread-game", game);
@@ -1649,10 +1681,13 @@ describe("POST /api/game/action", () => {
         const messages = new Map();
         let seq = 0;
         function registerMessage(payload, id) {
+          const isV2 = payload?.flags === MessageFlags.IsComponentsV2;
           const message = {
             id,
             content: payload?.content,
             embeds: payload?.embeds || [],
+            components: payload?.components || [],
+            flags: isV2 ? { has: (flag) => flag === MessageFlags.IsComponentsV2 } : { has: () => false },
             pinned: false,
             async pin() {
               message.pinned = true;
@@ -1667,6 +1702,7 @@ describe("POST /api/game/action", () => {
             async edit(next) {
               if (typeof next?.content === "string") message.content = next.content;
               if (next?.embeds) message.embeds = next.embeds;
+              if (next?.components) message.components = next.components;
               return message;
             },
           };
@@ -1705,8 +1741,10 @@ describe("POST /api/game/action", () => {
           [...messages.values()].filter(
             (message) =>
               message.pinned &&
-              typeof message.content === "string" &&
-              message.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+              ((typeof message.content === "string" &&
+                message.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)) ||
+                (message.flags?.has?.(MessageFlags.IsComponentsV2) &&
+                  String(replyContent(message) || "").includes("Live Status")))
           );
         const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), "embedded-action-http-"));
         fs.writeFileSync(
@@ -1762,6 +1800,7 @@ describe("POST /api/game/action", () => {
       });
     } finally {
       Formatter.createGameStatusReply = originalCreateGameStatusReply;
+      Formatter.createGameStatusReplyV2 = originalCreateGameStatusReplyV2;
     }
   }
 
@@ -1813,7 +1852,7 @@ describe("POST /api/game/action", () => {
       expect(body.hand.map((card) => card.name)).toEqual(["Copper", "Ace", "King"]);
       expect(body.status.history.at(-1).summary).toBe("TableWill drew 2 cards from Main");
       await waitFor(() => posted.length === 1);
-      expect(posted[0].content).toContain("TableWill drew 2 cards from Main");
+      expect(replyContent(posted[0])).toContain("TableWill drew 2 cards from Main");
 
       const snapshot = await fetch(
         `${url}/api/game/snapshot?guildId=guild-1&channelId=thread-game`,
@@ -1835,7 +1874,7 @@ describe("POST /api/game/action", () => {
       expect(playBody.message).toBe("TableWill has Played to discard pile:");
       expect(playBody.hand).toEqual([]);
       await waitFor(() => posted.length >= 1);
-      expect(posted[0].content).toContain("has Played to discard pile:");
+      expect(replyContent(posted[0])).toContain("has Played to discard pile:");
       const afterPlay = store.getSpecificGameData("guild-1", GAME_COLLECTION, "thread-game");
       expect(afterPlay.decks[0].piles.discard.cards.map((card) => card.id)).toEqual(["hand-1"]);
     });
@@ -1847,7 +1886,7 @@ describe("POST /api/game/action", () => {
       expect(body.message).toBe("TableWill has Discarded a card");
       expect(body.hand).toEqual([]);
       await waitFor(() => posted.length >= 1);
-      expect(posted[0].content).toContain("has Discarded a card");
+      expect(replyContent(posted[0])).toContain("has Discarded a card");
     });
 
     await withActionApp({}, async ({ url, posted }) => {
@@ -1857,7 +1896,7 @@ describe("POST /api/game/action", () => {
       expect(body.message).toBe("Showing a card:");
       expect(body.hand.map((card) => card.id)).toEqual(["hand-1"]);
       await waitFor(() => posted.length >= 1);
-      expect(posted[0].content).toContain("Showing a card:");
+      expect(replyContent(posted[0])).toContain("Showing a card:");
     });
 
     await withActionApp({}, async ({ url }) => {
@@ -1904,7 +1943,7 @@ describe("POST /api/game/action", () => {
       expect(body.channelPosted).toBeUndefined();
       expect(body.hand.map((card) => card.name)).toEqual(["Copper", "Ace"]);
       await waitFor(() => posted.length === 1);
-      expect(posted[0].content).toContain("Dealt out a total of 2 cards from Main.");
+      expect(replyContent(posted[0])).toContain("Dealt out a total of 2 cards from Main.");
     });
   });
 
@@ -2102,7 +2141,7 @@ describe("POST /api/game/action", () => {
       expect(posted).toHaveLength(drawHistory.length);
       expect(
         posted.every((payload) =>
-          postMatchesHistory(payload.content, drawHistory[drawHistory.length - 1])
+          postMatchesHistory(replyContent(payload), drawHistory[drawHistory.length - 1])
         )
       ).toBe(true);
     });
@@ -2149,7 +2188,7 @@ describe("POST /api/game/action", () => {
       );
       await drainLockedVisualActions();
       expect(posted).toHaveLength(history.length);
-      const postedContents = posted.map((payload) => payload.content);
+      const postedContents = posted.map((payload) => replyContent(payload));
       const latest = history[history.length - 1];
       expect(
         postedContents.some((content) => postMatchesHistory(content, latest))
@@ -2199,7 +2238,7 @@ describe("POST /api/game/action", () => {
           releaseSend();
         }
         await waitFor(() => posted.length === 1);
-        expect(posted[0].content).toContain("Dealt out a total of 2 cards from Main.");
+        expect(replyContent(posted[0])).toContain("Dealt out a total of 2 cards from Main.");
       }
     );
   });
@@ -2294,14 +2333,18 @@ describe("POST /api/game/action", () => {
       expect(saved.decks[0].piles.draw.cards).toHaveLength(20 - burst);
       const chatPosts = posted.filter(
         (payload) =>
-          typeof payload?.content !== "string" ||
-          !payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)
+          (typeof payload?.content !== "string" ||
+            !payload.content.startsWith(GameStatusHelper.PINNED_STATUS_HEADER)) &&
+          !(
+            payload?.flags === MessageFlags.IsComponentsV2 &&
+            String(replyContent(payload) || "").includes("Live Status")
+          )
       );
       expect(chatPosts).toHaveLength(burst);
       const pins = pinnedStatusMessages();
       expect(pins).toHaveLength(1);
-      expect(pins[0].embeds[0].remaining).toBe(20 - burst);
-      expect(pins[0].embeds[0].handSize).toBe(1 + burst);
+      expect(replyContent(pins[0])).toContain(`remaining=${20 - burst}`);
+      expect(replyContent(pins[0])).toContain(`handSize=${1 + burst}`);
       expect(saved.pinnedStatusMessageId).toBe(pins[0].id);
     });
   });
@@ -2318,7 +2361,7 @@ describe("POST /api/game/action", () => {
       expect(body.status.players.map((player) => player.score)).toEqual(["21", "9"]);
       expect(body.status.history.at(-1).summary).toContain("updated player scores");
       await drainLockedVisualActions();
-      expect(posted[0].content).toContain("Player scores updated successfully.");
+      expect(replyContent(posted[0])).toContain("Player scores updated successfully.");
       const saved = store.getSpecificGameData("guild-1", GAME_COLLECTION, "thread-game");
       expect(saved.players[0].score).toBe("21");
       expect(saved.players[1].score).toBe("9");
@@ -2415,12 +2458,11 @@ describe("visual mode polish pass (FUR-403)", () => {
       "utf8"
     );
 
-    // 1. Cards: parchment gradient, inset inner frame, corner pips & bottom-right rotated corner
-    expect(css).toContain("#faf5e6");
-    expect(css).toContain("#efe4c8");
-    expect(css).toContain("inset 0 0 0 1px rgba(139, 108, 52, 0.28)");
-    expect(css).toContain("--card-parchment-frame");
-    expect(css).toMatch(/\.card-inspect-proxy \.card-face\s*\{[^}]*var\(--card-parchment-frame\)/);
+    // 1. Cards: crisp linen gradient, inset inner frame, corner pips & bottom-right rotated corner
+    expect(css).toContain("--card-surface-top:");
+    expect(css).toContain("--card-surface-bottom:");
+    expect(css).toContain("--card-frame:");
+    expect(css).toMatch(/\.card-inspect-proxy \.card-face\s*\{[^}]*var\(--card-frame\)/);
     expect(css).toContain(".card-face.standard-card");
     expect(css).toContain(".card-corner-pip");
     expect(css).toContain(".card-corner-bottom");
@@ -2433,7 +2475,7 @@ describe("visual mode polish pass (FUR-403)", () => {
     expect(css).toContain("body::before");
     expect(css).toContain("feTurbulence");
     expect(css).toContain("inset 0 1px 8px rgba(0, 0, 0, 0.28)");
-    expect(css).toContain("rgba(243, 217, 140, 0.14)");
+    expect(css).toContain("--border-subtle:");
 
     // 3. Discard pile deck name, stack depth & empty felt slots
     expect(main).toContain("discard-deck-name");
@@ -2460,5 +2502,130 @@ describe("visual mode polish pass (FUR-403)", () => {
     expect(scoreEdit).toContain("status-block-header");
     expect(css).toContain(".status-block-header");
     expect(css).toMatch(/#action-notice\s*\{[^}]*border-radius:\s*12px/);
+  });
+});
+
+describe("Modern Tabletop Lounge theme & self-hosted fonts (FUR-410)", () => {
+  const fontsDir = path.join(
+    __dirname,
+    "..",
+    "embedded-client",
+    "public",
+    "fonts"
+  );
+  const htmlPath = path.join(__dirname, "..", "embedded-client", "index.html");
+  const cssPath = path.join(
+    __dirname,
+    "..",
+    "embedded-client",
+    "src",
+    "style.css"
+  );
+
+  test("bundles latin variable woff2 fonts under 75 KB with valid wOF2 headers", () => {
+    const expectedFiles = [
+      "inter-latin-wght-normal.woff2",
+      "plus-jakarta-sans-latin-wght-normal.woff2",
+    ];
+    let totalBytes = 0;
+
+    for (const file of expectedFiles) {
+      const fullPath = path.join(fontsDir, file);
+      expect(fs.existsSync(fullPath)).toBe(true);
+      const buf = fs.readFileSync(fullPath);
+      expect(buf.subarray(0, 4).toString("ascii")).toBe("wOF2");
+      totalBytes += buf.length;
+    }
+
+    expect(totalBytes).toBeGreaterThan(20_000);
+    expect(totalBytes).toBeLessThanOrEqual(75 * 1024);
+  });
+
+  test("index.html sets default lounge theme and preloads self-hosted Inter without external CDNs", () => {
+    const html = fs.readFileSync(htmlPath, "utf8");
+    expect(html).toContain('data-theme="lounge"');
+    expect(html).toMatch(
+      /<link[^>]*rel="preload"[^>]*href="\/fonts\/inter-latin-wght-normal\.woff2"[^>]*as="font"[^>]*type="font\/woff2"[^>]*crossorigin/s
+    );
+    expect(html).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net/i);
+  });
+
+  test("style.css defines @font-face rules, semantic lounge theme tokens, 1px brass hairline, and tabular-nums", () => {
+    const css = fs.readFileSync(cssPath, "utf8");
+    expect(css).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net/i);
+
+    // Self-hosted @font-face declarations with font-display: swap
+    expect(css).toMatch(
+      /@font-face\s*\{[^}]*font-family:\s*"Inter"[^}]*font-display:\s*swap[^}]*url\("\/fonts\/inter-latin-wght-normal\.woff2"\)/s
+    );
+    expect(css).toMatch(
+      /@font-face\s*\{[^}]*font-family:\s*"Plus Jakarta Sans"[^}]*font-display:\s*swap[^}]*url\("\/fonts\/plus-jakarta-sans-latin-wght-normal\.woff2"\)/s
+    );
+
+    // Scoped under data-theme="lounge"
+    expect(css).toContain(':root[data-theme="lounge"]');
+    expect(css).toContain("--surface-felt-mid:");
+    expect(css).toContain("--surface-sidebar:");
+    expect(css).toContain("--accent-brass:");
+    expect(css).toContain("--border-hairline:");
+    expect(css).toContain("--card-surface-top:");
+
+    // Replaces heavy 4px gold bar with crisp 1px brushed brass hairline
+    expect(css).not.toContain("4px solid");
+    expect(css).toMatch(
+      /#app\.connected #side-panel\s*\{[^}]*border-right:\s*1px solid var\(--border-hairline\)/s
+    );
+
+    // Scores, deck counts, and dice totals use tabular-nums
+    expect(css).toMatch(/\.status-player-score\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).toMatch(/\.status-line\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).toMatch(/\.deck-count,\s*\.discard-count\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).toMatch(/\.dice-result\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).toMatch(/\.dice-pool-meta\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).toMatch(/\.dice-pool-die-face\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).not.toMatch(/\.dice-pool-die-face\s*\{[^}]*font-family:\s*var\(--font-display\)/s);
+
+    // Focus-visible rings preserve forced-colors compatibility (no outline: none)
+    expect(css).not.toMatch(/outline:\s*none/);
+  });
+
+  test("embedded Express app serves bundled woff2 fonts with font/woff2 Content-Type", async () => {
+    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), "embedded-fonts-"));
+    const staticFontsDir = path.join(staticDir, "fonts");
+    fs.mkdirSync(staticFontsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(staticDir, "index.html"),
+      `<!doctype html><html><head><script>${CONFIG_PLACEHOLDER}</script></head><body></body></html>`
+    );
+
+    const fontFiles = [
+      "inter-latin-wght-normal.woff2",
+      "plus-jakarta-sans-latin-wght-normal.woff2",
+    ];
+    for (const file of fontFiles) {
+      fs.copyFileSync(path.join(fontsDir, file), path.join(staticFontsDir, file));
+    }
+
+    const app = createEmbeddedApp({
+      clientId: "client-123",
+      clientSecret: "server-secret",
+      publicBaseUrl: "https://gamebot.example.com",
+      staticDir,
+      fetchImpl: mockDiscordFetch(),
+    });
+    const { server, url } = await listen(app);
+
+    try {
+      for (const file of fontFiles) {
+        const res = await fetch(`${url}/fonts/${file}`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toMatch(/^font\/woff2\b/i);
+        const bytes = Buffer.from(await res.arrayBuffer());
+        expect(bytes.subarray(0, 4).toString("ascii")).toBe("wOF2");
+      }
+    } finally {
+      server.close();
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
   });
 });

@@ -2,6 +2,7 @@ const { describe, expect, test } = require("bun:test");
 const http = require("http");
 const Players = require("../slashcommands/players/players");
 const GameFormatter = require("../modules/GameFormatter");
+const { replyContent } = require("./helpers/harness");
 const TableRenderer = require("../modules/TableRenderer");
 const { createEmbeddedApp } = require("../modules/embeddedApp");
 const { snapshotFromGameData } = require("../modules/embeddedGames");
@@ -244,7 +245,7 @@ describe("Turn tracker — embedded snapshots, actions, mock, UI, and player rem
     expect(nextRes.status).toBe(200);
     expect(nextRes.body.status.activePlayerId).toBe("user-2");
     expect(savedGame.activePlayerId).toBe("user-2");
-    expect(sentMessages.some((m) => m.content === "<@user-2>, it's your turn!")).toBe(
+    expect(sentMessages.some((m) => replyContent(m)?.includes("<@user-2>, it's your turn!"))).toBe(
       true
     );
 
@@ -275,7 +276,7 @@ describe("Turn tracker — embedded snapshots, actions, mock, UI, and player rem
     expect(assignRes.status).toBe(200);
     expect(assignRes.body.status.activePlayerId).toBe("user-1");
     expect(savedGame.activePlayerId).toBe("user-1");
-    expect(sentMessages.some((m) => m.content === "<@user-1>, it's your turn!")).toBe(
+    expect(sentMessages.some((m) => replyContent(m)?.includes("<@user-1>, it's your turn!"))).toBe(
       true
     );
   });

@@ -15,6 +15,7 @@ const {
 } = require("discord.js");
 const { nanoid } = require("nanoid");
 const BoardGameGeek = require("./BoardGameGeek");
+const DiscordV2 = require("./DiscordV2");
 
 const COLLECTION = "gather";
 const CUSTOM_ID_PREFIX = "gather";
@@ -496,7 +497,7 @@ class GatherInterest {
     if (this.isCustomGather(gather)) return "";
     const game = gather.game || {};
     if (typeof game.statsBar === "string" && game.statsBar.trim().length > 0) {
-      return BoardGameGeek.truncateText(game.statsBar.trim(), 400);
+      return DiscordV2.truncateText(game.statsBar.trim(), 400);
     }
     const bits = [];
     const players = BoardGameGeek.formatRange(game.minPlayers, game.maxPlayers);
@@ -529,14 +530,14 @@ class GatherInterest {
     const maxTitleNameLength = hasBggUrl
       ? Math.max(1, 300 - game.url.length - 7)
       : 250;
-    const safeName = BoardGameGeek.truncateText(gameName, maxTitleNameLength);
+    const safeName = DiscordV2.truncateText(gameName, maxTitleNameLength);
     const headerTitle = hasBggUrl ? `## [${safeName}](${game.url})` : `## ${safeName}`;
 
     const metaLines = [];
     if (custom) {
       metaLines.push(this.CUSTOM_PLAYTEST_LABEL);
     } else if (typeof game.headerMeta === "string" && game.headerMeta.trim().length > 0) {
-      metaLines.push(BoardGameGeek.truncateText(game.headerMeta.trim(), 220));
+      metaLines.push(DiscordV2.truncateText(game.headerMeta.trim(), 220));
     } else if (game.yearPublished) {
       metaLines.push(`Published **${game.yearPublished}**`);
     }
@@ -555,7 +556,7 @@ class GatherInterest {
         headerSection.setThumbnailAccessory(
           new ThumbnailBuilder()
             .setURL(game.image)
-            .setDescription(BoardGameGeek.truncateText(gameName, 1024))
+            .setDescription(DiscordV2.truncateText(gameName, 1024))
         );
       } else {
         headerSection.setButtonAccessory(
@@ -610,14 +611,14 @@ class GatherInterest {
       secondaryGatherBlock = this.buildRosterText(gather);
     }
 
-    const baseTextChars = BoardGameGeek.countV2TextDisplayChars([container]);
+    const baseTextChars = DiscordV2.countV2TextDisplayChars([container]);
     const mandatoryOverhead = footerText.length + primaryGatherBlock.length;
     const maxSecondaryChars = Math.max(
       0,
-      BoardGameGeek.MAX_V2_TEXT_CHARS - baseTextChars - mandatoryOverhead
+      DiscordV2.MAX_V2_TEXT_CHARS - baseTextChars - mandatoryOverhead
     );
     if (secondaryGatherBlock.length > maxSecondaryChars) {
-      secondaryGatherBlock = BoardGameGeek.truncateText(
+      secondaryGatherBlock = DiscordV2.truncateText(
         secondaryGatherBlock,
         maxSecondaryChars
       );
@@ -633,7 +634,7 @@ class GatherInterest {
       footerText.length;
     const remainingTextBudget = Math.max(
       0,
-      BoardGameGeek.MAX_V2_TEXT_CHARS - mandatoryTextChars
+      DiscordV2.MAX_V2_TEXT_CHARS - mandatoryTextChars
     );
 
     const reservedActionComponents = rows.reduce(
@@ -645,13 +646,13 @@ class GatherInterest {
       1 + 1 + (secondaryGatherBlock.length > 0 ? 1 : 0) + 1 + reservedActionComponents + 1;
 
     if (rawSections.length > 0 && remainingTextBudget > 0) {
-      const allocatedSections = BoardGameGeek.allocateTextBudgets(
+      const allocatedSections = DiscordV2.allocateTextBudgets(
         rawSections,
         remainingTextBudget
       );
       if (allocatedSections.length > 0) {
         const collapsible = new CollapsibleBuilder();
-        const currentCount = BoardGameGeek.countV2Components([container]);
+        const currentCount = DiscordV2.countV2Components([container]);
         for (const section of allocatedSections) {
           // Each collapsible item adds 1 TextDisplay component; separator + collapsible add 2.
           const projected =
@@ -660,13 +661,13 @@ class GatherInterest {
             collapsible.items.length +
             1 +
             reservedTrailingComponents;
-          if (projected > BoardGameGeek.MAX_V2_COMPONENTS) break;
+          if (projected > DiscordV2.MAX_V2_COMPONENTS) break;
 
           const item = new CollapsibleItemBuilder()
             .setLabel(
-              BoardGameGeek.truncateText(
+              DiscordV2.truncateText(
                 section.label,
-                BoardGameGeek.MAX_COLLAPSIBLE_LABEL
+                DiscordV2.MAX_COLLAPSIBLE_LABEL
               )
             )
             .setExpanded(false)
@@ -675,9 +676,9 @@ class GatherInterest {
             );
           if (section.description) {
             item.setDescription(
-              BoardGameGeek.truncateText(
+              DiscordV2.truncateText(
                 section.description,
-                BoardGameGeek.MAX_COLLAPSIBLE_DESCRIPTION
+                DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION
               )
             );
           }

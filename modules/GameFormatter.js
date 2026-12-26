@@ -1,12 +1,29 @@
-const { EmbedBuilder, AttachmentBuilder } = require("discord.js");
+const {
+  AttachmentBuilder,
+  CollapsibleBuilder,
+  CollapsibleItemBuilder,
+  ContainerBuilder,
+  EmbedBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
+  MessageFlags,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
+} = require("discord.js");
 const Emoji = require("./EmojiAssitant");
 const { sortBy, floor, isArray, find, shuffle } = require("lodash");
 var AsciiTable = require("ascii-table");
 const { createCanvas, Image, loadImage } = require("canvas");
 const TableRenderer = require("./TableRenderer");
 const GameIdentity = require("./GameIdentity");
+const DiscordV2 = require("./DiscordV2");
 const { trace, SpanStatusCode } = require("@opentelemetry/api");
 const colorConvert = require("color-convert");
+
+const STATUS_ACCENT_COLOR = 13502711;
+const MAX_ACTION_BANNER_CHARS = 600;
+const MAX_ADDITIONAL_EMBED_TEXT_CHARS = 800;
 
 /**
  * Resolves a player color string to a format safe for Discord.js setColor().
@@ -1248,6 +1265,560 @@ class GameFormatter {
     return replyOptions;
   }
 
+  static _extractAdditionalEmbedSummary(embed) {
+    const raw = typeof embed?.toJSON === "function" ? embed.toJSON() : embed;
+    if (!raw || typeof raw !== "object") {
+      return { text: "", imageUrl: null };
+    }
+    const parts = [];
+    if (raw.title) parts.push(`**${raw.title}**`);
+    if (raw.description) parts.push(String(raw.description));
+    if (Array.isArray(raw.fields) && raw.fields.length > 0) {
+      for (const field of raw.fields) {
+        if (field?.name || field?.value) {
+          parts.push(`**${field.name || ""}:** ${field.value || ""}`.trim());
+        }
+      }
+    }
+    const imageUrl = raw.image?.url || raw.thumbnail?.url || null;
+    return {
+      text: parts.join("\n").trim(),
+      imageUrl: typeof imageUrl === "string" && imageUrl.trim() ? imageUrl.trim() : null,
+    };
+  }
+
+  static _buildStatusHeaderText(gameData, guild, { isPinned = false } = {}) {
+    const gameLabel = GameIdentity.statusGameLabel(gameData);
+    const titlePrefix = isPinned ? "## 📌 " : "## 📊 ";
+    const titleSuffix = isPinned ? " — Live Status" : "";
+    const maxNameLen = Math.max(1, 250 - titlePrefix.length - titleSuffix.length);
+    const titleLine = `${titlePrefix}${DiscordV2.truncateText(gameLabel, maxNameLen)}${titleSuffix}`;
+
+    const subtitleBits = [];
+    const Turns = require("./gameLogic/turns");
+    const activePlayer = Turns.getActivePlayer(gameData);
+    if (activePlayer) {
+      const member = guild?.members?.cache?.get?.(activePlayer.userId);
+      const activeName = member?.displayName ?? activePlayer.name ?? activePlayer.userId;
+      subtitleBits.push(`▶ Turn: **${activeName}**`);
+    }
+    if (gameData.reverseOrder) {
+      subtitleBits.push("🔄 Reversed");
+    }
+    if (gameData.round != null && gameData.round !== "") {
+      subtitleBits.push(`Round ${gameData.round}`);
+    }
+    const nowUnix = Math.floor(Date.now() / 1000);
+    subtitleBits.push(isPinned ? `Updated <t:${nowUnix}:R>` : `<t:${nowUnix}:R>`);
+
+    return `${titleLine}\n-# ${subtitleBits.join(" · ")}`;
+  }
+
+  static _formatHistoryEntries(gameData, options = {}) {
+    if (!gameData.history || gameData.history.length === 0) {
+      return [];
+    }
+
+    const { categoryFilter, playerFilter, limit = 10 } = options;
+
+    const filteredHistory = gameData.history
+      .filter((entry) => {
+        try {
+          if (!entry || typeof entry !== "object") return false;
+          if (categoryFilter && entry.action?.category !== categoryFilter) return false;
+          if (playerFilter && entry.actor?.userId !== playerFilter) return false;
+          return true;
+        } catch (error) {
+          console.warn("Error filtering history entry:", error, entry);
+          return false;
+        }
+      })
+      .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
+      .slice(-limit);
+
+    return filteredHistory.map((entry) => {
+      try {
+        const timestamp = entry.timestamp
+          ? `<t:${Math.floor(new Date(entry.timestamp).getTime() / 1000)}:R>`
+          : "--";
+        const emoji = this.getCategoryEmoji(entry.action?.category, entry.action?.type);
+        const summary = entry.summary || "[No summary available]";
+        return {
+          line: `${emoji} ${timestamp} ${summary}`,
+          summary,
+        };
+      } catch (error) {
+        console.warn("Error formatting history entry:", error, entry);
+        return {
+          line: "⚡ -- [Error displaying this entry]",
+          summary: "[Error displaying this entry]",
+        };
+      }
+    });
+  }
+
+  static _buildDeckZoneData(gameData) {
+    if (!Array.isArray(gameData.decks) || gameData.decks.length === 0) {
+      return null;
+    }
+
+    const previewParts = [];
+    const bodyLines = [];
+
+    for (const deck of gameData.decks) {
+      const pileEntries = Object.entries(deck.piles || {});
+      const pilePreviewBits = [];
+      const pileDetailBits = [];
+
+      for (const [pileName, pile] of pileEntries) {
+        const count = Array.isArray(pile?.cards) ? pile.cards.length : 0;
+        const hidden =
+          (deck.hiddenInfo === "all" || deck.hiddenInfo === "deck") && count > 1;
+        const displayCount = hidden ? "?" : String(count);
+        pilePreviewBits.push(`${displayCount} ${pileName}`);
+        pileDetailBits.push(`${pileName}: ${displayCount}`);
+      }
+
+      previewParts.push(`${deck.name} (${pilePreviewBits.join(" · ")})`);
+
+      if (gameData.decks.length === 1) {
+        const startedCount = Array.isArray(deck.allCards) ? deck.allCards.length : 0;
+        bodyLines.push(`**${deck.name}** *(started with ${startedCount} cards)*`);
+        bodyLines.push(
+          `Shuffle: ${deck.shuffleStyle || "standard"} · Info: ${HiddenEnum[deck.hiddenInfo] || deck.hiddenInfo || "visible"}`
+        );
+        for (const detail of pileDetailBits) {
+          bodyLines.push(`• ${detail} cards`);
+        }
+      } else {
+        bodyLines.push(`• **${deck.name}** — ${pileDetailBits.join(" · ")}`);
+      }
+    }
+
+    return {
+      key: "decks",
+      label: `Decks (${gameData.decks.length})`,
+      description: DiscordV2.truncateText(
+        previewParts.join(", "),
+        DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION
+      ),
+      text: bodyLines.join("\n"),
+      lineBoundary: true,
+    };
+  }
+
+  static _buildTokenSupplyZoneData(gameData) {
+    if (!Array.isArray(gameData.tokens) || gameData.tokens.length === 0) {
+      return null;
+    }
+
+    const previewParts = [];
+    const bodyLines = [];
+
+    for (const token of gameData.tokens) {
+      const tokenCap = token.cap;
+      let totalHeld = 0;
+      for (const p of gameData.players || []) {
+        if (p.tokens && p.tokens[token.id]) {
+          totalHeld += p.tokens[token.id];
+        }
+      }
+
+      const circulationDisplay = token.isSecret ? "?" : String(totalHeld);
+      let capDisplay = "N/A";
+      let availableDisplay = "♾️";
+      let previewAvail = "♾️";
+
+      if (typeof tokenCap === "number" && Number.isFinite(tokenCap)) {
+        capDisplay = String(tokenCap);
+        const availableTokens = tokenCap - totalHeld;
+        if (token.isSecret) {
+          availableDisplay = availableTokens <= 0 ? "0 (cap met)" : String(availableTokens);
+          previewAvail = `${Math.max(0, availableTokens)}/${tokenCap} avail`;
+        } else {
+          const clamped = availableTokens > 0 ? availableTokens : 0;
+          availableDisplay = String(clamped);
+          previewAvail = `${clamped}/${tokenCap} avail`;
+        }
+      }
+
+      previewParts.push(`${token.name}: ${previewAvail}`);
+      const descriptionPart = token.description ? ` (${token.description})` : "";
+      bodyLines.push(
+        `**${token.name}**${descriptionPart}: Circulation: ${circulationDisplay} | Cap: ${capDisplay} | Available: ${availableDisplay}`
+      );
+    }
+
+    const typeCount = gameData.tokens.length;
+    return {
+      key: "tokens",
+      label: `Token Supply (${typeCount} ${typeCount === 1 ? "type" : "types"})`,
+      description: DiscordV2.truncateText(
+        previewParts.join(" · "),
+        DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION
+      ),
+      text: bodyLines.join("\n"),
+      lineBoundary: true,
+    };
+  }
+
+  static _buildGlobalPilesZoneData(gameData) {
+    if (!Array.isArray(gameData.globalPiles) || gameData.globalPiles.length === 0) {
+      return null;
+    }
+
+    const previewParts = [];
+    const bodyLines = [];
+
+    for (const pile of gameData.globalPiles) {
+      const secretBadge = pile.isSecret ? "🔒 " : "";
+      const cardCount = Array.isArray(pile.cards) ? pile.cards.length : 0;
+      previewParts.push(`${secretBadge}${pile.name} (${cardCount})`);
+
+      let pileInfo = `${secretBadge}**${pile.name}**: ${cardCount} cards`;
+      if (pile.showTopCard && cardCount > 0) {
+        const topCard = pile.cards[cardCount - 1];
+        pileInfo += ` - Top: ${this.cardShortName(topCard)}`;
+      }
+      bodyLines.push(pileInfo);
+    }
+
+    return {
+      key: "piles",
+      label: `Card Piles (${gameData.globalPiles.length})`,
+      description: DiscordV2.truncateText(
+        previewParts.join(", "),
+        DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION
+      ),
+      text: bodyLines.join("\n"),
+      lineBoundary: true,
+    };
+  }
+
+  /**
+   * Creates a Discord Components V2 game status reply with a single Container,
+   * always-visible Status Table PNG, and collapsed-by-default secondary zones.
+   */
+  static async createGameStatusReplyV2(gameData, guild, clientUserId, options = {}) {
+    const isPinned = Boolean(options.isPinned);
+    const topComponents = [];
+    const files = [];
+    const attachedFileNames = new Set();
+
+    const pushFile = (file) => {
+      if (!file || files.length >= DiscordV2.MAX_MESSAGE_FILES) {
+        return false;
+      }
+      files.push(file);
+      if (file.name) {
+        attachedFileNames.add(String(file.name));
+      }
+      return true;
+    };
+
+    // 1. Optional top-level action banner outside the Container
+    if (!isPinned && typeof options.content === "string") {
+      const trimmed = options.content.trim();
+      if (trimmed.length > 0 && trimmed !== "📊") {
+        topComponents.push(
+          new TextDisplayBuilder().setContent(
+            DiscordV2.truncateText(trimmed, MAX_ACTION_BANNER_CHARS)
+          )
+        );
+      }
+    }
+
+    // 2. Render Status Table PNG (highest file priority)
+    const { attachment: statusTableAttachment } = await this.GameStatusV2(
+      gameData,
+      guild,
+      clientUserId
+    );
+    if (statusTableAttachment) {
+      pushFile(statusTableAttachment);
+    }
+
+    // Second file priority: command additionalFiles (e.g. played card image)
+    if (!isPinned && Array.isArray(options.additionalFiles)) {
+      for (const file of options.additionalFiles) {
+        if (!pushFile(file)) break;
+      }
+    }
+
+    // 3. Build single Container
+    const container = new ContainerBuilder().setAccentColor(STATUS_ACCENT_COLOR);
+
+    // 3a. Header TextDisplay
+    const headerText = this._buildStatusHeaderText(gameData, guild, { isPinned });
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText));
+
+    // 3b. Optional command action card block (when additionalEmbeds passed)
+    if (!isPinned && Array.isArray(options.additionalEmbeds) && options.additionalEmbeds.length > 0) {
+      const embedTexts = [];
+      const embedImageUrls = [];
+      for (const embed of options.additionalEmbeds) {
+        const { text, imageUrl } = this._extractAdditionalEmbedSummary(embed);
+        if (text) embedTexts.push(text);
+        if (imageUrl) {
+          if (imageUrl.startsWith("attachment://")) {
+            const filename = imageUrl.slice("attachment://".length);
+            if (attachedFileNames.has(filename)) {
+              embedImageUrls.push(imageUrl);
+            }
+          } else if (DiscordV2.isHttpUrl(imageUrl)) {
+            embedImageUrls.push(imageUrl);
+          }
+        }
+      }
+
+      if (embedTexts.length > 0 || embedImageUrls.length > 0) {
+        container.addSeparatorComponents(
+          new SeparatorBuilder()
+            .setDivider(true)
+            .setSpacing(SeparatorSpacingSize.Small)
+        );
+        if (embedTexts.length > 0) {
+          container.addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              DiscordV2.truncateText(embedTexts.join("\n\n"), MAX_ADDITIONAL_EMBED_TEXT_CHARS)
+            )
+          );
+        }
+        if (embedImageUrls.length > 0) {
+          const gallery = new MediaGalleryBuilder();
+          for (const url of embedImageUrls.slice(0, 10)) {
+            gallery.addItems(new MediaGalleryItemBuilder().setURL(url));
+          }
+          container.addMediaGalleryComponents(gallery);
+        }
+      }
+    }
+
+    // 3c. Always-visible Status Table PNG
+    if (statusTableAttachment && attachedFileNames.has(statusTableAttachment.name)) {
+      const gameLabel = GameIdentity.statusGameLabel(gameData);
+      container.addMediaGalleryComponents(
+        new MediaGalleryBuilder().addItems(
+          new MediaGalleryItemBuilder()
+            .setURL(`attachment://${statusTableAttachment.name}`)
+            .setDescription(DiscordV2.truncateText(`${gameLabel} status table`, 1024))
+        )
+      );
+    }
+
+    // Prepare trailing components (ActionRow + compact pinned footer) to reserve budget first
+    const statusComponents = Array.isArray(options.statusComponents)
+      ? options.statusComponents.filter(Boolean)
+      : [];
+    const footerText = isPinned ? "-# 📌 Live status updates automatically" : "";
+    const hasTrailing = statusComponents.length > 0 || footerText.length > 0;
+    const reservedTrailingComponents = hasTrailing
+      ? 1 + DiscordV2.countV2Components(statusComponents) + (footerText ? 1 : 0)
+      : 0;
+    const reservedTrailingChars = footerText.length;
+
+    // 3d. Gather secondary zones (only zones that have data)
+    const rawZones = [];
+
+    // Game Board
+    let boardImageUrls = [];
+    if (Array.isArray(gameData.gameBoard) && gameData.gameBoard.length > 0) {
+      const cardNames = gameData.gameBoard.map((card) => this.cardShortName(card));
+      const count = gameData.gameBoard.length;
+      boardImageUrls = gameData.gameBoard.filter((c) => c.url).map((c) => c.url);
+      rawZones.push({
+        key: "board",
+        label: `Game Board (${count} ${count === 1 ? "card" : "cards"})`,
+        description: DiscordV2.truncateText(
+          cardNames.join(", "),
+          DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION
+        ),
+        text: cardNames.map((name) => `• ${name}`).join("\n"),
+        lineBoundary: true,
+        hasImage: boardImageUrls.length > 0,
+      });
+    }
+
+    // Play Areas
+    const playersWithPlayAreas = (gameData.players || []).filter(
+      (player) => Array.isArray(player.playArea) && player.playArea.length > 0
+    );
+    if (playersWithPlayAreas.length > 0) {
+      let totalCards = 0;
+      const previewParts = [];
+      const bodyLines = [];
+      for (const player of playersWithPlayAreas) {
+        const member = guild?.members?.cache?.get?.(player.userId);
+        const playerName = member
+          ? member.displayName
+          : (player.name || `Player ${player.userId}`);
+        totalCards += player.playArea.length;
+        previewParts.push(`${playerName} (${player.playArea.length})`);
+        bodyLines.push(`**${playerName}**`);
+        for (const card of player.playArea) {
+          bodyLines.push(`• ${this.cardShortName(card)}`);
+        }
+      }
+      const playerCount = playersWithPlayAreas.length;
+      rawZones.push({
+        key: "playAreas",
+        label: `Play Areas (${totalCards} ${totalCards === 1 ? "card" : "cards"} · ${playerCount} ${playerCount === 1 ? "player" : "players"})`,
+        description: DiscordV2.truncateText(
+          previewParts.join(", "),
+          DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION
+        ),
+        text: bodyLines.join("\n"),
+        lineBoundary: true,
+        hasImage: true,
+      });
+    }
+
+    // Decks
+    const deckZone = this._buildDeckZoneData(gameData);
+    if (deckZone) rawZones.push(deckZone);
+
+    // Card Piles
+    const pilesZone = this._buildGlobalPilesZoneData(gameData);
+    if (pilesZone) rawZones.push(pilesZone);
+
+    // Token Supply
+    const tokensZone = this._buildTokenSupplyZoneData(gameData);
+    if (tokensZone) rawZones.push(tokensZone);
+
+    // Recent Actions
+    const historyEntries = this._formatHistoryEntries(gameData, { limit: 15 });
+    if (historyEntries.length > 0) {
+      const latestSummary = historyEntries[historyEntries.length - 1].summary;
+      rawZones.push({
+        key: "history",
+        label: `Recent Actions (${historyEntries.length})`,
+        description: DiscordV2.truncateText(
+          latestSummary,
+          DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION
+        ),
+        text: historyEntries.map((entry) => entry.line).join("\n"),
+        lineBoundary: true,
+      });
+    }
+
+    // Water-fill remaining character budget across collapsible zones
+    const mandatoryTextChars =
+      DiscordV2.countV2TextDisplayChars([...topComponents, container]) +
+      reservedTrailingChars;
+    const remainingTextBudget = Math.max(
+      0,
+      DiscordV2.MAX_V2_TEXT_CHARS - mandatoryTextChars
+    );
+
+    if (rawZones.length > 0 && remainingTextBudget > 0) {
+      const allocatedZones = DiscordV2.allocateTextBudgets(rawZones, remainingTextBudget);
+      if (allocatedZones.length > 0) {
+        const collapsible = new CollapsibleBuilder();
+        const baseComponents = DiscordV2.countV2Components([...topComponents, container]);
+        let collapsibleChildComponents = 0;
+
+        for (const zone of allocatedZones) {
+          // Separator (1) + Collapsible (1) + existing children + this TextDisplay (1)
+          const projectedMin =
+            baseComponents +
+            2 +
+            collapsibleChildComponents +
+            1 +
+            reservedTrailingComponents;
+          if (projectedMin > DiscordV2.MAX_V2_COMPONENTS) {
+            break;
+          }
+
+          const item = new CollapsibleItemBuilder()
+            .setLabel(DiscordV2.truncateText(zone.label, DiscordV2.MAX_COLLAPSIBLE_LABEL))
+            .setExpanded(false)
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(zone.text));
+          if (zone.description) {
+            item.setDescription(
+              DiscordV2.truncateText(zone.description, DiscordV2.MAX_COLLAPSIBLE_DESCRIPTION)
+            );
+          }
+
+          let addedChildren = 1;
+
+          // Attach composite PNG inside the collapsible item if file & component budgets allow
+          const canAddGallery =
+            zone.hasImage &&
+            files.length < DiscordV2.MAX_MESSAGE_FILES &&
+            baseComponents +
+              2 +
+              collapsibleChildComponents +
+              addedChildren +
+              1 +
+              reservedTrailingComponents <=
+              DiscordV2.MAX_V2_COMPONENTS;
+
+          if (canAddGallery) {
+            let zoneAttachment = null;
+            if (zone.key === "board" && boardImageUrls.length > 0) {
+              const imageBuffer = await this.ImagefromUrlList(boardImageUrls);
+              zoneAttachment = new AttachmentBuilder(imageBuffer, {
+                name: `gameboard-${Date.now()}.png`,
+              });
+            } else if (zone.key === "playAreas" && playersWithPlayAreas.length > 0) {
+              zoneAttachment = await this.generateConsolidatedPlayAreaImage(
+                playersWithPlayAreas,
+                guild
+              );
+            }
+
+            if (zoneAttachment && pushFile(zoneAttachment)) {
+              item.addMediaGalleryComponents(
+                new MediaGalleryBuilder().addItems(
+                  new MediaGalleryItemBuilder().setURL(
+                    `attachment://${zoneAttachment.name}`
+                  )
+                )
+              );
+              addedChildren += 1;
+            }
+          }
+
+          collapsible.addItems(item);
+          collapsibleChildComponents += addedChildren;
+        }
+
+        if (collapsible.items.length > 0) {
+          container
+            .addSeparatorComponents(
+              new SeparatorBuilder()
+                .setDivider(true)
+                .setSpacing(SeparatorSpacingSize.Small)
+            )
+            .addCollapsibleComponents(collapsible);
+        }
+      }
+    }
+
+    // 3e. Separator + ActionRow (Open Table) + compact pinned-status footer
+    if (hasTrailing) {
+      container.addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small)
+      );
+      if (statusComponents.length > 0) {
+        container.addActionRowComponents(...statusComponents);
+      }
+      if (footerText) {
+        container.addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(footerText)
+        );
+      }
+    }
+
+    return {
+      components: [...topComponents, container],
+      files,
+      flags: MessageFlags.IsComponentsV2,
+    };
+  }
+
   /**
    * Creates a history embed showing recent game actions
    * @param {Object} gameData - The game data containing history
@@ -1259,58 +1830,17 @@ class GameFormatter {
    * @returns {EmbedBuilder|null} History embed or null if no history
    */
   static createHistoryEmbed(gameData, options = {}) {
-    if (!gameData.history || gameData.history.length === 0) {
-      return null;
-    }
-
     const { categoryFilter, playerFilter, limit = 10, title = "Recent Game History" } = options;
-
-    // Filter and sort history
-    let filteredHistory = gameData.history
-      .filter(entry => {
-        try {
-          if (!entry || typeof entry !== 'object') return false;
-          
-          // Category filter
-          if (categoryFilter && entry.action?.category !== categoryFilter) return false;
-          
-          // Player filter  
-          if (playerFilter && entry.actor?.userId !== playerFilter) return false;
-          
-          return true;
-        } catch (error) {
-          console.warn('Error filtering history entry:', error, entry);
-          return false;
-        }
-      })
-      .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
-      .slice(-limit);
-
-    if (filteredHistory.length === 0) {
+    const entries = this._formatHistoryEntries(gameData, { categoryFilter, playerFilter, limit });
+    if (entries.length === 0) {
       return null;
     }
-
-    // Format entries
-    const formattedEntries = filteredHistory.map(entry => {
-      try {
-        const timestamp = entry.timestamp ? 
-          `<t:${Math.floor(new Date(entry.timestamp).getTime() / 1000)}:R>` : '--';
-        
-        const emoji = this.getCategoryEmoji(entry.action?.category, entry.action?.type);
-        const summary = entry.summary || '[No summary available]';
-        
-        return `${emoji} ${timestamp} ${summary}`;
-      } catch (error) {
-        console.warn('Error formatting history entry:', error, entry);
-        return `⚡ -- [Error displaying this entry]`;
-      }
-    });
 
     // Create embed
     const embed = new EmbedBuilder()
       .setColor(0x3498db)
       .setTitle(title)
-      .setDescription(formattedEntries.join('\n'))
+      .setDescription(entries.map((entry) => entry.line).join('\n'))
       .setTimestamp();
 
     // Add filter info in footer if filters applied

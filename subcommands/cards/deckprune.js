@@ -259,9 +259,11 @@ class DeckPrune {
 
         await client.setGameDataV2(interaction.guildId, "game", interaction.channelId, gameData)
 
-        // Main status send and the secondary render are independent of each other
+        // Main status send and the secondary render are independent of each other.
+        // The interaction already has an ephemeral legacy reply from the picker, so
+        // post the V2 game status publicly to the channel instead of editing it.
         const [, followup] = await Promise.all([
-            GameStatusHelper.sendGameStatus(interaction, client, gameData, {
+            GameStatusHelper.sendPublicStatusUpdate(interaction, client, gameData, {
                 content: `${interaction.member.displayName} removed ${prunedCardObjects.length} card(s) from the "${deck.name}" deck. All cards recalled and deck reshuffled. New deck size: ${deck.allCards.length} cards.`
             }),
             Formatter.multiCard(prunedCardObjects, `Cards Removed from ${deck.name}`)

@@ -1171,8 +1171,8 @@ function inspectNavHarness(css, dialogHtml) {
   <head>
     <meta charset="UTF-8" />
     <style>
-      :root { --ink: #f4efe6; --panel-edge: #5a4c3a; --muted: #c8bba8; }
-      html, body { margin: 0; height: 100%; background: #0c0a08; }
+      :root { --text-primary: #eef1ec; --border-hairline: rgba(194, 163, 107, 0.28); --text-muted: #9eb0a9; }
+      html, body { margin: 0; height: 100%; background: #0c1414; }
       ${css}
     </style>
   </head>
@@ -1557,8 +1557,8 @@ function inspectPhotoPanHarness(css, dialogHtml) {
   <head>
     <meta charset="UTF-8" />
     <style>
-      :root { --ink: #f4efe6; --panel-edge: #5a4c3a; --muted: #c8bba8; }
-      html, body { margin: 0; height: 100%; background: #0c0a08; }
+      :root { --text-primary: #eef1ec; --border-hairline: rgba(194, 163, 107, 0.28); --text-muted: #9eb0a9; }
+      html, body { margin: 0; height: 100%; background: #0c1414; }
       ${css}
     </style>
   </head>
