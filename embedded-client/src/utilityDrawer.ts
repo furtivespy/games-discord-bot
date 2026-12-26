@@ -55,20 +55,12 @@ function hasOpenModalDialog(doc: Document): boolean {
   return Boolean(doc.querySelector("dialog[open]"));
 }
 
-export function isUtilityTabId(value: unknown): value is UtilityTabId {
-  return (
-    value === "dice" ||
-    value === "chat" ||
-    value === "bug" ||
-    value === "settings"
-  );
-}
-
 export function bindUtilityDrawer(
   doc: Document,
   options: UtilityDrawerOptions = {}
 ): UtilityDrawerController {
   const dock = doc.getElementById("utility-dock");
+  const rail = doc.getElementById("utility-rail");
   const drawer = doc.getElementById("utility-drawer");
   const titleEl = doc.getElementById("utility-drawer-title");
   const closeBtn = doc.getElementById(
@@ -207,6 +199,12 @@ export function bindUtilityDrawer(
   doc.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
     if (hasOpenModalDialog(doc)) return;
+    if (
+      isEditableShortcutTarget(event.target) ||
+      isEditableShortcutTarget((doc as { activeElement?: unknown }).activeElement)
+    ) {
+      return;
+    }
 
     if (event.key === "Escape") {
       if (currentTab !== null) {
@@ -217,12 +215,6 @@ export function bindUtilityDrawer(
     }
 
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (
-      isEditableShortcutTarget(event.target) ||
-      isEditableShortcutTarget((doc as { activeElement?: unknown }).activeElement)
-    ) {
-      return;
-    }
 
     const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
     if (key === "d" && isTabAvailable("dice")) {
@@ -233,6 +225,31 @@ export function bindUtilityDrawer(
       toggleTab("chat");
     }
   });
+
+  function syncRailOrientation() {
+    if (!rail) return;
+    const win =
+      (doc as { defaultView?: Window | null }).defaultView ??
+      (typeof window !== "undefined" ? window : null);
+    const isNarrow =
+      typeof win?.matchMedia === "function"
+        ? win.matchMedia("(max-width: 599px)").matches
+        : typeof win?.innerWidth === "number" && win.innerWidth > 0
+          ? win.innerWidth <= 599
+          : false;
+    rail.setAttribute("aria-orientation", isNarrow ? "horizontal" : "vertical");
+  }
+
+  syncRailOrientation();
+  const win =
+    (doc as { defaultView?: Window | null }).defaultView ??
+    (typeof window !== "undefined" ? window : null);
+  if (typeof win?.matchMedia === "function") {
+    const mql = win.matchMedia("(max-width: 599px)");
+    mql.addEventListener?.("change", syncRailOrientation);
+  } else {
+    win?.addEventListener?.("resize", syncRailOrientation);
+  }
 
   syncDom();
 

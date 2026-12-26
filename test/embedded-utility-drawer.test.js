@@ -75,9 +75,10 @@ function makeFakeElement(tag = "div") {
   };
 }
 
-function makeUtilityDoc({ openDialog = false } = {}) {
+function makeUtilityDoc({ openDialog = false, narrow = false } = {}) {
   const elements = {
     "utility-dock": makeFakeElement("div"),
+    "utility-rail": makeFakeElement("div"),
     "utility-drawer": makeFakeElement("aside"),
     "utility-drawer-title": makeFakeElement("h2"),
     "utility-drawer-close": makeFakeElement("button"),
@@ -98,8 +99,26 @@ function makeUtilityDoc({ openDialog = false } = {}) {
 
   const docListeners = new Map();
   let dialogIsOpen = openDialog;
+  let isNarrow = narrow;
+  const mqListeners = [];
   const doc = {
     activeElement: null,
+    defaultView: {
+      matchMedia() {
+        return {
+          get matches() {
+            return isNarrow;
+          },
+          addEventListener(_type, fn) {
+            mqListeners.push(fn);
+          },
+        };
+      },
+    },
+    setNarrow(next) {
+      isNarrow = next;
+      for (const fn of mqListeners) fn();
+    },
     setDialogOpen(next) {
       dialogIsOpen = next;
     },
@@ -227,7 +246,7 @@ describe("embedded unified tabbed utility drawer", () => {
     doc.dispatch("keydown", { key: "c", target: { tagName: "BODY" } });
     expect(controller.isOpen()).toBe(false);
 
-    // Ignored when typing in input, textarea, select, or contentEditable
+    // Ignored when typing in input, textarea, select, or contentEditable (including Escape)
     for (const target of [
       { tagName: "INPUT" },
       { tagName: "TEXTAREA" },
@@ -239,7 +258,18 @@ describe("embedded unified tabbed utility drawer", () => {
       expect(controller.isOpen()).toBe(false);
       doc.dispatch("keydown", { key: "c", target });
       expect(controller.isOpen()).toBe(false);
+
+      controller.openTab("dice");
+      expect(controller.isOpen()).toBe(true);
+      doc.dispatch("keydown", { key: "Escape", target });
+      expect(controller.isOpen()).toBe(true);
+      controller.close();
     }
+
+    // Escape closes drawer when focus is outside form inputs
+    controller.openTab("dice");
+    doc.dispatch("keydown", { key: "Escape", target: { tagName: "BODY" } });
+    expect(controller.isOpen()).toBe(false);
 
     // Ignored when modifier keys are pressed
     doc.dispatch("keydown", { key: "c", ctrlKey: true, target: { tagName: "BODY" } });
@@ -251,6 +281,18 @@ describe("embedded unified tabbed utility drawer", () => {
     doc.dispatch("keydown", { key: "d", target: { tagName: "BODY" } });
     expect(controller.isOpen()).toBe(false);
     doc.setDialogOpen(false);
+  });
+
+  test("utility rail syncs aria-orientation between desktop vertical and mobile horizontal", () => {
+    const { doc, elements } = makeUtilityDoc({ narrow: false });
+    bindUtilityDrawer(doc);
+    expect(elements["utility-rail"].getAttribute("aria-orientation")).toBe("vertical");
+
+    doc.setNarrow(true);
+    expect(elements["utility-rail"].getAttribute("aria-orientation")).toBe("horizontal");
+
+    doc.setNarrow(false);
+    expect(elements["utility-rail"].getAttribute("aria-orientation")).toBe("vertical");
   });
 
   test("formatFeedbackContextChip and appendFeedbackContext format channel, viewport, and version safely", () => {

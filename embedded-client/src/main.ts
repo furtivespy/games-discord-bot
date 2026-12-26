@@ -2310,14 +2310,14 @@ async function submitDicePoolAction(
       message?: string;
       error?: string;
       channelPosted?: boolean;
-      rolledDice?: Array<{ id?: string }>;
+      rolledDice?: Array<{ id?: string; label?: string; value?: string | number | null }>;
     } = {};
     try {
       payload = (await response.json()) as GameSnapshot & {
         message?: string;
         error?: string;
         channelPosted?: boolean;
-        rolledDice?: Array<{ id?: string }>;
+        rolledDice?: Array<{ id?: string; label?: string; value?: string | number | null }>;
       };
     } catch {
       payload = {};
@@ -2341,6 +2341,24 @@ async function submitDicePoolAction(
         clearDicePoolRollAnimation();
         renderDicePoolTray(lastDicePools);
       }, 550);
+      const poolMatch = asRecordList<SnapshotDicePool>(payload.dicePools).find(
+        (pool) => pool.id === options.animatePoolId
+      );
+      const poolLabel = poolMatch?.name?.trim() || "Dice Pool";
+      const rolledValues = payload.rolledDice
+        .map((die) => {
+          if (die?.value != null && String(die.value).trim()) {
+            return String(die.value).trim();
+          }
+          const matched = poolMatch?.dice?.find((d) => d.id === die?.id);
+          return matched?.value != null && String(matched.value).trim()
+            ? String(matched.value).trim()
+            : "";
+        })
+        .filter(Boolean);
+      if (rolledValues.length > 0) {
+        recordRecentDiceRoll(`${poolLabel}: ${rolledValues.join(", ")}`);
+      }
     }
     applySnapshot(session.config, payload);
     setActionNotice(
@@ -2615,6 +2633,7 @@ async function submitDiceRoll(
     setActionNotice(parsed.channelPosted ? null : CHANNEL_POST_FAILED_NOTICE);
     const { roll } = parsed;
     const summary = formatVisualRollSummary(roll);
+    recordRecentDiceRoll(summary);
     const diceRequests = visualRollDiceRequests(roll);
     if (diceRequests.length > 0) {
       const scene = await ensureDiceScene();
@@ -2624,7 +2643,6 @@ async function submitDiceRoll(
           onLanded: () => {
             if (rollToken === diceRollSeq) {
               setDiceResult(summary);
-              recordRecentDiceRoll(summary);
             }
           },
         });
@@ -2634,7 +2652,6 @@ async function submitDiceRoll(
       diceScene?.clear();
     }
     setDiceResult(summary);
-    recordRecentDiceRoll(summary);
   } catch {
     if (rollToken === diceRollSeq) {
       setDiceError(ACTION_ERROR_MESSAGES.action_failed);
@@ -2830,7 +2847,7 @@ async function submitVisualChatMessage(
   }
 }
 
-function ensureFeedbackDrawerBound() {
+function ensureUtilityDrawerBound() {
   if (!feedbackDrawer) {
     feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion, {
       manageOpenState: false,
@@ -2961,7 +2978,7 @@ async function bootstrap() {
   }
   setGreeting(null);
   setOrigin(originLine(payload.origin_channel_name));
-  ensureFeedbackDrawerBound();
+  ensureUtilityDrawerBound();
   setConnected(true);
   bindActionDialog();
   bindTrickDialog();

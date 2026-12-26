@@ -2722,6 +2722,10 @@ body::before {
 }
 
 @media (max-width: 599px) {
+  #app.connected #table {
+    padding-bottom: 3.45rem;
+  }
+
   .utility-rail {
     top: auto;
     right: 0;
