@@ -1565,7 +1565,7 @@ class GameFormatter {
             if (attachedFileNames.has(filename)) {
               embedImageUrls.push(imageUrl);
             }
-          } else {
+          } else if (DiscordV2.isHttpUrl(imageUrl)) {
             embedImageUrls.push(imageUrl);
           }
         }
@@ -1830,58 +1830,17 @@ class GameFormatter {
    * @returns {EmbedBuilder|null} History embed or null if no history
    */
   static createHistoryEmbed(gameData, options = {}) {
-    if (!gameData.history || gameData.history.length === 0) {
-      return null;
-    }
-
     const { categoryFilter, playerFilter, limit = 10, title = "Recent Game History" } = options;
-
-    // Filter and sort history
-    let filteredHistory = gameData.history
-      .filter(entry => {
-        try {
-          if (!entry || typeof entry !== 'object') return false;
-          
-          // Category filter
-          if (categoryFilter && entry.action?.category !== categoryFilter) return false;
-          
-          // Player filter  
-          if (playerFilter && entry.actor?.userId !== playerFilter) return false;
-          
-          return true;
-        } catch (error) {
-          console.warn('Error filtering history entry:', error, entry);
-          return false;
-        }
-      })
-      .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
-      .slice(-limit);
-
-    if (filteredHistory.length === 0) {
+    const entries = this._formatHistoryEntries(gameData, { categoryFilter, playerFilter, limit });
+    if (entries.length === 0) {
       return null;
     }
-
-    // Format entries
-    const formattedEntries = filteredHistory.map(entry => {
-      try {
-        const timestamp = entry.timestamp ? 
-          `<t:${Math.floor(new Date(entry.timestamp).getTime() / 1000)}:R>` : '--';
-        
-        const emoji = this.getCategoryEmoji(entry.action?.category, entry.action?.type);
-        const summary = entry.summary || '[No summary available]';
-        
-        return `${emoji} ${timestamp} ${summary}`;
-      } catch (error) {
-        console.warn('Error formatting history entry:', error, entry);
-        return `⚡ -- [Error displaying this entry]`;
-      }
-    });
 
     // Create embed
     const embed = new EmbedBuilder()
       .setColor(0x3498db)
       .setTitle(title)
-      .setDescription(formattedEntries.join('\n'))
+      .setDescription(entries.map((entry) => entry.line).join('\n'))
       .setTimestamp();
 
     // Add filter info in footer if filters applied

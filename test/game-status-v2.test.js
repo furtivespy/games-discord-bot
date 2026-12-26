@@ -12,6 +12,8 @@ const Formatter = require("../modules/GameFormatter");
 const GameStatusHelper = require("../modules/GameStatusHelper");
 const GatherStartGame = require("../modules/GatherStartGame");
 const VisualLaunch = require("../modules/visualLaunch");
+const DraftTake = require("../subcommands/cards/drafttake");
+const DeckPrune = require("../subcommands/cards/deckprune");
 const {
   createActiveGame,
   createCard,
@@ -570,5 +572,108 @@ describe("GameStatusHelper V2 lifecycle & legacy coexistence", () => {
     expect(replyContent(sentPayloads[0])).toContain(GameStatusHelper.PINNED_STATUS_HEADER);
     expect(gameData.pinnedStatusMessageId).toBe("fallback-pin-1");
     expect(gameData.pinnedStatusVersion).toBe(GameStatusHelper.PINNED_STATUS_VERSION_V2);
+  });
+
+  test("skips malformed external imageUrl in additionalEmbeds without degrading the status reply", async () => {
+    const game = createActiveGame({ name: "Inis" });
+    const guild = makeGuild(game.players);
+    const badCardEmbed = {
+      title: "Custom Card",
+      description: "Has a malformed URL",
+      image: { url: "not-a-valid-url" },
+    };
+
+    const payload = await Formatter.createGameStatusReplyV2(game, guild, "bot-1", {
+      content: "Alice played Custom Card",
+      additionalEmbeds: [badCardEmbed],
+    });
+
+    const container = findContainerJson(payload);
+    // Only the status-table MediaGallery should be present (bad URL skipped cleanly)
+    const galleries = container.components.filter((c) => c.type === ComponentType.MediaGallery);
+    expect(galleries).toHaveLength(1);
+    expect(galleries[0].items[0].media.url).toBe("attachment://status-table.png");
+    expect(replyContent(payload)).toContain("**Custom Card**");
+  });
+
+  test("buildStatusReplyOptions error fallback truncates >4000-char content cleanly for V2", async () => {
+    const originalV2 = Formatter.createGameStatusReplyV2;
+    const originalError = console.error;
+    console.error = () => {};
+    Formatter.createGameStatusReplyV2 = async () => {
+      throw new Error("render boom");
+    };
+
+    try {
+      const payload = await GameStatusHelper.buildStatusReplyOptions(
+        createActiveGame(),
+        makeGuild([]),
+        "bot-1",
+        { content: "X".repeat(4500) }
+      );
+      expect(payload.flags).toBe(MessageFlags.IsComponentsV2);
+      expect(payload.components).toHaveLength(1);
+      const text = payload.components[0].toJSON().content;
+      expect(text.length).toBeLessThanOrEqual(DiscordV2.MAX_V2_TEXT_CHARS);
+    } finally {
+      Formatter.createGameStatusReplyV2 = originalV2;
+      console.error = originalError;
+    }
+  });
+
+  test("draft take does not convert an already-edited legacy reply into V2 when shouldPass is true", async () => {
+    const cardA = createCard({ id: "c1", name: "Ace" });
+    const p1 = createPlayer({ userId: "user-1", name: "Alice", order: 0 });
+    p1.hands.draft = [cardA];
+    const p2 = createPlayer({ userId: "user-2", name: "Bob", order: 1 });
+    p2.hands.draft = [];
+
+    const harness = createHarness({
+      gameData: createActiveGame({ players: [p1, p2] }),
+      options: { strings: { card: "c1" } },
+      stubFormatter: true,
+    });
+    openHarnesses.push(harness);
+
+    await DraftTake.execute(harness.interaction, harness.client);
+
+    // Initial editReply is legacy content; no editReply should carry IsComponentsV2
+    expect(harness.calls.editReply).toHaveLength(1);
+    expect(harness.calls.editReply[0].content).toContain("has drafted a card!");
+    expect(harness.calls.editReply[0].flags).toBeUndefined();
+
+    // Public V2 status update is sent to the channel instead of mutating the legacy reply
+    expect(harness.sendCalls).toHaveLength(1);
+    expect(harness.sendCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
+    expect(replyContent(harness.sendCalls[0])).toContain("It's probably time to pass!");
+  });
+
+  test("deck prune does not convert its ephemeral legacy reply into V2 when posting status", async () => {
+    const cardA = createCard({ id: "c1", name: "Ace", origin: "Main" });
+    const deck = createDeck({ name: "Main", draw: [cardA] });
+    const harness = createHarness({
+      gameData: createActiveGame({ decks: [deck] }),
+      options: { strings: { deck: "Main" } },
+      stubFormatter: true,
+    });
+    openHarnesses.push(harness);
+
+    const originalPaginated = DeckPrune.paginatedCardSelection;
+    DeckPrune.paginatedCardSelection = async () => ["c1"];
+    try {
+      await DeckPrune.execute(harness.interaction, harness.client);
+    } finally {
+      DeckPrune.paginatedCardSelection = originalPaginated;
+    }
+
+    // No editReply should carry IsComponentsV2
+    expect(harness.calls.editReply.every((call) => call.flags !== MessageFlags.IsComponentsV2)).toBe(
+      true
+    );
+
+    // Public V2 status update is posted to the channel
+    expect(harness.sendCalls).toHaveLength(1);
+    expect(harness.sendCalls[0].flags).toBe(MessageFlags.IsComponentsV2);
+    expect(replyContent(harness.sendCalls[0])).toContain('removed 1 card(s) from the "Main" deck');
   });
 });

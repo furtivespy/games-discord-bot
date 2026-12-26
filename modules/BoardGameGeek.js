@@ -32,6 +32,7 @@ const {
   allocateTextBudgets,
   countV2Components,
   countV2TextDisplayChars,
+  isHttpUrl,
 } = require("./DiscordV2");
 
 const tracer = trace.getTracer("discord-bot:bgg");
@@ -85,16 +86,6 @@ function buildAttachmentFilename(url, index, usedNames) {
   }
   usedNames.add(candidate.toLowerCase());
   return candidate;
-}
-
-function isHttpUrl(rawUrl) {
-  if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) return false;
-  try {
-    const parsed = new URL(rawUrl);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function positiveOrFallback(value, fallback) {

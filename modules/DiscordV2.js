@@ -169,6 +169,16 @@ function hasComponentsV2Flag(messageOrPayload) {
   return false;
 }
 
+function isHttpUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   MAX_V2_TEXT_CHARS,
   MAX_V2_COMPONENTS,
@@ -183,4 +193,5 @@ module.exports = {
   countV2Components,
   countV2TextDisplayChars,
   hasComponentsV2Flag,
+  isHttpUrl,
 };

@@ -197,14 +197,8 @@ class GameStatusHelper {
     if (!reply || !components?.length) {
       return reply;
     }
-    if (DiscordV2.hasComponentsV2Flag(reply)) {
-      if (this.hasActionRowComponent(reply.components)) {
-        return reply;
-      }
-      return {
-        ...reply,
-        components: [...(reply.components || []), ...components],
-      };
+    if (DiscordV2.hasComponentsV2Flag(reply) && this.hasActionRowComponent(reply.components)) {
+      return reply;
     }
     return {
       ...reply,
@@ -427,8 +421,9 @@ class GameStatusHelper {
             : '⚠️ Could not render the full game status due to an error.',
         };
       }
+      const safeFallbackText = DiscordV2.truncateText(fallbackText, DiscordV2.MAX_V2_TEXT_CHARS);
       return {
-        components: [new TextDisplayBuilder().setContent(fallbackText)],
+        components: [new TextDisplayBuilder().setContent(safeFallbackText)],
         files: [],
         flags: MessageFlags.IsComponentsV2,
       };
