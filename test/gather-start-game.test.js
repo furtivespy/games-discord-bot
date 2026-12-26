@@ -1056,7 +1056,8 @@ describe("GatherStartGame start flow", () => {
     });
 
     expect(env.created).toHaveLength(1);
-    expect(env.created[0].message?.content).toContain("Last updated:");
+    expect(env.created[0].message?.flags).toBe(MessageFlags.IsComponentsV2);
+    expect(env.created[0].message?.components?.[0]?.toJSON?.().content).toContain("Last updated:");
     expect(env.threadSends[0].payload.content).toContain("is on the table");
     const game = await env.client.getGameDataV2(gather.guildId, "game", "thread-1");
     expect(game.pinnedStatusMessageId).toBe("thread-1");

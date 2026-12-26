@@ -4,7 +4,6 @@ const {
   ButtonStyle,
   CollapsibleBuilder,
   CollapsibleItemBuilder,
-  ComponentType,
   ContainerBuilder,
   EmbedBuilder,
   FileBuilder,
@@ -23,113 +22,23 @@ const TurndownService = require("turndown");
 const Formatter = require('./GameFormatter')
 const GameDB = require('../db/anygame.js')
 const { trace, SpanStatusCode } = require("@opentelemetry/api");
+const {
+  MAX_V2_TEXT_CHARS,
+  MAX_V2_COMPONENTS,
+  MAX_MESSAGE_FILES,
+  MAX_COLLAPSIBLE_LABEL,
+  MAX_COLLAPSIBLE_DESCRIPTION,
+  truncateText,
+  allocateTextBudgets,
+  countV2Components,
+  countV2TextDisplayChars,
+} = require("./DiscordV2");
 
 const tracer = trace.getTracer("discord-bot:bgg");
 
-const MAX_V2_TEXT_CHARS = 4000;
-const MAX_V2_COMPONENTS = 40;
-const MAX_MESSAGE_FILES = 10;
-const MAX_COLLAPSIBLE_LABEL = 100;
-const MAX_COLLAPSIBLE_DESCRIPTION = 100;
 const BGG_ACCENT_COLOR = 0xff5100;
 const ATTACHMENT_FETCH_TIMEOUT_MS = 5000;
 const MAX_INLINE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-
-function truncateText(text, maxLength) {
-  const str = String(text ?? "");
-  if (maxLength <= 0) return "";
-  if (str.length <= maxLength) return str;
-  if (maxLength <= 3) return str.slice(0, maxLength);
-  return `${str.slice(0, maxLength - 3)}...`;
-}
-
-function allocateTextBudgets(sections, totalBudget) {
-  const normalized = sections
-    .map((section) => ({
-      ...section,
-      text: String(section.text ?? "").trim(),
-    }))
-    .filter((section) => section.text.length > 0);
-
-  if (normalized.length === 0 || totalBudget <= 0) return [];
-
-  const totalLength = normalized.reduce((sum, s) => sum + s.text.length, 0);
-  if (totalLength <= totalBudget) {
-    return normalized;
-  }
-
-  // Water-filling: shorter sections keep their full content while longer
-  // sections split the remaining character budget evenly.
-  const indexed = normalized.map((section, index) => ({ section, index }));
-  indexed.sort((a, b) => a.section.text.length - b.section.text.length);
-
-  let remainingBudget = totalBudget;
-  const allocated = new Array(normalized.length);
-
-  for (let i = 0; i < indexed.length; i++) {
-    const remainingCount = indexed.length - i;
-    const share = Math.floor(remainingBudget / remainingCount);
-    const { section, index } = indexed[i];
-    if (section.text.length <= share) {
-      allocated[index] = section;
-      remainingBudget -= section.text.length;
-    } else if (share >= 1) {
-      const text = truncateText(section.text, share);
-      allocated[index] = { ...section, text };
-      remainingBudget -= text.length;
-    } else {
-      allocated[index] = null;
-    }
-  }
-
-  return allocated.filter(Boolean);
-}
-
-function toPlainComponent(component) {
-  if (!component || typeof component !== "object") return null;
-  if (typeof component.toJSON === "function") return component.toJSON();
-  return component;
-}
-
-function walkV2Components(components, visitor) {
-  const walk = (raw) => {
-    const comp = toPlainComponent(raw);
-    if (!comp) return;
-    visitor(comp);
-    if (comp.accessory) {
-      walk(comp.accessory);
-    }
-    if (Array.isArray(comp.components)) {
-      for (const child of comp.components) walk(child);
-    }
-    if (Array.isArray(comp.items)) {
-      for (const item of comp.items) {
-        if (Array.isArray(item?.components)) {
-          for (const child of item.components) walk(child);
-        }
-      }
-    }
-  };
-  for (const component of components || []) walk(component);
-}
-
-function countV2Components(components) {
-  let count = 0;
-  walkV2Components(components, () => {
-    count += 1;
-  });
-  return count;
-}
-
-function countV2TextDisplayChars(components) {
-  let chars = 0;
-  walkV2Components(components, (comp) => {
-    if (comp.type === ComponentType.TextDisplay && typeof comp.content === "string") {
-      chars += comp.content.length;
-    }
-  });
-  return chars;
-}
 
 function splitFilename(name) {
   const dot = name.lastIndexOf(".");
