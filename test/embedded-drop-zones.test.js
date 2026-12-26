@@ -9,6 +9,11 @@ const {
   paintDropZones,
   pointInRect,
 } = require("../embedded-client/src/dropZones.ts");
+const {
+  DECK_ACTIONS_OPEN_CLASS,
+  clearOpenDeckActions,
+  toggleDeckActionsTile,
+} = require("../embedded-client/src/tableLayout.ts");
 const { enableCardDrag } = require("../embedded-client/src/drag.ts");
 const { visualHandActionBody } = require("../embedded-client/src/visualActions.ts");
 const { submitHandCardAction } = require("../embedded-client/src/submitHandCardAction.ts");
@@ -64,7 +69,12 @@ class FakeNode {
       .filter(Boolean);
     return parts.some((part) => {
       if (part.startsWith("#")) return this.id === part.slice(1);
-      if (part.startsWith(".")) return this.classList.contains(part.slice(1));
+      if (part.startsWith(".")) {
+        return part
+          .slice(1)
+          .split(".")
+          .every((cls) => this.classList.contains(cls));
+      }
       const data = part.match(/^\[data-zone="([^"]+)"\]$/);
       if (data) return this.dataset.zone === data[1];
       if (part === ".player-chip") return this.classList.contains("player-chip");
@@ -618,5 +628,67 @@ describe("drop-zone markup and styles", () => {
       /\.board-row\s*>\s*\.pile-stack\s*\{[^}]*grid-column:\s*2/
     );
     expect(css).not.toMatch(/#card-drop-layer[^{]*\{[^}]*pointer-events:\s*auto/);
+  });
+
+  test("drop zones use frosted translucent styling with dashed gold border and solid glow on hover", () => {
+    const css = fs.readFileSync(STYLE_PATH, "utf8");
+    const dropZoneRule = css.match(/\.card-drop-zone\s*\{[^}]*\}/)?.[0] || "";
+    expect(dropZoneRule).toMatch(/background:\s*rgba\(19,\s*41,\s*32,\s*0\.72\)/);
+    // Keep -webkit-backdrop-filter before standard backdrop-filter so Vite 8's
+    // Lightning CSS minifier preserves the unprefixed property in production builds.
+    expect(dropZoneRule).toMatch(
+      /-webkit-backdrop-filter:\s*blur\(3px\);[\s\S]*?(?<![\w-])backdrop-filter:\s*blur\(3px\);/
+    );
+    expect(dropZoneRule).toMatch(/border:[^;]*dashed/);
+    expect(css).toMatch(
+      /\.card-drop-zone\.is-over\s*\{[^}]*border-style:\s*solid/
+    );
+    expect(css).not.toContain("color-mix(in srgb, var(--felt-deep) 92%, #000)");
+
+    const deckActionRule = css.match(/\.deck-action\s*\{[^}]*\}/)?.[0] || "";
+    expect(deckActionRule).toMatch(
+      /-webkit-backdrop-filter:\s*blur\(2px\);[\s\S]*?(?<![\w-])backdrop-filter:\s*blur\(2px\);/
+    );
+  });
+
+  test("deck actions are subtly visible at rest and support touch/tap reveal", () => {
+    const css = fs.readFileSync(STYLE_PATH, "utf8");
+    const deckActionsRule = css.match(/\.deck-actions\s*\{[^}]*\}/)?.[0] || "";
+    expect(deckActionsRule).toBeTruthy();
+    expect(deckActionsRule).not.toMatch(/opacity:\s*0(?:\s*;|\s*\})/);
+    expect(deckActionsRule).not.toMatch(/pointer-events:\s*none/);
+    expect(css).toContain(".deck-tile.is-actions-open .deck-actions");
+    expect(css).toMatch(/@media\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)/);
+
+    const root = new FakeNode("DIV", "decks");
+    const deckA = new FakeNode("ARTICLE");
+    deckA.classList.add("deck-tile");
+    const deckB = new FakeNode("ARTICLE");
+    deckB.classList.add("deck-tile");
+    root.append(deckA, deckB);
+
+    expect(toggleDeckActionsTile(root, deckA)).toBe(true);
+    expect(deckA.classList.contains(DECK_ACTIONS_OPEN_CLASS)).toBe(true);
+    expect(deckB.classList.contains(DECK_ACTIONS_OPEN_CLASS)).toBe(false);
+
+    expect(toggleDeckActionsTile(root, deckB)).toBe(true);
+    expect(deckA.classList.contains(DECK_ACTIONS_OPEN_CLASS)).toBe(false);
+    expect(deckB.classList.contains(DECK_ACTIONS_OPEN_CLASS)).toBe(true);
+
+    expect(toggleDeckActionsTile(root, deckB)).toBe(false);
+    expect(deckB.classList.contains(DECK_ACTIONS_OPEN_CLASS)).toBe(false);
+
+    toggleDeckActionsTile(root, deckA);
+    clearOpenDeckActions(root);
+    expect(deckA.classList.contains(DECK_ACTIONS_OPEN_CLASS)).toBe(false);
+
+    const mainTs = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "main.ts"),
+      "utf8"
+    );
+    expect(mainTs).toMatch(
+      /onDragMove:\s*\([^)]*\)\s*=>\s*\{[\s\S]*?clearOpenDeckActions\(/
+    );
+    expect(mainTs).toContain('document.addEventListener("pointerdown"');
   });
 });
