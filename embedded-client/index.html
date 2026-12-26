@@ -34,6 +34,97 @@
         <p id="game-channel-link" hidden></p>
         <section id="game-status" hidden></section>
       </aside>
+      <main id="lobby" class="lobby" aria-label="Game lobby" hidden>
+        <div class="lobby-card">
+          <div class="lobby-emblem" aria-hidden="true">
+            <svg viewBox="0 0 64 52" aria-hidden="true" focusable="false">
+              <rect
+                x="10"
+                y="9"
+                width="24"
+                height="34"
+                rx="4"
+                transform="rotate(-11 22 26)"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                opacity="0.55"
+              />
+              <rect
+                x="30"
+                y="9"
+                width="24"
+                height="34"
+                rx="4"
+                transform="rotate(11 42 26)"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                opacity="0.55"
+              />
+              <rect
+                x="20"
+                y="6"
+                width="24"
+                height="36"
+                rx="4"
+                fill="var(--surface-panel)"
+                stroke="currentColor"
+                stroke-width="1.9"
+              />
+              <path
+                d="M32 17.5 L37.2 24 L32 30.5 L26.8 24 Z"
+                fill="currentColor"
+              />
+            </svg>
+          </div>
+          <section
+            id="lobby-games"
+            class="lobby-section"
+            aria-labelledby="lobby-games-title"
+            hidden
+          >
+            <header class="lobby-header">
+              <p class="lobby-eyebrow">Visual Mode</p>
+              <h1 id="lobby-games-title" class="lobby-title">Choose a Table</h1>
+              <p id="lobby-games-subtitle" class="lobby-subtitle"></p>
+            </header>
+            <ul id="lobby-games-list" class="lobby-games-grid"></ul>
+          </section>
+          <section
+            id="lobby-empty"
+            class="lobby-section"
+            aria-labelledby="lobby-empty-title"
+            hidden
+          >
+            <header class="lobby-header">
+              <p class="lobby-eyebrow">Visual Mode</p>
+              <h1 id="lobby-empty-title" class="lobby-title">No Active Tables Yet</h1>
+              <p class="lobby-subtitle">
+                You're not seated at any active games on this server. Start a
+                table or find players in Discord, then reopen visual mode.
+              </p>
+            </header>
+            <ul
+              class="lobby-commands"
+              aria-label="Discord commands to start or join a game"
+            >
+              <li class="lobby-command-item">
+                <code class="lobby-command-code">/game newgame</code>
+                <span class="lobby-command-desc">
+                  Start a new game in a channel or thread
+                </span>
+              </li>
+              <li class="lobby-command-item">
+                <code class="lobby-command-code">/lfg</code>
+                <span class="lobby-command-desc">
+                  Post a looking-for-group invite to gather players
+                </span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </main>
       <div id="table" hidden>
         <div id="table-stage">
           <div id="table-main">
