@@ -1198,8 +1198,8 @@ body::before {
   border-radius: 14px;
   border: 1.5px dashed rgba(201, 162, 39, 0.85);
   background: rgba(19, 41, 32, 0.72);
-  backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
   color: var(--ink);
   text-align: center;
   pointer-events: none;
@@ -1325,8 +1325,8 @@ body::before {
   border-radius: 0.44rem;
   border: 1px solid rgba(230, 195, 92, 0.6);
   background: rgba(18, 12, 8, 0.76);
-  backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   color: #f8e7a1;
   cursor: pointer;
 }

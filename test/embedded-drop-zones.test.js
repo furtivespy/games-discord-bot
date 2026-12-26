@@ -632,17 +632,23 @@ describe("drop-zone markup and styles", () => {
 
   test("drop zones use frosted translucent styling with dashed gold border and solid glow on hover", () => {
     const css = fs.readFileSync(STYLE_PATH, "utf8");
-    expect(css).toMatch(
-      /\.card-drop-zone\s*\{[^}]*background:\s*rgba\(19,\s*41,\s*32,\s*0\.72\)/
+    const dropZoneRule = css.match(/\.card-drop-zone\s*\{[^}]*\}/)?.[0] || "";
+    expect(dropZoneRule).toMatch(/background:\s*rgba\(19,\s*41,\s*32,\s*0\.72\)/);
+    // Keep -webkit-backdrop-filter before standard backdrop-filter so Vite 8's
+    // Lightning CSS minifier preserves the unprefixed property in production builds.
+    expect(dropZoneRule).toMatch(
+      /-webkit-backdrop-filter:\s*blur\(3px\);[\s\S]*?(?<![\w-])backdrop-filter:\s*blur\(3px\);/
     );
-    expect(css).toMatch(
-      /\.card-drop-zone\s*\{[^}]*backdrop-filter:\s*blur\(3px\)/
-    );
-    expect(css).toMatch(/\.card-drop-zone\s*\{[^}]*border:[^;]*dashed/);
+    expect(dropZoneRule).toMatch(/border:[^;]*dashed/);
     expect(css).toMatch(
       /\.card-drop-zone\.is-over\s*\{[^}]*border-style:\s*solid/
     );
     expect(css).not.toContain("color-mix(in srgb, var(--felt-deep) 92%, #000)");
+
+    const deckActionRule = css.match(/\.deck-action\s*\{[^}]*\}/)?.[0] || "";
+    expect(deckActionRule).toMatch(
+      /-webkit-backdrop-filter:\s*blur\(2px\);[\s\S]*?(?<![\w-])backdrop-filter:\s*blur\(2px\);/
+    );
   });
 
   test("deck actions are subtly visible at rest and support touch/tap reveal", () => {
