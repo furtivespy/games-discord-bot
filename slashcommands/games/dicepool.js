@@ -249,13 +249,9 @@ class DicePool extends SlashCommand {
       });
     }
 
-    const embed = DicePools.buildPoolEmbed(outcome.pool, { actorName });
-    const components = DicePools.buildPoolComponents(outcome.pool);
-    return interaction.reply({
-      content: `Created dice pool **${outcome.pool.name}** (${outcome.pool.dice.length} dice).`,
-      embeds: [embed],
-      components,
-    });
+    return interaction.reply(
+      DicePools.buildPoolPayload(outcome.pool, { actorName })
+    );
   }
 
   async handleDelete(interaction) {
@@ -385,9 +381,9 @@ class DicePool extends SlashCommand {
       });
     }
 
-    const embed = DicePools.buildPoolEmbed(outcome.pool, { actorName });
-    const components = DicePools.buildPoolComponents(outcome.pool);
-    return interaction.reply({ embeds: [embed], components });
+    return interaction.reply(
+      DicePools.buildPoolPayload(outcome.pool, { actorName })
+    );
   }
 
   async handleMove(interaction, targetZone) {
@@ -431,9 +427,9 @@ class DicePool extends SlashCommand {
       });
     }
 
-    const embed = DicePools.buildPoolEmbed(outcome.pool, { actorName });
-    const components = DicePools.buildPoolComponents(outcome.pool);
-    return interaction.reply({ embeds: [embed], components });
+    return interaction.reply(
+      DicePools.buildPoolPayload(outcome.pool, { actorName })
+    );
   }
 
   async handleReset(interaction) {
@@ -474,9 +470,9 @@ class DicePool extends SlashCommand {
       });
     }
 
-    const embed = DicePools.buildPoolEmbed(outcome.pool, { actorName });
-    const components = DicePools.buildPoolComponents(outcome.pool);
-    return interaction.reply({ embeds: [embed], components });
+    return interaction.reply(
+      DicePools.buildPoolPayload(outcome.pool, { actorName })
+    );
   }
 
   async handleStatus(interaction) {
@@ -498,9 +494,9 @@ class DicePool extends SlashCommand {
       });
     }
 
-    const embed = DicePools.buildPoolEmbed(found.pool, { actorName });
-    const components = DicePools.buildPoolComponents(found.pool);
-    return interaction.reply({ embeds: [embed], components });
+    return interaction.reply(
+      DicePools.buildPoolPayload(found.pool, { actorName })
+    );
   }
 
   async autocomplete(interaction) {
