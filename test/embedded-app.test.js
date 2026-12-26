@@ -2533,9 +2533,54 @@ describe("Modern Tabletop Lounge theme & self-hosted fonts (FUR-410)", () => {
 
     // Scores, deck counts, and dice totals use tabular-nums
     expect(css).toMatch(/\.status-player-score\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).toMatch(/\.status-line\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
     expect(css).toMatch(/\.deck-count,\s*\.discard-count\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
     expect(css).toMatch(/\.dice-result\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
     expect(css).toMatch(/\.dice-pool-meta\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
     expect(css).toMatch(/\.dice-pool-die-face\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+    expect(css).not.toMatch(/\.dice-pool-die-face\s*\{[^}]*font-family:\s*var\(--font-display\)/s);
+
+    // Focus-visible rings preserve forced-colors compatibility (no outline: none)
+    expect(css).not.toMatch(/outline:\s*none/);
+  });
+
+  test("embedded Express app serves bundled woff2 fonts with font/woff2 Content-Type", async () => {
+    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), "embedded-fonts-"));
+    const staticFontsDir = path.join(staticDir, "fonts");
+    fs.mkdirSync(staticFontsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(staticDir, "index.html"),
+      `<!doctype html><html><head><script>${CONFIG_PLACEHOLDER}</script></head><body></body></html>`
+    );
+
+    const fontFiles = [
+      "inter-latin-wght-normal.woff2",
+      "plus-jakarta-sans-latin-wght-normal.woff2",
+    ];
+    for (const file of fontFiles) {
+      fs.copyFileSync(path.join(fontsDir, file), path.join(staticFontsDir, file));
+    }
+
+    const app = createEmbeddedApp({
+      clientId: "client-123",
+      clientSecret: "server-secret",
+      publicBaseUrl: "https://gamebot.example.com",
+      staticDir,
+      fetchImpl: mockDiscordFetch(),
+    });
+    const { server, url } = await listen(app);
+
+    try {
+      for (const file of fontFiles) {
+        const res = await fetch(`${url}/fonts/${file}`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toMatch(/^font\/woff2\b/i);
+        const bytes = Buffer.from(await res.arrayBuffer());
+        expect(bytes.subarray(0, 4).toString("ascii")).toBe("wOF2");
+      }
+    } finally {
+      server.close();
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
   });
 });
