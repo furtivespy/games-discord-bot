@@ -6,7 +6,12 @@ const GameDB = require("../db/anygame");
 const Formatter = require("../modules/GameFormatter");
 const DiceRolls = require("../modules/gameLogic/diceRolls");
 const GoogleSearch = require("../modules/GoogleSearch");
-const { createActiveGame, createMember, withHarness } = require("./helpers/harness");
+const {
+  createActiveGame,
+  createMember,
+  replyContent,
+  withHarness,
+} = require("./helpers/harness");
 
 describe("dice roll history formatting", () => {
   test("formats standard rolls including multiple dice, modifiers, and nested groups", () => {
@@ -250,8 +255,9 @@ describe("/roll", () => {
       async (harness) => {
         const gameCommand = new Game(harness.client);
         await gameCommand.execute(harness.interaction);
-        const historyEmbed = harness.calls.editReply[0].embeds[0];
-        expect(historyEmbed.data.description).toContain(expectedSummary);
+        expect(replyContent(harness.calls.editReply[0])).toContain(
+          expectedSummary
+        );
       }
     );
   });
