@@ -1117,9 +1117,13 @@ describe("chat drawer client module", () => {
     );
   });
 
-  test("embedded-client/index.html renders chat drawer alongside feedback drawer with required button text", () => {
+  test("embedded-client/index.html renders chat drawer alongside feedback drawer inside the sidebar footer with pill labels", () => {
     const html = fs.readFileSync(
       path.join(__dirname, "..", "embedded-client", "index.html"),
+      "utf8"
+    );
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "style.css"),
       "utf8"
     );
     expect(html).toContain('id="drawer-dock"');
@@ -1129,5 +1133,18 @@ describe("chat drawer client module", () => {
     expect(html).toContain('id="chat-input"');
     expect(html).toContain(">Send message to chat</button>");
     expect(html).toContain('id="feedback-widget"');
+    expect(html).toContain('<span class="drawer-toggle-label">Chat</span>');
+    expect(html).toContain('<span class="drawer-toggle-label">Feedback</span>');
+
+    const sidePanelStart = html.indexOf('<aside id="side-panel">');
+    const sidePanelEnd = html.indexOf("</aside>", sidePanelStart);
+    const dockIndex = html.indexOf('id="drawer-dock"');
+    expect(sidePanelStart).toBeGreaterThan(-1);
+    expect(dockIndex).toBeGreaterThan(sidePanelStart);
+    expect(dockIndex).toBeLessThan(sidePanelEnd);
+
+    const dockRule = css.match(/\.drawer-dock\s*\{[^}]*\}/)?.[0] || "";
+    expect(dockRule).not.toMatch(/position:\s*fixed/);
+    expect(dockRule).toMatch(/margin-top:\s*auto/);
   });
 });

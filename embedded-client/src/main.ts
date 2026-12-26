@@ -145,6 +145,7 @@ import {
   applyPileBackImage,
   asRecordList,
   autoSelectGameId,
+  clearOpenDeckActions,
   deckActionsFor,
   deckCountLabel,
   deckNavDirectionFromDataset,
@@ -157,6 +158,7 @@ import {
   rotateDeckWindow,
   syncCustomDiceSelect,
   tablePlayersInSeatOrder,
+  toggleDeckActionsTile,
   tricksCountLabel,
   suitColorClass,
   suitGlyph,
@@ -1065,6 +1067,7 @@ function onDeckActionButtonClick(event: Event) {
   const target = event.currentTarget as HTMLElement | null;
   const parsed = deckActionFromDataset(target?.dataset);
   target?.blur?.();
+  clearOpenDeckActions(document.getElementById("decks"));
   if (!parsed) return;
   openActionDialog(parsed.action, parsed.deckName);
 }
@@ -1754,6 +1757,11 @@ function renderPileTile(
     count.textContent = deckCountLabel(deck.remaining, deck.total);
     face.append(name, count);
     tile.append(face, renderDeckActions(deck));
+    tile.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.(".deck-action")) return;
+      toggleDeckActionsTile(document.getElementById("decks"), tile);
+    });
   }
   return tile;
 }
@@ -1796,6 +1804,15 @@ function bindDeckNav() {
   deckNavBound = true;
   document.getElementById("deck-nav-prev")?.addEventListener("click", onDeckNavClick);
   document.getElementById("deck-nav-next")?.addEventListener("click", onDeckNavClick);
+  document.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.(".deck-tile:not(.discard-tile)")) return;
+    clearOpenDeckActions(document.getElementById("decks"));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    clearOpenDeckActions(document.getElementById("decks"));
+  });
 }
 
 function renderDecks(config: EmbeddedConfig, decks: SnapshotDeck[] | undefined) {

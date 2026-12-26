@@ -482,6 +482,42 @@ export function tablePlayersInSeatOrder(
   );
 }
 
+export const DECK_ACTIONS_OPEN_CLASS = "is-actions-open";
+
+type ClassListHost = {
+  classList?: {
+    contains?: (name: string) => boolean;
+    add?: (name: string) => void;
+    remove?: (name: string) => void;
+  };
+};
+
+type DeckTileQueryRoot = {
+  querySelectorAll?: (selector: string) => Iterable<unknown> | ArrayLike<unknown>;
+};
+
+export function clearOpenDeckActions(root: DeckTileQueryRoot | null | undefined): void {
+  if (typeof root?.querySelectorAll !== "function") return;
+  const openTiles = Array.from(
+    root.querySelectorAll(`.deck-tile.${DECK_ACTIONS_OPEN_CLASS}`) as ArrayLike<unknown>
+  );
+  for (const item of openTiles) {
+    (item as ClassListHost | null)?.classList?.remove?.(DECK_ACTIONS_OPEN_CLASS);
+  }
+}
+
+export function toggleDeckActionsTile(
+  root: DeckTileQueryRoot | null | undefined,
+  tile: ClassListHost | null | undefined
+): boolean {
+  if (!tile?.classList) return false;
+  const wasOpen = Boolean(tile.classList.contains?.(DECK_ACTIONS_OPEN_CLASS));
+  clearOpenDeckActions(root);
+  if (wasOpen) return false;
+  tile.classList.add?.(DECK_ACTIONS_OPEN_CLASS);
+  return true;
+}
+
 export function autoSelectGameId(search: string, mock: boolean): string {
   if (!mock) return "";
   try {
