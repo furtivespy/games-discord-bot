@@ -37,44 +37,180 @@ describe("dicePools pure game logic", () => {
     expect(legacyGame.dicePools[0].dice).toHaveLength(5);
   });
 
-  test("creates all four presets with expected dice, colors, and zones", () => {
+  test("creates all 18 presets with expected dice, colors, customSides, and zones", () => {
+    expect(Object.keys(DicePools.POOL_PRESETS)).toHaveLength(18);
+
+    const expected = [
+      { key: "yahtzee", name: "Yahtzee", count: 5, zones: ["active", "kept"] },
+      {
+        key: "clever",
+        name: "That's Pretty Clever",
+        count: 6,
+        zones: ["active", "kept", "platter"],
+        colors: ["white", "yellow", "blue", "green", "orange", "purple"],
+      },
+      {
+        key: "clever2",
+        name: "Twice As Clever",
+        count: 6,
+        zones: ["active", "kept", "platter"],
+        colors: ["white", "yellow", "blue", "green", "gray", "pink"],
+      },
+      {
+        key: "clever3",
+        name: "Clever Cubed",
+        count: 6,
+        zones: ["active", "kept", "platter"],
+        colors: ["white", "yellow", "teal", "brown", "pink", "blue"],
+      },
+      {
+        key: "qwixx",
+        name: "Qwixx",
+        count: 6,
+        zones: ["active", "platter"],
+        labels: ["White 1", "White 2", "Red", "Yellow", "Green", "Blue"],
+      },
+      {
+        key: "qwinto",
+        name: "Qwinto",
+        count: 3,
+        zones: ["active", "kept"],
+        colors: ["orange", "yellow", "purple"],
+      },
+      {
+        key: "encore",
+        name: "Encore! / Noch Mal",
+        count: 6,
+        zones: ["active", "kept", "platter"],
+        customCount: 6,
+      },
+      {
+        key: "railroadink",
+        name: "Railroad Ink",
+        count: 4,
+        zones: ["active", "kept"],
+        customCount: 4,
+      },
+      { key: "farkle", name: "Farkle", count: 6, zones: ["active", "kept"] },
+      { key: "kot", name: "King of Tokyo", count: 6, zones: ["active", "kept"], customCount: 6 },
+      { key: "bang", name: "Bang! The Dice Game", count: 5, zones: ["active", "kept"], customCount: 5 },
+      { key: "cantstop", name: "Can't Stop", count: 4, zones: ["active", "kept"] },
+      { key: "lasvegas", name: "Las Vegas", count: 8, zones: ["active", "kept"] },
+      { key: "liarsdice", name: "Liar's Dice / Perudo", count: 5, zones: ["active", "kept"] },
+      {
+        key: "burgundy",
+        name: "Castles of Burgundy",
+        count: 3,
+        zones: ["active", "kept"],
+        colors: ["white", "white", "gray"],
+        labels: ["White 1", "White 2", "Goods"],
+      },
+      { key: "gah", name: "Grand Austria Hotel", count: 10, zones: ["active", "platter"] },
+      { key: "root", name: "Root Combat", count: 2, zones: ["active", "kept"], customCount: 2, sides: 4 },
+      { key: "fate", name: "Fate / Fudge", count: 4, zones: ["active", "kept"], customCount: 4 },
+    ];
+
+    for (const spec of expected) {
+      const game = createActiveGame();
+      const created = DicePools.createPool(game, { preset: spec.key, actor });
+      expect(created.ok).toBe(true);
+      expect(created.pool.name).toBe(spec.name);
+      expect(created.pool.zones).toEqual(spec.zones);
+      expect(created.pool.dice).toHaveLength(spec.count);
+      if (spec.colors) {
+        expect(created.pool.dice.map((d) => d.color)).toEqual(spec.colors);
+      }
+      if (spec.labels) {
+        expect(created.pool.dice.map((d) => d.label)).toEqual(spec.labels);
+      }
+      if (spec.customCount) {
+        expect(created.pool.dice.filter((d) => d.kind === "custom")).toHaveLength(spec.customCount);
+        for (const die of created.pool.dice) {
+          expect(Array.isArray(die.customSides)).toBe(true);
+          expect(die.customSides).toHaveLength(die.sides);
+        }
+      }
+      if (spec.sides) {
+        expect(created.pool.dice.every((d) => d.sides === spec.sides)).toBe(true);
+      }
+
+      // Roll and render V2 payload cleanly for every preset
+      const rolled = DicePools.rollActive(game, {
+        poolNameOrId: created.pool.id,
+        actor,
+        rng: makeRng([0.0, 0.2, 0.4, 0.6, 0.8, 0.99]),
+      });
+      expect(rolled.ok).toBe(true);
+      expect(rolled.rolledDice).toHaveLength(spec.count);
+      for (const die of created.pool.dice) {
+        expect(die.value).not.toBeNull();
+        if (die.kind === "custom") {
+          expect(die.customSides).toContain(die.value);
+        }
+      }
+      const payload = DicePools.buildPoolPayload(created.pool, { actorName: "Alice" });
+      expect(DiscordV2.countV2Components(payload.components)).toBeLessThanOrEqual(
+        DiscordV2.MAX_V2_COMPONENTS
+      );
+      expect(
+        DiscordV2.countV2TextDisplayChars(payload.components)
+      ).toBeLessThanOrEqual(DiscordV2.MAX_V2_TEXT_CHARS);
+    }
+  });
+
+  test("createPool accepts case-insensitive preset keys and names and rejects unknown presets clearly", () => {
     const game = createActiveGame();
 
-    const y = DicePools.createPool(game, { preset: "yahtzee", actor });
-    expect(y.ok).toBe(true);
-    expect(y.pool.name).toBe("Yahtzee");
-    expect(y.pool.zones).toEqual(["active", "kept"]);
-    expect(y.pool.dice).toHaveLength(5);
+    const byUpperKey = DicePools.createPool(game, { preset: "KOT", actor });
+    expect(byUpperKey.ok).toBe(true);
+    expect(byUpperKey.pool.name).toBe("King of Tokyo");
 
-    const c = DicePools.createPool(game, { preset: "clever", actor });
-    expect(c.ok).toBe(true);
-    expect(c.pool.name).toBe("That's Pretty Clever");
-    expect(c.pool.zones).toEqual(["active", "kept", "platter"]);
-    expect(c.pool.dice.map((d) => d.color)).toEqual([
-      "white",
-      "yellow",
-      "blue",
-      "green",
-      "orange",
-      "purple",
+    const byName = DicePools.createPool(game, { preset: "root combat", actor });
+    expect(byName.ok).toBe(true);
+    expect(byName.pool.name).toBe("Root Combat");
+
+    const bad = DicePools.createPool(game, { preset: "monopoly", actor });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toBe("unknown_preset");
+    expect(bad.message).toContain("Unknown preset");
+  });
+
+  test("getPresetAutocompleteChoices filters by name, key, description, and category and obeys Discord limits", () => {
+    const all = DicePools.getPresetAutocompleteChoices("");
+    expect(all).toHaveLength(18);
+    expect(all.length).toBeLessThanOrEqual(25);
+    for (const choice of all) {
+      expect(choice.name.length).toBeLessThanOrEqual(100);
+      expect(Object.hasOwn(DicePools.POOL_PRESETS, choice.value)).toBe(true);
+    }
+
+    // By key
+    const byKey = DicePools.getPresetAutocompleteChoices("gah");
+    expect(byKey.map((c) => c.value)).toEqual(["gah"]);
+
+    // By name
+    const byName = DicePools.getPresetAutocompleteChoices("tokyo");
+    expect(byName.map((c) => c.value)).toEqual(["kot"]);
+
+    // By category
+    const byCategory = DicePools.getPresetAutocompleteChoices("roll-and-write");
+    expect(byCategory.map((c) => c.value)).toEqual([
+      "clever",
+      "clever2",
+      "clever3",
+      "qwixx",
+      "qwinto",
+      "encore",
+      "railroadink",
     ]);
 
-    const q = DicePools.createPool(game, { preset: "qwixx", actor });
-    expect(q.ok).toBe(true);
-    expect(q.pool.zones).toEqual(["active", "platter"]);
-    expect(q.pool.dice.map((d) => d.label)).toEqual([
-      "White 1",
-      "White 2",
-      "Red",
-      "Yellow",
-      "Green",
-      "Blue",
-    ]);
+    // By description
+    const byDesc = DicePools.getPresetAutocompleteChoices("gatling");
+    expect(byDesc.map((c) => c.value)).toEqual(["bang"]);
 
-    const f = DicePools.createPool(game, { preset: "farkle", actor });
-    expect(f.ok).toBe(true);
-    expect(f.pool.dice).toHaveLength(6);
-    expect(f.pool.zones).toEqual(["active", "kept"]);
+    // Respects limit
+    expect(DicePools.getPresetAutocompleteChoices("", 5)).toHaveLength(5);
+    expect(DicePools.getPresetAutocompleteChoices("", 0)).toHaveLength(0);
   });
 
   test("parses custom specs with standard dice, colors, and customDice", () => {

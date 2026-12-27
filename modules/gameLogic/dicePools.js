@@ -24,6 +24,8 @@ const MIN_STANDARD_SIDES = 2;
 const MAX_POOL_HEADER_LENGTH = 256;
 const MAX_ZONE_TEXT_LENGTH = 1024;
 const MAX_POOL_FOOTER_LENGTH = 256;
+const MAX_AUTOCOMPLETE_CHOICE_NAME_LENGTH = 100;
+const MAX_AUTOCOMPLETE_CHOICES = 25;
 const DICEPOOL_EMBED_COLOR = 0x3f0542;
 const DICEPOOL_BUTTON_PREFIX = "dicepool:";
 
@@ -47,10 +49,48 @@ const COLOR_META = Object.freeze({
   grey: { label: "Gray", emoji: "🩶" },
 });
 
+const ENCORE_NUMBER_SIDES = Object.freeze(["1", "2", "3", "4", "5", "?"]);
+const ENCORE_COLOR_SIDES = Object.freeze(["🟩", "🟨", "🟦", "🟧", "🩷", "?"]);
+const RAILROAD_ROUTE_SIDES = Object.freeze([
+  "🛣️ Straight",
+  "🛣️ Curve",
+  "🛣️ T-Jct",
+  "🛤️ Straight",
+  "🛤️ Curve",
+  "🛤️ T-Jct",
+]);
+const RAILROAD_JUNCTION_SIDES = Object.freeze([
+  "🔀 Overpass",
+  "🔀 Overpass",
+  "🚉 Straight",
+  "🚉 Straight",
+  "🚉 Curve",
+  "🚉 Curve",
+]);
+const KOT_SIDES = Object.freeze([
+  "1",
+  "2",
+  "3",
+  "⚡ Energy",
+  "💥 Claw",
+  "❤️ Heart",
+]);
+const BANG_SIDES = Object.freeze([
+  "🏹 Arrow",
+  "🧨 Dynamite",
+  "🎯 1",
+  "🎯 2",
+  "🍺 Beer",
+  "🔫 Gatling",
+]);
+const ROOT_COMBAT_SIDES = Object.freeze(["0", "1", "2", "3"]);
+const FATE_SIDES = Object.freeze(["+", "+", "⬜", "⬜", "-", "-"]);
+
 const POOL_PRESETS = Object.freeze({
   yahtzee: Object.freeze({
     key: "yahtzee",
     name: "Yahtzee",
+    category: "Classic Keep / Reroll",
     description: "5× d6 (Active, Kept)",
     zones: Object.freeze(["active", "kept"]),
     dice: Object.freeze([
@@ -64,6 +104,7 @@ const POOL_PRESETS = Object.freeze({
   clever: Object.freeze({
     key: "clever",
     name: "That's Pretty Clever",
+    category: "Roll-and-Write",
     description: "6× colored d6 (Active, Kept, Platter)",
     zones: Object.freeze(["active", "kept", "platter"]),
     dice: Object.freeze([
@@ -75,9 +116,40 @@ const POOL_PRESETS = Object.freeze({
       { kind: "standard", sides: 6, color: "purple", label: "Purple" },
     ]),
   }),
+  clever2: Object.freeze({
+    key: "clever2",
+    name: "Twice As Clever",
+    category: "Roll-and-Write",
+    description: "6× colored d6: White, Yellow, Blue, Green, Gray, Pink (Active, Kept, Platter)",
+    zones: Object.freeze(["active", "kept", "platter"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6, color: "white", label: "White" },
+      { kind: "standard", sides: 6, color: "yellow", label: "Yellow" },
+      { kind: "standard", sides: 6, color: "blue", label: "Blue" },
+      { kind: "standard", sides: 6, color: "green", label: "Green" },
+      { kind: "standard", sides: 6, color: "gray", label: "Gray" },
+      { kind: "standard", sides: 6, color: "pink", label: "Pink" },
+    ]),
+  }),
+  clever3: Object.freeze({
+    key: "clever3",
+    name: "Clever Cubed",
+    category: "Roll-and-Write",
+    description: "6× colored d6: White, Yellow, Teal, Brown, Pink, Blue (Active, Kept, Platter)",
+    zones: Object.freeze(["active", "kept", "platter"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6, color: "white", label: "White" },
+      { kind: "standard", sides: 6, color: "yellow", label: "Yellow" },
+      { kind: "standard", sides: 6, color: "teal", label: "Teal" },
+      { kind: "standard", sides: 6, color: "brown", label: "Brown" },
+      { kind: "standard", sides: 6, color: "pink", label: "Pink" },
+      { kind: "standard", sides: 6, color: "blue", label: "Blue" },
+    ]),
+  }),
   qwixx: Object.freeze({
     key: "qwixx",
     name: "Qwixx",
+    category: "Roll-and-Write",
     description: "2× White + Red, Yellow, Green, Blue d6 (Active, Platter)",
     zones: Object.freeze(["active", "platter"]),
     dice: Object.freeze([
@@ -89,9 +161,50 @@ const POOL_PRESETS = Object.freeze({
       { kind: "standard", sides: 6, color: "blue", label: "Blue" },
     ]),
   }),
+  qwinto: Object.freeze({
+    key: "qwinto",
+    name: "Qwinto",
+    category: "Roll-and-Write",
+    description: "3× colored d6: Orange, Yellow, Purple (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6, color: "orange", label: "Orange" },
+      { kind: "standard", sides: 6, color: "yellow", label: "Yellow" },
+      { kind: "standard", sides: 6, color: "purple", label: "Purple" },
+    ]),
+  }),
+  encore: Object.freeze({
+    key: "encore",
+    name: "Encore! / Noch Mal",
+    category: "Roll-and-Write",
+    description: "3× number (1-5,?) + 3× color dice (Active, Kept, Platter)",
+    zones: Object.freeze(["active", "kept", "platter"]),
+    dice: Object.freeze([
+      { kind: "custom", sides: 6, color: "white", label: "Number 1", customSides: ENCORE_NUMBER_SIDES },
+      { kind: "custom", sides: 6, color: "white", label: "Number 2", customSides: ENCORE_NUMBER_SIDES },
+      { kind: "custom", sides: 6, color: "white", label: "Number 3", customSides: ENCORE_NUMBER_SIDES },
+      { kind: "custom", sides: 6, color: "black", label: "Color 1", customSides: ENCORE_COLOR_SIDES },
+      { kind: "custom", sides: 6, color: "black", label: "Color 2", customSides: ENCORE_COLOR_SIDES },
+      { kind: "custom", sides: 6, color: "black", label: "Color 3", customSides: ENCORE_COLOR_SIDES },
+    ]),
+  }),
+  railroadink: Object.freeze({
+    key: "railroadink",
+    name: "Railroad Ink",
+    category: "Roll-and-Write",
+    description: "3× Route + 1× Junction custom dice (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "custom", sides: 6, label: "Route 1", customSides: RAILROAD_ROUTE_SIDES },
+      { kind: "custom", sides: 6, label: "Route 2", customSides: RAILROAD_ROUTE_SIDES },
+      { kind: "custom", sides: 6, label: "Route 3", customSides: RAILROAD_ROUTE_SIDES },
+      { kind: "custom", sides: 6, label: "Junction", customSides: RAILROAD_JUNCTION_SIDES },
+    ]),
+  }),
   farkle: Object.freeze({
     key: "farkle",
     name: "Farkle",
+    category: "Classic Keep / Reroll & Press-Your-Luck",
     description: "6× d6 (Active, Kept)",
     zones: Object.freeze(["active", "kept"]),
     dice: Object.freeze([
@@ -103,7 +216,177 @@ const POOL_PRESETS = Object.freeze({
       { kind: "standard", sides: 6 },
     ]),
   }),
+  kot: Object.freeze({
+    key: "kot",
+    name: "King of Tokyo",
+    category: "Classic Keep / Reroll & Press-Your-Luck",
+    description: "6× custom d6: 1, 2, 3, Energy, Claw, Heart (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "custom", sides: 6, customSides: KOT_SIDES },
+      { kind: "custom", sides: 6, customSides: KOT_SIDES },
+      { kind: "custom", sides: 6, customSides: KOT_SIDES },
+      { kind: "custom", sides: 6, customSides: KOT_SIDES },
+      { kind: "custom", sides: 6, customSides: KOT_SIDES },
+      { kind: "custom", sides: 6, customSides: KOT_SIDES },
+    ]),
+  }),
+  bang: Object.freeze({
+    key: "bang",
+    name: "Bang! The Dice Game",
+    category: "Classic Keep / Reroll & Press-Your-Luck",
+    description: "5× custom d6: Arrow, Dynamite, 1, 2, Beer, Gatling (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "custom", sides: 6, customSides: BANG_SIDES },
+      { kind: "custom", sides: 6, customSides: BANG_SIDES },
+      { kind: "custom", sides: 6, customSides: BANG_SIDES },
+      { kind: "custom", sides: 6, customSides: BANG_SIDES },
+      { kind: "custom", sides: 6, customSides: BANG_SIDES },
+    ]),
+  }),
+  cantstop: Object.freeze({
+    key: "cantstop",
+    name: "Can't Stop",
+    category: "Classic Keep / Reroll & Press-Your-Luck",
+    description: "4× d6 (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+    ]),
+  }),
+  lasvegas: Object.freeze({
+    key: "lasvegas",
+    name: "Las Vegas",
+    category: "Classic Keep / Reroll & Press-Your-Luck",
+    description: "8× d6 (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+    ]),
+  }),
+  liarsdice: Object.freeze({
+    key: "liarsdice",
+    name: "Liar's Dice / Perudo",
+    category: "Classic Keep / Reroll & Press-Your-Luck",
+    description: "5× d6 (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+    ]),
+  }),
+  burgundy: Object.freeze({
+    key: "burgundy",
+    name: "Castles of Burgundy",
+    category: "Euro Dice Drafting & Tabletop Utility",
+    description: "2× White d6 + 1× Gray Goods d6 (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6, color: "white", label: "White 1" },
+      { kind: "standard", sides: 6, color: "white", label: "White 2" },
+      { kind: "standard", sides: 6, color: "gray", label: "Goods" },
+    ]),
+  }),
+  gah: Object.freeze({
+    key: "gah",
+    name: "Grand Austria Hotel",
+    category: "Euro Dice Drafting & Tabletop Utility",
+    description: "10× d6 (Active, Platter)",
+    zones: Object.freeze(["active", "platter"]),
+    dice: Object.freeze([
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+      { kind: "standard", sides: 6 },
+    ]),
+  }),
+  root: Object.freeze({
+    key: "root",
+    name: "Root Combat",
+    category: "Euro Dice Drafting & Tabletop Utility",
+    description: "2× custom d4: 0, 1, 2, 3 (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "custom", sides: 4, customSides: ROOT_COMBAT_SIDES },
+      { kind: "custom", sides: 4, customSides: ROOT_COMBAT_SIDES },
+    ]),
+  }),
+  fate: Object.freeze({
+    key: "fate",
+    name: "Fate / Fudge",
+    category: "Euro Dice Drafting & Tabletop Utility",
+    description: "4× custom d6: +, +, ⬜, ⬜, -, - (Active, Kept)",
+    zones: Object.freeze(["active", "kept"]),
+    dice: Object.freeze([
+      { kind: "custom", sides: 6, customSides: FATE_SIDES },
+      { kind: "custom", sides: 6, customSides: FATE_SIDES },
+      { kind: "custom", sides: 6, customSides: FATE_SIDES },
+      { kind: "custom", sides: 6, customSides: FATE_SIDES },
+    ]),
+  }),
 });
+
+function findPreset(query) {
+  if (typeof query !== "string") return null;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return null;
+  if (Object.hasOwn(POOL_PRESETS, normalized)) {
+    return POOL_PRESETS[normalized];
+  }
+  return (
+    Object.values(POOL_PRESETS).find(
+      (preset) => preset.name.toLowerCase() === normalized
+    ) || null
+  );
+}
+
+function getPresetAutocompleteChoices(query = "", limit = MAX_AUTOCOMPLETE_CHOICES) {
+  const normalized = String(query ?? "").trim().toLowerCase();
+  const parsedLimit = Number(limit);
+  const maxItems = Number.isFinite(parsedLimit)
+    ? Math.min(Math.max(0, Math.floor(parsedLimit)), MAX_AUTOCOMPLETE_CHOICES)
+    : MAX_AUTOCOMPLETE_CHOICES;
+  const matches = Object.values(POOL_PRESETS).filter((preset) => {
+    if (!normalized) return true;
+    const haystack = [
+      preset.name,
+      preset.key,
+      preset.description,
+      preset.category || "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(normalized);
+  });
+
+  return matches.slice(0, maxItems).map((preset) => ({
+    name: truncateText(
+      `${preset.name} — ${preset.description}`,
+      MAX_AUTOCOMPLETE_CHOICE_NAME_LENGTH
+    ),
+    value: preset.key,
+  }));
+}
 
 function isActiveGame(gameData) {
   return DiceRolls.isActiveGame(gameData);
@@ -439,12 +722,12 @@ function createPool(
   let defaultName;
 
   if (presetKey) {
-    const def = POOL_PRESETS[presetKey];
+    const def = findPreset(preset);
     if (!def) {
       return {
         ok: false,
         error: "unknown_preset",
-        message: `Unknown preset "${preset}".`,
+        message: `Unknown preset "${preset}". Use autocomplete on \`preset\` to pick a built-in game preset.`,
       };
     }
     diceSpecs = def.dice;
@@ -1211,7 +1494,9 @@ module.exports = {
   deletePool,
   ensureDicePools,
   findPool,
+  findPreset,
   getDicePools,
+  getPresetAutocompleteChoices,
   isDicePoolButton,
   moveDice,
   normalizeColor,

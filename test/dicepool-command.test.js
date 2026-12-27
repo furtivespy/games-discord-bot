@@ -227,4 +227,68 @@ describe("/dicepool slash command and buttons", () => {
       expect(responded).toEqual([{ name: "Yahtzee", value: "Yahtzee" }]);
     });
   });
+
+  test("preset option uses autocomplete and filters presets by name, key, category, and description", async () => {
+    await withHarness({}, async (harness) => {
+      const cmd = new DicePoolCommand(harness.client);
+      const createSub = cmd.data
+        .toJSON()
+        .options.find((opt) => opt.name === "create");
+      const presetOpt = createSub.options.find((opt) => opt.name === "preset");
+      expect(presetOpt.autocomplete).toBe(true);
+      expect(presetOpt.choices).toBeUndefined();
+
+      const runAuto = async (value) => {
+        let responded = null;
+        await cmd.execute({
+          guildId: harness.interaction.guildId,
+          channelId: harness.interaction.channelId,
+          isAutocomplete: () => true,
+          options: {
+            getFocused: () => ({ name: "preset", value }),
+          },
+          respond: async (choices) => {
+            responded = choices;
+          },
+        });
+        return responded;
+      };
+
+      const allChoices = await runAuto("");
+      expect(allChoices).toHaveLength(18);
+      expect(allChoices.every((c) => c.name.length <= 100)).toBe(true);
+
+      const cleverChoices = await runAuto("clever");
+      expect(cleverChoices.map((c) => c.value)).toEqual([
+        "clever",
+        "clever2",
+        "clever3",
+      ]);
+
+      const euroChoices = await runAuto("euro");
+      expect(euroChoices.map((c) => c.value)).toEqual([
+        "burgundy",
+        "gah",
+        "root",
+        "fate",
+      ]);
+
+      const unknownChoices = await runAuto("nonexistent-game-xyz");
+      expect(unknownChoices).toEqual([]);
+    });
+  });
+
+  test("create rejects manually typed unknown preset with a clear ephemeral error", async () => {
+    const gameData = createActiveGame({
+      players: [createPlayer({ userId: "u-1", name: "Alice" })],
+    });
+    const res = await runDicePool({
+      gameData,
+      subcommand: "create",
+      strings: { preset: "not-a-preset" },
+    });
+    expect(res.persistCount).toBe(0);
+    expect(res.lastPayload.flags).toBe(MessageFlags.Ephemeral);
+    expect(res.lastContent).toContain("Unknown preset");
+  });
 });
