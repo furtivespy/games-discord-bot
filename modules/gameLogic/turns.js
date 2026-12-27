@@ -302,6 +302,125 @@ function handlePlayerRemoved(gameData, removedUserId) {
   return false;
 }
 
+/**
+ * Sets a custom player turn order (0-indexed `player.order`).
+ * Specified seated players are placed first in exact order; any omitted seated
+ * players keep their existing relative order and are appended at the end.
+ */
+function setPlayerOrder(
+  gameData,
+  orderedUserIds,
+  { actor, actorDisplayName: actorName, playerNames } = {}
+) {
+  const existingOrdered = sortedPlayers(gameData).filter((p) =>
+    String(p?.userId || "").trim()
+  );
+  if (existingOrdered.length === 0) {
+    return {
+      ok: false,
+      error: "no_players",
+      message: "There are no players in this game.",
+    };
+  }
+  if (!Array.isArray(orderedUserIds) || orderedUserIds.length === 0) {
+    return {
+      ok: false,
+      error: "missing_order",
+      message: "Specify at least one player to set the turn order.",
+    };
+  }
+
+  const playerById = new Map();
+  for (const player of existingOrdered) {
+    playerById.set(String(player.userId).trim(), player);
+  }
+
+  const normalized = [];
+  const seen = new Set();
+  for (const rawId of orderedUserIds) {
+    if (typeof rawId !== "string" || !rawId.trim()) {
+      return {
+        ok: false,
+        error: "invalid_order",
+        message: "Provide a valid list of seated players.",
+      };
+    }
+    const uid = rawId.trim();
+    if (seen.has(uid)) {
+      return {
+        ok: false,
+        error: "duplicate_player",
+        duplicateUserId: uid,
+        message: `Duplicate player <@${uid}> — each player can only appear once in the turn order.`,
+      };
+    }
+    if (!playerById.has(uid)) {
+      return {
+        ok: false,
+        error: "not_a_player",
+        invalidUserId: uid,
+        message: `<@${uid}> is not seated in this game.`,
+      };
+    }
+    seen.add(uid);
+    normalized.push(uid);
+  }
+
+  const previousOrder = existingOrdered.map((p) => String(p.userId).trim());
+  const specified = normalized.map((uid) => playerById.get(uid));
+  const skipped = existingOrdered.filter(
+    (player) => !seen.has(String(player.userId).trim())
+  );
+  const finalPlayers = [...specified, ...skipped];
+
+  finalPlayers.forEach((player, index) => {
+    player.order = index;
+  });
+
+  const newOrder = finalPlayers.map((p) => String(p.userId).trim());
+  const changed =
+    previousOrder.length !== newOrder.length ||
+    previousOrder.some((id, index) => id !== newOrder[index]);
+  const orderedNames = finalPlayers.map((player) =>
+    playerNameFromMap(player, playerNames)
+  );
+  const displayName = actorDisplayName(actor, actorName);
+
+  if (actor && actor.id) {
+    try {
+      GameHelper.recordMove(
+        gameData,
+        recordActor(actor),
+        GameDB.ACTION_CATEGORIES.PLAYER,
+        GameDB.ACTION_TYPES.MODIFY,
+        `${displayName} set turn order: ${orderedNames.join(", ")}`,
+        {
+          action: "set_order",
+          previousOrder,
+          newOrder,
+          specifiedUserIds: normalized,
+          orderedNames,
+          playerCount: finalPlayers.length,
+        },
+        displayName
+      );
+    } catch (error) {
+      console.warn("Failed to record turn order change in history:", error);
+    }
+  }
+
+  const orderMentions = newOrder.map((id, i) => `${i + 1}. <@${id}>`).join(", ");
+  return {
+    ok: true,
+    error: null,
+    changed,
+    previousOrder,
+    newOrder,
+    orderedPlayers: finalPlayers,
+    content: `Turn order updated: ${orderMentions}`,
+  };
+}
+
 module.exports = {
   advanceActivePlayer,
   clearActivePlayer,
@@ -310,4 +429,5 @@ module.exports = {
   handlePlayerRemoved,
   initializeActivePlayer,
   setActivePlayer,
+  setPlayerOrder,
 };

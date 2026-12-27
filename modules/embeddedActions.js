@@ -34,7 +34,7 @@ const {
 
 const TRICK_ACTIONS = new Set(["collect_trick", "undo_trick"]);
 const TRICK_SOURCES = new Set(["board", "playareas"]);
-const TURN_ACTIONS = new Set(["set_turn", "next_turn"]);
+const TURN_ACTIONS = new Set(["set_turn", "next_turn", "set_order"]);
 const DICEPOOL_ACTIONS = new Set([
   "dicepool_roll",
   "dicepool_move",
@@ -59,6 +59,7 @@ const VISUAL_ACTIONS = new Set([
   "dicepool_reset",
   "set_turn",
   "next_turn",
+  "set_order",
 ]);
 const PLAY_DESTINATIONS = new Set(["gameboard", "playarea"]);
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -176,6 +177,37 @@ function parseVisualActionBody(body = {}) {
   }
   if (action === "next_turn") {
     return { action, requestId };
+  }
+  if (action === "set_order") {
+    if (!Array.isArray(body.orderedUserIds) || body.orderedUserIds.length === 0) {
+      return {
+        error: "invalid_order",
+        status: 400,
+        message: ACTION_ERROR_MESSAGES.invalid_order,
+      };
+    }
+    const orderedUserIds = [];
+    const seen = new Set();
+    for (const rawId of body.orderedUserIds) {
+      if (typeof rawId !== "string" || !rawId.trim()) {
+        return {
+          error: "invalid_order",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.invalid_order,
+        };
+      }
+      const uid = rawId.trim();
+      if (seen.has(uid)) {
+        return {
+          error: "duplicate_player",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.duplicate_player,
+        };
+      }
+      seen.add(uid);
+      orderedUserIds.push(uid);
+    }
+    return { action, orderedUserIds, requestId };
   }
   if (DICEPOOL_ACTIONS.has(action)) {
     const poolId = typeof body.poolId === "string" ? body.poolId.trim() : "";
@@ -1613,7 +1645,7 @@ async function runVisualDicePoolAction({
 
 function applyVisualTurnAction(
   gameData,
-  { action, targetUserId, actor, userId, playerNames } = {}
+  { action, targetUserId, orderedUserIds, actor, userId, playerNames } = {}
 ) {
   if (action === "set_turn") {
     if (targetUserId === null) {
@@ -1671,12 +1703,35 @@ function applyVisualTurnAction(
       content: result.content,
     };
   }
+  if (action === "set_order") {
+    const result = Turns.setPlayerOrder(gameData, orderedUserIds, {
+      actor,
+      actorDisplayName: actor?.displayName,
+      playerNames,
+    });
+    if (!result.ok) {
+      const errorCode =
+        result.error === "not_a_player"
+          ? "invalid_turn_target"
+          : result.error || "invalid_order";
+      return {
+        ok: false,
+        error: errorCode,
+        status: 400,
+      };
+    }
+    return {
+      ok: true,
+      content: result.content,
+    };
+  }
   return { ok: false, error: "invalid_action", status: 400 };
 }
 
 async function runVisualTurnActionOnce({
   action,
   targetUserId,
+  orderedUserIds,
   actor,
   guildId,
   channelId,
@@ -1729,6 +1784,7 @@ async function runVisualTurnActionOnce({
   const applied = applyVisualTurnAction(gameData, {
     action,
     targetUserId,
+    orderedUserIds,
     actor,
     userId,
     playerNames,
@@ -1759,6 +1815,7 @@ async function runVisualTurnActionOnce({
 async function runVisualTurnAction({
   action,
   targetUserId,
+  orderedUserIds,
   user,
   member,
   guildId,
@@ -1776,6 +1833,10 @@ async function runVisualTurnAction({
   botToken,
   hostImageCache,
 } = {}) {
+  const idempotencyDetail =
+    action === "set_order"
+      ? `set_order:${Array.isArray(orderedUserIds) ? orderedUserIds.join(",") : ""}`
+      : `${action}:${targetUserId ?? "clear"}`;
   return runVisualCardAction({
     action,
     user,
@@ -1794,11 +1855,12 @@ async function runVisualTurnAction({
     fetchImpl,
     botToken,
     hostImageCache,
-    idempotencyDetail: `${action}:${targetUserId ?? "clear"}`,
+    idempotencyDetail,
     mutateOnce: (ctx) =>
       runVisualTurnActionOnce({
         action,
         targetUserId,
+        orderedUserIds,
         ...ctx,
       }),
   });

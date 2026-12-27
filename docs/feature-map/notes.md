@@ -115,10 +115,12 @@ Per-player money in a game: check, deal, pay, spend, take and reveal.
 
 ## /players
 
-Manage players in a game: add, remove, set first, colors and scores.
+Manage players in a game: add, remove, set first, custom turn order (`order`), colors and scores.
+
+`/players order` sets a custom player turn order (up to 8 positional user slots) using `Turns.setPlayerOrder`; any seated players omitted from the command keep their existing relative order and are appended at the end, while `activePlayerId` remains stable by `userId` (FUR-422).
 
 - Seed: an active game.
-- Reach: `session.run("players", { subcommand: "score", strings: { score: "3" } })` and read `session.game.players`. `score` is a string option. Bulk edit: `scoreall` modal submit (`test/modal-collector.test.js`). Visual Edit Scores uses the same `applyPlayerScores` path.
+- Reach: `session.run("players", { subcommand: "score", strings: { score: "3" } })` and read `session.game.players`. `score` is a string option. Custom turn order: `session.run("players", { subcommand: "order", users: { first, second } })` (`test/player-order.test.js`). Bulk edit: `scoreall` modal submit (`test/modal-collector.test.js`). Visual Edit Scores and Edit Order reuse `applyPlayerScores` and `setPlayerOrder`.
 
 ## /releasenotes
 
@@ -206,7 +208,7 @@ Launch the embedded Activity in the current channel. `/visual` has no options.
 Visual Deal/Draw persist first; Discord chat and pin updates are best-effort and must not block the next action (FUR-232). `/game delete` then `/game newgame` while that post queue is still draining can still receive leftover lines from the old game; that is accepted (FUR-270). Team groups on the Players rail keep original roster order after `/players first` so teams stay visually stable (FUR-266). Inspect arrows step through Hand and Play Area only, not Game Board (FUR-263). Per-deck discard piles sit under the decks, two-wide, with arrows only when there are more than two (FUR-272). Enlarged game/host photos zoom with the wheel from the fitted 1× size up to 4× and never below it; wheel-down at 1× is a no-op, and card inspect does not zoom (FUR-284). Releasing a pan does not close inspect; a leftover click after the 50ms suppress window is a genuine outside click (FUR-285). The card inspect sheet is 44rem (capped to the viewport) so differently sized scans stay centered with no horizontal scrollbar; fit them with art max-width 100% and sheet overflow auto, not overflow-x hidden, which clips, and keep art max-height at min(78vh, 36rem) (FUR-279). The bottom-right warning-triangle drawer submits to the same global suggestions inbox as `/suggest add` (FUR-367). The speech-bubble chat drawer posts to the game thread via a reused bot webhook (player display name, static PNG avatar) when the bot has Manage Webhooks, otherwise as a bot-prefixed `channel.send`; only one of those drawers may be open at a time (FUR-368). Discord webhooks drop animated `.gif` avatar overrides, so chat avatar URLs are always `.png` (FUR-369).
 
 - Seed: none.
-- Reach: the command reply is covered by `test/visual-command.test.js`. To see the Activity itself, use `bun run control browse`. Team grouping: `bun run control browse --path '/?fixture=team-game&game=team-thread'`. Deal/Draw from a hovered deck, Edit Scores in the Players list, hand-card inspect PLAY / DISCARD / SHOW, drag-to-play drop zones, per-deck discard piles, and the feedback and chat drawers: `bun run control browse --path '/?fixture=several-games&game=newest-thread'`. Hidden draw/discard counts (`0` / `1` / `?`): `bun run control browse --path '/?fixture=hidden-decks'` (FUR-280). Photo inspect zoom/pan: `bun run control browse --path '/?fixture=host-images'` (FUR-284).
+- Reach: the command reply is covered by `test/visual-command.test.js`. To see the Activity itself, use `bun run control browse`. Team grouping: `bun run control browse --path '/?fixture=team-game&game=team-thread'`. Deal/Draw from a hovered deck, Edit Scores and Edit Order in the Players list, hand-card inspect PLAY / DISCARD / SHOW, drag-to-play drop zones, per-deck discard piles, and the feedback and chat drawers: `bun run control browse --path '/?fixture=several-games&game=newest-thread'`. Hidden draw/discard counts (`0` / `1` / `?`): `bun run control browse --path '/?fixture=hidden-decks'` (FUR-280). Photo inspect zoom/pan: `bun run control browse --path '/?fixture=host-images'` (FUR-284).
 
 ## /winshare
 

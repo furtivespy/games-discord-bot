@@ -4,6 +4,7 @@ const { SlashCommandBuilder } = require('@discordjs/builders');
 const Add = require(`../../subcommands/players/add`)
 const Remove = require(`../../subcommands/players/remove`)
 const First = require(`../../subcommands/players/first`)
+const Order = require(`../../subcommands/players/order`)
 const Color = require(`../../subcommands/players/color`)
 const ColorAll = require(`../../subcommands/players/colorall`)
 const Score = require('../../subcommands/players/score.js') // Added import for Score
@@ -60,6 +61,59 @@ class Players extends SlashCommand {
             )
             .addSubcommand(subcommand =>
                 subcommand
+                    .setName("order")
+                    .setDescription("Set a custom player turn order (omitted players stay at the end)")
+                    .addUserOption(option =>
+                        option
+                            .setName("first")
+                            .setDescription("1st player in turn order")
+                            .setRequired(true)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName("second")
+                            .setDescription("2nd player in turn order")
+                            .setRequired(false)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName("third")
+                            .setDescription("3rd player in turn order")
+                            .setRequired(false)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName("fourth")
+                            .setDescription("4th player in turn order")
+                            .setRequired(false)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName("fifth")
+                            .setDescription("5th player in turn order")
+                            .setRequired(false)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName("sixth")
+                            .setDescription("6th player in turn order")
+                            .setRequired(false)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName("seventh")
+                            .setDescription("7th player in turn order")
+                            .setRequired(false)
+                    )
+                    .addUserOption(option =>
+                        option
+                            .setName("eighth")
+                            .setDescription("8th player in turn order")
+                            .setRequired(false)
+                    )
+            )
+            .addSubcommand(subcommand =>
+                subcommand
                     .setName("color")
                     .setDescription("Set the color for a player")
                     .addUserOption(option =>
@@ -111,6 +165,9 @@ class Players extends SlashCommand {
                     break
                 case "first":
                     await First.execute(interaction, this.client)
+                    break
+                case "order":
+                    await Order.execute(interaction, this.client)
                     break
                 case "color":
                     await Color.execute(interaction, this.client)

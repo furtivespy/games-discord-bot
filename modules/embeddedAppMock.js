@@ -594,6 +594,7 @@ function createMockGameSession() {
     cardId,
     destination,
     targetUserId,
+    orderedUserIds,
     winnerUserId,
     source,
     scores,
@@ -718,6 +719,7 @@ function createMockGameSession() {
           ? applyVisualTurnAction(gameData, {
               action,
               targetUserId,
+              orderedUserIds,
               actor: mockActor(),
               userId: MOCK_USER.id,
             })
@@ -778,7 +780,9 @@ function createMockGameSession() {
         DICEPOOL_ACTIONS.has(action)
           ? `${action}:${String(poolId || "")}:${String(dieId || "")}:${String(zone || "")}`
           : TURN_ACTIONS.has(action)
-          ? `${action}:${targetUserId ?? "clear"}`
+          ? action === "set_order"
+            ? `set_order:${Array.isArray(orderedUserIds) ? orderedUserIds.join(",") : ""}`
+            : `${action}:${targetUserId ?? "clear"}`
           : action === "roll"
           ? customDie !== undefined && customDie !== null
             ? `custom:${(parseCustomDieName(customDie) ?? String(customDie).trim()).toLowerCase()}`

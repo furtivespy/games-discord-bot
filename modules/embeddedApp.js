@@ -702,6 +702,7 @@ function createEmbeddedApp({
         cardId: parsed.cardId,
         destination: parsed.destination,
         targetUserId: parsed.targetUserId,
+        orderedUserIds: parsed.orderedUserIds,
         winnerUserId: parsed.winnerUserId,
         source: parsed.source,
         scores: parsed.scores,
@@ -816,6 +817,7 @@ function createEmbeddedApp({
         ? await runVisualTurnAction({
             action: parsed.action,
             targetUserId: parsed.targetUserId,
+            orderedUserIds: parsed.orderedUserIds,
             user,
             member: guard.member,
             guildId: requestedGuildId,
