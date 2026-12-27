@@ -168,39 +168,33 @@ describe("GatherInterest levels and roster", () => {
     expect(GatherInterest.buildRosterText(gather)).toContain("No one has registered yet");
   });
 
-  test("panel description shows host, game, and flexible as first-class", () => {
+  test("panel shows host, game, and flexible as first-class", () => {
     const gather = sampleGather();
     GatherInterest.upsertInterest(gather, "flex", "flexible", "Casey");
-    const description = GatherInterest.buildPanelDescription(gather);
-    expect(description).toContain("Hosty · <@host-1>");
-    expect(description).toContain("[Wingspan](https://boardgamegeek.com/boardgame/266192)");
-    expect(description).toContain("1–5 players");
-    expect(description).toContain("**Flexibly interested**");
-    expect(description).toContain("Casey · <@flex>");
-    expect(description).toContain("Flexible: 1");
-    expect(description).toContain(GatherInterest.FLEXIBLE_MEANING);
-    expect(description).not.toContain("Give my spot away");
+    const container = getV2Container(GatherInterest.buildPanelPayload(gather));
+    const text = getContainerText(container);
+    expect(text).toContain("Hosty · <@host-1>");
+    expect(text).toContain("[Wingspan](https://boardgamegeek.com/boardgame/266192)");
+    expect(text).toContain("1–5");
+    expect(text).toContain("**Flexibly interested**");
+    expect(text).toContain("Casey · <@flex>");
+    expect(text).toContain("Flexible: 1");
+    expect(text).toContain(GatherInterest.FLEXIBLE_MEANING);
+    expect(text).not.toContain("Give my spot away");
   });
 
   test("custom gather panel uses the playtest name without BGG art, weight, or link", () => {
     const gather = sampleGather({
       game: GatherInterest.snapshotFromCustom("My Prototype v3"),
     });
-    const description = GatherInterest.buildPanelDescription(gather);
-    expect(description).toContain("My Prototype v3");
-    expect(description).toContain(GatherInterest.CUSTOM_PLAYTEST_LABEL);
-    expect(description).not.toContain("boardgamegeek.com");
-    expect(description).not.toContain("players");
-    expect(description).not.toContain("weight");
-    const embed = GatherInterest.buildPanelEmbed(gather).toJSON();
-    expect(embed.thumbnail).toBeUndefined();
-    expect(embed.url).toBeUndefined();
-    const gameEmbed = GatherInterest.buildCustomGameEmbed("My Prototype v3").toJSON();
-    expect(gameEmbed.title).toBe("My Prototype v3");
-    expect(gameEmbed.description).toBe("Custom / playtest");
-    expect(gameEmbed.url).toBeUndefined();
-    expect(gameEmbed.thumbnail).toBeUndefined();
-    expect(gameEmbed.image).toBeUndefined();
+    const container = getV2Container(GatherInterest.buildPanelPayload(gather));
+    const text = getContainerText(container);
+    expect(text).toContain("## My Prototype v3");
+    expect(text).toContain(GatherInterest.CUSTOM_PLAYTEST_LABEL);
+    expect(text).not.toContain("boardgamegeek.com");
+    expect(text).not.toContain("Players:");
+    expect(text).not.toContain("Weight:");
+    expect(container.components.some((c) => c.type === ComponentType.Section)).toBe(false);
   });
 });
 
@@ -254,19 +248,21 @@ describe("GatherInterest panel components", () => {
     expect(rows[1].components[0].url).toBe(
       "https://discord.com/channels/guild-1/thread-1"
     );
-    const description = GatherInterest.buildPanelDescription(gather);
-    expect(description).toContain("**Game Started**");
-    expect(description).toContain("**Currently Playing**");
-    expect(description).toContain("**Interest**");
-    expect(description.indexOf("**Currently Playing**")).toBeLessThan(
-      description.indexOf("**Interest**")
+    const text = getContainerText(
+      getV2Container(GatherInterest.buildPanelPayload(gather))
     );
-    expect(description.indexOf("**Game Started**")).toBeLessThan(
-      description.indexOf("**Currently Playing**")
+    expect(text).toContain("### Game started");
+    expect(text).toContain("**Currently Playing**");
+    expect(text).toContain("**Interest**");
+    expect(text.indexOf("**Currently Playing**")).toBeLessThan(
+      text.indexOf("**Interest**")
     );
-    expect(description).toContain("<#thread-1>");
-    expect(description).toContain("Ann · <@a>");
-    expect(description).not.toContain("**Started.**");
+    expect(text.indexOf("### Game started")).toBeLessThan(
+      text.indexOf("**Currently Playing**")
+    );
+    expect(text).toContain("<#thread-1>");
+    expect(text).toContain("Ann · <@a>");
+    expect(text).not.toContain("**Started.**");
     expect(gather.status).toBe("started");
     expect(gather.startedAt).toBe("2026-09-07T14:00:00.000Z");
   });
@@ -280,13 +276,15 @@ describe("GatherInterest panel components", () => {
       seatedUserIds: ["a", "ghost"],
       seatedDisplayNames: { ghost: "Guest" },
     });
-    const description = GatherInterest.buildPanelDescription(gather);
-    expect(description).toContain("Guest · <@ghost>");
-    expect(description.indexOf("Guest · <@ghost>")).toBeLessThan(
-      description.indexOf("**Interest**")
+    const text = getContainerText(
+      getV2Container(GatherInterest.buildPanelPayload(gather))
     );
-    expect(description.indexOf("**Very interested**")).toBeGreaterThan(
-      description.indexOf("**Interest**")
+    expect(text).toContain("Guest · <@ghost>");
+    expect(text.indexOf("Guest · <@ghost>")).toBeLessThan(
+      text.indexOf("**Interest**")
+    );
+    expect(text.indexOf("**Very interested**")).toBeGreaterThan(
+      text.indexOf("**Interest**")
     );
   });
 });
@@ -365,8 +363,8 @@ describe("GatherInterest legacy four-level migration", () => {
     expect(GatherInterest.buildRosterText(loaded)).toContain("**Somewhat interested**");
   });
 
-  test("clicking an old little button on a legacy gather registers as somewhat and rebuilds three buttons", async () => {
-    const gather = sampleGather({ panelVersion: GatherInterest.PANEL_VERSION_LEGACY });
+  test("clicking an old little button registers as somewhat and rebuilds three buttons", async () => {
+    const gather = sampleGather();
     gather.interests = {
       other: { level: "little", displayName: "Other", updatedAt: "2026-09-07T12:04:00.000Z" },
     };
@@ -393,9 +391,9 @@ describe("GatherInterest legacy four-level migration", () => {
     );
     expect(stored.interests["user-1"].level).toBe("somewhat");
     expect(stored.interests.other.level).toBe("somewhat");
-    expect(edits[0].flags).toBeUndefined();
-    expect(edits[0].embeds).toHaveLength(1);
-    expect(edits[0].components[0].components.map((c) => c.data.label)).toEqual([
+    const container = getV2Container(edits[0]);
+    const rows = getContainerActionRows(container);
+    expect(rows[0].components.map((c) => c.label)).toEqual([
       "Very interested",
       "Somewhat interested",
       "Flexibly interested",
@@ -1127,70 +1125,14 @@ describe("/lfg command", () => {
   });
 });
 
-describe("GatherInterest Components V2 and legacy compatibility", () => {
+describe("GatherInterest Components V2", () => {
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
 
-  test("pre-rollout gathers without panelVersion normalize to legacy and update without IsComponentsV2", async () => {
-    const legacyDoc = sampleGather();
-    delete legacyDoc.panelVersion;
-
-    const client = memoryClient({
-      [`${legacyDoc.guildId}:${GatherInterest.COLLECTION}:${legacyDoc.id}`]: legacyDoc,
-    });
-    const edits = [];
-    const replies = [];
-
-    await GatherInterest.handleButton(
-      buttonInteraction({
-        customId: GatherInterest.interestCustomId(legacyDoc.id, "very"),
-        userId: "user-1",
-        displayName: "Alex",
-        edits,
-        replies,
-      }),
-      client
-    );
-
-    expect(edits).toHaveLength(1);
-    expect(edits[0].flags).toBeUndefined();
-    expect(edits[0].embeds).toHaveLength(1);
-    expect(edits[0].embeds[0].data.description).toContain("Alex · <@user-1>");
-    expect(edits[0].components).toHaveLength(2);
-    expect(edits[0].components[0].toJSON().type).toBe(ComponentType.ActionRow);
-  });
-
-  test("message without IsComponentsV2 flag forces legacy embed path even if gather says V2", async () => {
-    const gather = sampleGather({ panelVersion: GatherInterest.PANEL_VERSION_V2 });
-    const client = memoryClient({
-      [`${gather.guildId}:${GatherInterest.COLLECTION}:${gather.id}`]: gather,
-    });
-    const edits = [];
-    const replies = [];
-    const interaction = buttonInteraction({
-      customId: GatherInterest.closeCustomId(gather.id),
-      userId: "host-1",
-      displayName: "Hosty",
-      edits,
-      replies,
-    });
-    interaction.message.flags = {
-      has: (flag) => flag !== MessageFlags.IsComponentsV2 && false,
-    };
-    interaction.message.embeds = [{ title: "Who's interested?" }];
-
-    await GatherInterest.handleButton(interaction, client);
-
-    expect(edits).toHaveLength(1);
-    expect(edits[0].flags).toBeUndefined();
-    expect(edits[0].embeds).toHaveLength(1);
-    expect(edits[0].embeds[0].data.title).toBe("Who's interested? (closed)");
-  });
-
-  test("message with IsComponentsV2 flag uses V2 path even if stored doc lacked panelVersion", async () => {
+  test("stored gathers without panelVersion normalize to V2 and update with IsComponentsV2", async () => {
     const gather = sampleGather();
     delete gather.panelVersion;
     const client = memoryClient({
@@ -1198,19 +1140,24 @@ describe("GatherInterest Components V2 and legacy compatibility", () => {
     });
     const edits = [];
     const replies = [];
-    const interaction = buttonInteraction({
-      customId: GatherInterest.interestCustomId(gather.id, "very"),
-      edits,
-      replies,
-    });
-    interaction.message.flags = {
-      has: (flag) => flag === MessageFlags.IsComponentsV2,
-    };
 
-    await GatherInterest.handleButton(interaction, client);
+    await GatherInterest.handleButton(
+      buttonInteraction({
+        customId: GatherInterest.interestCustomId(gather.id, "very"),
+        edits,
+        replies,
+      }),
+      client
+    );
 
     const container = getV2Container(edits[0]);
     expect(getContainerText(container)).toContain("Alex · <@user-1>");
+    const stored = await client.getGameDataV2(
+      gather.guildId,
+      GatherInterest.COLLECTION,
+      gather.id
+    );
+    expect(stored.panelVersion).toBe(GatherInterest.PANEL_VERSION_V2);
   });
 
   test("BGG gather without box-art image falls back to a View on BGG link button accessory", () => {

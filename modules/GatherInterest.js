@@ -5,7 +5,6 @@ const {
   CollapsibleBuilder,
   CollapsibleItemBuilder,
   ContainerBuilder,
-  EmbedBuilder,
   MessageFlags,
   SectionBuilder,
   SeparatorBuilder,
@@ -19,7 +18,6 @@ const DiscordV2 = require("./DiscordV2");
 
 const COLLECTION = "gather";
 const CUSTOM_ID_PREFIX = "gather";
-const PANEL_VERSION_LEGACY = 1;
 const PANEL_VERSION_V2 = 2;
 
 const LEVELS = {
@@ -61,7 +59,6 @@ const LEGACY_LEVEL_MAP = {
 };
 const FLEXIBLE_MEANING =
   "Flexibly interested: you're in, but you'll give your seat to a new player, someone not in a game, or someone who'd rather play.";
-const MAX_DESCRIPTION = 4096;
 
 const locks = new Map();
 
@@ -71,7 +68,6 @@ class GatherInterest {
   static LEVEL_ORDER = LEVEL_ORDER;
   static LEGACY_LEVEL_MAP = LEGACY_LEVEL_MAP;
   static FLEXIBLE_MEANING = FLEXIBLE_MEANING;
-  static PANEL_VERSION_LEGACY = PANEL_VERSION_LEGACY;
   static PANEL_VERSION_V2 = PANEL_VERSION_V2;
 
   static canonicalizeLevel(level) {
@@ -90,12 +86,8 @@ class GatherInterest {
     if (gather.startedThreadId === undefined) gather.startedThreadId = null;
     if (gather.startedGameId === undefined) gather.startedGameId = null;
     if (gather.startedAt === undefined) gather.startedAt = null;
-    if (
-      gather.panelVersion !== PANEL_VERSION_LEGACY &&
-      gather.panelVersion !== PANEL_VERSION_V2
-    ) {
-      // Pre-rollout gathers without panelVersion were posted as legacy embeds.
-      gather.panelVersion = PANEL_VERSION_LEGACY;
+    if (gather.panelVersion !== PANEL_VERSION_V2) {
+      gather.panelVersion = PANEL_VERSION_V2;
     }
     if (!gather.interests) return gather;
     for (const entry of Object.values(gather.interests)) {
@@ -208,29 +200,19 @@ class GatherInterest {
     return game.customName || game.name || "Unknown game";
   }
 
-  static buildCustomGameEmbed(name) {
-    return new EmbedBuilder()
-      .setTitle(name)
-      .setDescription(this.CUSTOM_PLAYTEST_LABEL);
-  }
-
   static createGather({
     guildId,
     channelId,
     hostUserId,
     hostDisplayName,
     game,
-    panelVersion = PANEL_VERSION_V2,
     now = new Date(),
   }) {
     const createdAt = now instanceof Date ? now.toISOString() : String(now);
     return {
       id: nanoid(),
       kind: "gather",
-      panelVersion:
-        panelVersion === PANEL_VERSION_LEGACY
-          ? PANEL_VERSION_LEGACY
-          : PANEL_VERSION_V2,
+      panelVersion: PANEL_VERSION_V2,
       guildId: String(guildId),
       channelId: String(channelId),
       gameMessageId: null,
@@ -433,39 +415,6 @@ class GatherInterest {
     return `**Currently Playing**\n${seatedBlock}`;
   }
 
-  static buildInterestSection(gather) {
-    const header = this.headerCounts(gather);
-    const roster = this.buildRosterText(gather);
-    return `**Interest**\n**${header}**\n${FLEXIBLE_MEANING}\n\n${roster}`;
-  }
-
-  static buildPanelDescription(gather) {
-    const game = gather.game || {};
-    const title = game.url ? `[${game.name}](${game.url})` : (game.name || "Unknown game");
-    const customLine = this.isCustomGather(gather) ? this.CUSTOM_PLAYTEST_LABEL : "";
-    const summary = this.gameSummaryLine(game);
-    const hostLine = `Host: ${this.formatPerson(gather.hostUserId, gather.hostDisplayName)}`;
-    const titleBlock = [title, customLine, summary].filter(Boolean).join("\n");
-    let description;
-    if (this.isStarted(gather)) {
-      const jump = gather.startedThreadId
-        ? `\nJump to the game: <#${gather.startedThreadId}>`
-        : "";
-      description = `${titleBlock}\n${hostLine}\n\n**Game Started**${jump}\n\n${this.buildCurrentlyPlayingBlock(gather)}\n\n${this.buildInterestSection(gather)}`;
-    } else {
-      const statusLine = this.isOpen(gather)
-        ? "Click a button to register. Clicking again updates your level."
-        : "**Interest is closed.** The list is frozen.";
-      const header = this.headerCounts(gather);
-      const roster = this.buildRosterText(gather);
-      description = `${titleBlock}\n${hostLine}\n\n**${header}**\n${statusLine}\n${FLEXIBLE_MEANING}\n\n${roster}`;
-    }
-    if (description.length > MAX_DESCRIPTION) {
-      description = `${description.substring(0, MAX_DESCRIPTION - 3)}...`;
-    }
-    return description;
-  }
-
   static panelAccentColor(gather) {
     if (this.isStarted(gather)) return 0x3498db;
     if (this.isOpen(gather)) return 0x2ecc71;
@@ -476,21 +425,6 @@ class GatherInterest {
     if (this.isStarted(gather)) return "Game started · interest is locked";
     if (this.isOpen(gather)) return "Latest click wins · same level keeps you registered";
     return "Host closed interest · list is frozen";
-  }
-
-  static isV2Gather(gather, message = null) {
-    if (message && typeof message === "object") {
-      if (typeof message.flags?.has === "function") {
-        return message.flags.has(MessageFlags.IsComponentsV2);
-      }
-      if (typeof message.flags === "number") {
-        return (message.flags & MessageFlags.IsComponentsV2) !== 0;
-      }
-      if (Array.isArray(message.embeds) && message.embeds.length > 0) {
-        return false;
-      }
-    }
-    return gather?.panelVersion === PANEL_VERSION_V2;
   }
 
   static buildV2StatsBarText(gather) {
@@ -737,40 +671,6 @@ class GatherInterest {
     };
   }
 
-  static buildLegacyPanelPayload(gather) {
-    return {
-      embeds: [this.buildPanelEmbed(gather)],
-      components: this.buildPanelComponents(gather),
-      allowedMentions: { parse: [] },
-    };
-  }
-
-  static buildPanelEmbed(gather) {
-    const game = gather.game || {};
-    const started = this.isStarted(gather);
-    const open = this.isOpen(gather);
-    const embed = new EmbedBuilder()
-      .setTitle(
-        started
-          ? "Game started"
-          : open
-            ? "Who's interested?"
-            : "Who's interested? (closed)"
-      )
-      .setDescription(this.buildPanelDescription(gather))
-      .setColor(this.panelAccentColor(gather))
-      .setFooter({
-        text: this.panelFooterText(gather),
-      });
-    if (game.image && !this.isCustomGather(gather)) {
-      embed.setThumbnail(game.image);
-    }
-    if (game.url && !this.isCustomGather(gather)) {
-      embed.setURL(game.url);
-    }
-    return embed;
-  }
-
   static buildPanelComponents(gather) {
     const started = this.isStarted(gather);
     const closed = !this.isOpen(gather);
@@ -830,11 +730,8 @@ class GatherInterest {
     return hostRow.components.length > 0 ? [interestRow, hostRow] : [interestRow];
   }
 
-  static buildPanelPayload(gather, { message = null } = {}) {
-    if (this.isV2Gather(gather, message)) {
-      return this.buildV2PanelPayload(gather);
-    }
-    return this.buildLegacyPanelPayload(gather);
+  static buildPanelPayload(gather) {
+    return this.buildV2PanelPayload(gather);
   }
 
   static async loadGather(client, guildId, gatherId) {
@@ -1012,17 +909,14 @@ class GatherInterest {
   }
 
   static async editPanel(interaction, gather) {
-    const primaryPayload = this.buildPanelPayload(gather, {
-      message: interaction?.message || null,
-    });
+    const payload = this.buildPanelPayload(gather);
     try {
-      await interaction.message.edit(primaryPayload);
+      await interaction.message.edit(payload);
     } catch (error) {
       const channel = interaction.channel;
       if (!channel || !gather.interestMessageId) throw error;
       const message = await channel.messages.fetch(gather.interestMessageId);
-      const fallbackPayload = this.buildPanelPayload(gather, { message });
-      await message.edit(fallbackPayload);
+      await message.edit(payload);
     }
   }
 }

@@ -1120,11 +1120,13 @@ describe("GatherStartGame start flow", () => {
     expect(stored.seatedUserIds).toEqual(["host-1", "a", "ghost"]);
     expect(stored.seatedDisplayNames.ghost).toBe("Guest");
     expect(stored.seatedDisplayNames["host-1"]).toBe("Hosty");
-    const description = GatherInterest.buildPanelDescription(stored);
-    expect(description.indexOf("**Currently Playing**")).toBeLessThan(
-      description.indexOf("**Interest**")
+    const panelJson = JSON.stringify(
+      GatherInterest.buildV2PanelContainer(stored).toJSON()
     );
-    expect(description).toContain("Guest · <@ghost>");
+    expect(panelJson.indexOf("**Currently Playing**")).toBeLessThan(
+      panelJson.indexOf("**Interest**")
+    );
+    expect(panelJson).toContain("Guest · <@ghost>");
   });
 
   test("BGG announce load failure is an error after the table is live", async () => {
