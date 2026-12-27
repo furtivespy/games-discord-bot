@@ -773,12 +773,135 @@ try {
 }
 `;
 
+function scanCssStringEnd(css, start) {
+  const quote = css[start];
+  let idx = start + 1;
+  while (idx < css.length) {
+    if (css[idx] === "\\") {
+      idx += 2;
+      continue;
+    }
+    if (css[idx] === quote) {
+      return idx + 1;
+    }
+    idx += 1;
+  }
+  return idx;
+}
+
+function partitionCssMedia(css) {
+  let outside = "";
+  const mediaBlocks = [];
+  let i = 0;
+
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      i = end === -1 ? css.length : end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const next = scanCssStringEnd(css, i);
+      outside += css.slice(i, next);
+      i = next;
+      continue;
+    }
+
+    if (
+      ch === "@" &&
+      css.slice(i, i + 6).toLowerCase() === "@media" &&
+      (i === 0 || !/[a-zA-Z0-9_-]/.test(css[i - 1])) &&
+      /[\s(]/.test(css[i + 6] || "")
+    ) {
+      let j = i + 6;
+      let prelude = "";
+      let foundOpen = false;
+      while (j < css.length) {
+        const c = css[j];
+        if (c === "/" && css[j + 1] === "*") {
+          const end = css.indexOf("*/", j + 2);
+          j = end === -1 ? css.length : end + 2;
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          const next = scanCssStringEnd(css, j);
+          prelude += css.slice(j, next);
+          j = next;
+          continue;
+        }
+        if (c === "{") {
+          foundOpen = true;
+          j += 1;
+          break;
+        }
+        if (c === ";") {
+          j += 1;
+          break;
+        }
+        prelude += c;
+        j += 1;
+      }
+
+      if (!foundOpen) {
+        outside += css.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      let depth = 1;
+      let body = "";
+      while (j < css.length && depth > 0) {
+        const c = css[j];
+        if (c === "/" && css[j + 1] === "*") {
+          const end = css.indexOf("*/", j + 2);
+          j = end === -1 ? css.length : end + 2;
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          const next = scanCssStringEnd(css, j);
+          body += css.slice(j, next);
+          j = next;
+          continue;
+        }
+        if (c === "{") {
+          depth += 1;
+          body += c;
+        } else if (c === "}") {
+          depth -= 1;
+          if (depth > 0) {
+            body += c;
+          }
+        } else {
+          body += c;
+        }
+        j += 1;
+      }
+
+      mediaBlocks.push({
+        prelude: prelude.replace(/\s+/g, " ").trim(),
+        body,
+      });
+      i = j;
+      continue;
+    }
+
+    outside += ch;
+    i += 1;
+  }
+
+  return { outside, mediaBlocks };
+}
+
 describe("narrow pile layout CSS", () => {
   test("narrow board-row (<= 920px) keeps play area left of the pile stack", () => {
     const css = fs.readFileSync(STYLE_PATH, "utf8");
-    const start = css.indexOf("@media (max-width: 920px)");
-    expect(start).toBeGreaterThan(-1);
-    const narrow = css.slice(start, css.indexOf(".card-inspect-dialog", start));
+    const { mediaBlocks } = partitionCssMedia(css);
+    const narrow = mediaBlocks
+      .filter((block) => block.prelude === "(max-width: 920px)")
+      .map((block) => block.body)
+      .join("\n");
+    expect(narrow.length).toBeGreaterThan(0);
     expect(narrow).toMatch(
       /\.board-row\s*>\s*\[data-zone="play-area"\]\s*\{[^}]*grid-column:\s*1/
     );
@@ -792,9 +915,8 @@ describe("narrow pile layout CSS", () => {
   });
 
   test("desktop pile stack subgrids board/play rows and keeps the deck-name pill short", () => {
-    const css = fs.readFileSync(STYLE_PATH, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    const start = css.indexOf("@media (max-width: 920px)");
-    const desktop = start >= 0 ? css.slice(0, start) : css;
+    const css = fs.readFileSync(STYLE_PATH, "utf8");
+    const { outside: desktop } = partitionCssMedia(css);
     expect(desktop).toMatch(
       /\.board-row\s*>\s*\.pile-stack\s*\{[^}]*grid-template-rows:\s*subgrid/
     );
@@ -810,6 +932,24 @@ describe("narrow pile layout CSS", () => {
       /\.pile-stack:has\(>\s*\.deck-nav:not\(\[hidden\]\)\) \.pile-windows\s*\{[^}]*grid-column:\s*2/
     );
     expect(desktop).not.toMatch(/\.pile-windows\s*\{[^}]*justify-content:\s*space-between/);
+  });
+
+  test("ignores earlier @media (max-width: 920px) blocks when isolating desktop rules", () => {
+    const css = fs.readFileSync(STYLE_PATH, "utf8");
+    const withEarlyMedia = `@media (max-width: 920px) { #lobby { padding: 1rem; } }\n${css}`;
+    const { outside: desktop, mediaBlocks } = partitionCssMedia(withEarlyMedia);
+    expect(desktop).toMatch(
+      /\.board-row\s*>\s*\.pile-stack\s*\{[^}]*grid-template-rows:\s*subgrid/
+    );
+    expect(desktop).not.toContain("#lobby { padding: 1rem; }");
+    const narrow = mediaBlocks
+      .filter((block) => block.prelude === "(max-width: 920px)")
+      .map((block) => block.body)
+      .join("\n");
+    expect(narrow).toContain("#lobby { padding: 1rem; }");
+    expect(narrow).toMatch(
+      /\.board-row\s*>\s*\.pile-stack\s*\{[^}]*grid-column:\s*2/
+    );
   });
 });
 
