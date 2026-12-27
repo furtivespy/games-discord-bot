@@ -67,10 +67,10 @@ Server-wide and per-game custom dice: add, remove and list.
 
 ## /dicepool
 
-Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with 18 built-in game presets searchable via autocomplete on `/dicepool create preset:` (FUR-423), custom specs (standard or custom dice), interactive tray buttons, pure-command fallbacks (`create`, `delete`, `list`, `roll`, `keep`, `unkeep`, `platter`, `reset`, `status`), and visual mode Dice Tray support (FUR-370). v1 intentionally omits auto-platter rules (such as That's Pretty Clever moving lower active dice to the platter when a die is kept) and a global dice-pool catalog (FUR-370).
+Stateful per-game dice pools (`active`, `kept`, optional `platter` zones) with 18 built-in game presets searchable via autocomplete on `/dicepool create preset:` (FUR-423), custom specs (standard or custom dice), interactive tray buttons in a Components V2 container (FUR-420), pure-command fallbacks (`create`, `delete`, `list`, `roll`, `keep`, `unkeep`, `platter`, `reset`, `status`), and visual mode Dice Tray support (FUR-370). v1 intentionally omits auto-platter rules (such as That's Pretty Clever moving lower active dice to the platter when a die is kept) and a global dice-pool catalog (FUR-370).
 
 - Seed: an active game in the channel (`ctx.game.createActiveGame()`). Custom-die specs also read `gameData.customDice` and guild data `customDice` (`ctx.stubs.guildStore({ customDice })`).
-- Reach: `test/dicepool-command.test.js` and `test/dice-pools-logic.test.js` cover creation, rolling, keeping, platter, reset, delete, autocomplete, and button interactions. `bun run control browse --path "/?fixture=dice-pool"` renders the visual mode Dice Tray. Real Discord button clicks and embed rendering are for human/QA verification.
+- Reach: `test/dicepool-command.test.js` and `test/dice-pools-logic.test.js` cover creation, rolling, keeping, platter, reset, delete, autocomplete, and button interactions. `bun run control browse --path "/?fixture=dice-pool"` renders the visual mode Dice Tray. Real Discord button clicks and Components V2 rendering are for human/QA verification.
 
 ## /game
 
@@ -152,7 +152,7 @@ Roll a custom die defined with `/dice`.
 
 ## /rules
 
-Answer a rules question using BGG data and Google Gemini.
+Answer a rules question using BGG data and Google Gemini. Answers render as a Components V2 container with collapsible sources (FUR-418).
 
 - Seed: none required. An active game with a `bggGameId` adds BGG context to the prompt.
 - Reach: `test/rules-command.test.js` stubs the model. The real model answer is for you to test.
@@ -175,7 +175,7 @@ Bot Owner runtime settings, edited in `client.config`.
 
 Global suggestions: add, list, vote and set status.
 
-Visual-mode's warning-triangle drawer writes the same global store as `/suggest add` (`modules/suggestions.js`); `/suggest list` and vote/status autocomplete flatten multiline entries onto one clamped line so Discord autocomplete names and list embeds stay valid (FUR-367).
+Visual-mode's utility drawer Bug tab writes the same global store as `/suggest add` (`modules/suggestions.js`); `/suggest list` and vote/status autocomplete flatten multiline entries onto one clamped line so Discord autocomplete names and list embeds stay valid (FUR-367).
 
 - Seed: none. Suggestions are stored bot-wide under the `global` scope, not per guild; see ADR 0001 before changing that.
 - Reach: `test/suggestions-global-store.test.js` shows the store setup. Visual-mode submits: `test/embedded-feedback-drawer.test.js`.
@@ -205,10 +205,10 @@ Named tokens per game and player: create, gain, lose, give, take and reveal.
 
 Launch the embedded Activity in the current channel. `/visual` has no options.
 
-Visual Deal/Draw persist first; Discord chat and pin updates are best-effort and must not block the next action (FUR-232). `/game delete` then `/game newgame` while that post queue is still draining can still receive leftover lines from the old game; that is accepted (FUR-270). Team groups on the Players rail keep original roster order after `/players first` so teams stay visually stable (FUR-266). Inspect arrows step through Hand and Play Area only, not Game Board (FUR-263). Per-deck discard piles sit under the decks, two-wide, with arrows only when there are more than two (FUR-272). Enlarged game/host photos zoom with the wheel from the fitted 1× size up to 4× and never below it; wheel-down at 1× is a no-op, and card inspect does not zoom (FUR-284). Releasing a pan does not close inspect; a leftover click after the 50ms suppress window is a genuine outside click (FUR-285). The card inspect sheet is 44rem (capped to the viewport) so differently sized scans stay centered with no horizontal scrollbar; fit them with art max-width 100% and sheet overflow auto, not overflow-x hidden, which clips, and keep art max-height at min(78vh, 36rem) (FUR-279). The bottom-right warning-triangle drawer submits to the same global suggestions inbox as `/suggest add` (FUR-367). The speech-bubble chat drawer posts to the game thread via a reused bot webhook (player display name, static PNG avatar) when the bot has Manage Webhooks, otherwise as a bot-prefixed `channel.send`; only one of those drawers may be open at a time (FUR-368). Discord webhooks drop animated `.gif` avatar overrides, so chat avatar URLs are always `.png` (FUR-369).
+Visual Deal/Draw persist first; Discord chat and pin updates are best-effort and must not block the next action (FUR-232). `/game delete` then `/game newgame` while that post queue is still draining can still receive leftover lines from the old game; that is accepted (FUR-270). Team groups on the Players rail keep original roster order after `/players first` so teams stay visually stable (FUR-266). Inspect arrows step through Hand and Play Area only, not Game Board (FUR-263). Per-deck discard piles sit under the decks, two-wide, with arrows only when there are more than two (FUR-272). Enlarged game/host photos zoom with the wheel from the fitted 1× size up to 4× and never below it; wheel-down at 1× is a no-op, and card inspect does not zoom (FUR-284). Releasing a pan does not close inspect; a leftover click after the 50ms suppress window is a genuine outside click (FUR-285). The card inspect sheet is 44rem (capped to the viewport) so differently sized scans stay centered with no horizontal scrollbar; fit them with art max-width 100% and sheet overflow auto, not overflow-x hidden, which clips, and keep art max-height at min(78vh, 36rem) (FUR-279). The docked side pull-out utility drawer groups Dice, Chat, Bug, and Settings tabs (FUR-408, FUR-425): the Bug tab submits to the same global suggestions inbox as `/suggest add` (FUR-367), and the Chat tab posts to the game thread via a reused bot webhook (player display name, static PNG avatar) when the bot has Manage Webhooks, otherwise as a bot-prefixed `channel.send` (FUR-368). Discord webhooks drop animated `.gif` avatar overrides, so chat avatar URLs are always `.png` (FUR-369).
 
 - Seed: none.
-- Reach: the command reply is covered by `test/visual-command.test.js`. To see the Activity itself, use `bun run control browse`. Team grouping: `bun run control browse --path '/?fixture=team-game&game=team-thread'`. Deal/Draw from a hovered deck, Edit Scores and Edit Order in the Players list, hand-card inspect PLAY / DISCARD / SHOW, drag-to-play drop zones, per-deck discard piles, and the feedback and chat drawers: `bun run control browse --path '/?fixture=several-games&game=newest-thread'`. Hidden draw/discard counts (`0` / `1` / `?`): `bun run control browse --path '/?fixture=hidden-decks'` (FUR-280). Photo inspect zoom/pan: `bun run control browse --path '/?fixture=host-images'` (FUR-284).
+- Reach: the command reply is covered by `test/visual-command.test.js`. To see the Activity itself, use `bun run control browse`. Team grouping: `bun run control browse --path '/?fixture=team-game&game=team-thread'`. Deal/Draw from a hovered deck, Edit Scores and Edit Order in the Players list, hand-card inspect PLAY / DISCARD / SHOW, drag-to-play drop zones, per-deck discard piles, and the utility drawer: `bun run control browse --path '/?fixture=several-games&game=newest-thread'`. Hidden draw/discard counts (`0` / `1` / `?`): `bun run control browse --path '/?fixture=hidden-decks'` (FUR-280). Photo inspect zoom/pan: `bun run control browse --path '/?fixture=host-images'` (FUR-284).
 
 ## /winshare
 
