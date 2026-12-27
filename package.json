@@ -44,7 +44,7 @@
     "chrono-node": "^2.10.3",
     "discord.js": "^14.29.0",
     "express": "^5.3.0",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "fuse.js": "^6.4.3",
     "haikunator": "^2.1.2",
     "he": "^2.0.0",
@@ -60,7 +60,7 @@
     "word-wrap": "^1.2.5"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "cannon-es": "^0.20.0"
   }
 }
