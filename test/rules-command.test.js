@@ -58,6 +58,7 @@ async function runRules(harness) {
 
 function assertValidV2ContainerPayload(payload) {
   expect(payload.flags).toBe(MessageFlags.IsComponentsV2);
+  expect(payload.allowedMentions).toEqual({ parse: [] });
   expect(payload.content).toBeUndefined();
   expect(payload.embeds).toBeUndefined();
   expect(payload.components).toHaveLength(1);
@@ -298,6 +299,90 @@ describe("/rules", () => {
         const text = collectedReplyText(harness);
         expect(text).toContain("First paragraph of the rules.");
         expect(text).not.toContain(ERROR_MESSAGE);
+      }
+    );
+  });
+
+  test("falls back to active gameData.name when channel has a game without bggGameId", async () => {
+    await withHarness(
+      {
+        gameData: createActiveGame({ name: "Custom Card Game", bggGameId: null }),
+        options: { strings: { question: "@everyone how do ties break?" } },
+      },
+      async (harness) => {
+        stubRulesResult({
+          answer: "The player with more tokens wins ties.",
+          sources: [
+            {
+              title: "House Rules",
+              uri: "https://example.test/rules page\n1",
+            },
+          ],
+          error: null,
+        });
+
+        await runRules(harness);
+
+        expect(harness.calls.editReply).toHaveLength(1);
+        expect(harness.calls.followUp).toHaveLength(0);
+        const container = assertValidV2ContainerPayload(harness.calls.editReply[0]);
+        const header = container.components.find(
+          (c) => c.type === ComponentType.TextDisplay
+        );
+        expect(header.content).toContain("### 📖 Rules — Custom Card Game");
+        expect(header.content).toContain("@everyone how do ties break?");
+
+        const collapsible = container.components.find(
+          (c) => c.type === ComponentType.Collapsible
+        );
+        const sourcesContent = collapsible.items[0].components[0].content;
+        expect(sourcesContent).toContain(
+          "- [House Rules](<https://example.test/rules%20page1>)"
+        );
+      }
+    );
+  });
+
+  test("moves Sources into a standalone V2 follow-up container when a near-4000-char answer leaves no room for a link", async () => {
+    await withHarness(
+      { options: { strings: { question: "Near cap?" } } },
+      async (harness) => {
+        const nearCapAnswer = "A".repeat(3920);
+        stubRulesResult({
+          answer: nearCapAnswer,
+          sources: [
+            { title: "Vertex Rule", uri: vertexGroundingUri(0) },
+            { title: "Vertex Rule 2", uri: vertexGroundingUri(1) },
+          ],
+          error: null,
+        });
+
+        await runRules(harness);
+
+        expect(harness.calls.editReply).toHaveLength(1);
+        expect(harness.calls.followUp).toHaveLength(1);
+
+        const firstContainer = assertValidV2ContainerPayload(
+          harness.calls.editReply[0]
+        );
+        expect(
+          firstContainer.components.find(
+            (c) => c.type === ComponentType.Collapsible
+          )
+        ).toBeUndefined();
+
+        const sourcesContainer = assertValidV2ContainerPayload(
+          harness.calls.followUp[0]
+        );
+        const collapsible = sourcesContainer.components.find(
+          (c) => c.type === ComponentType.Collapsible
+        );
+        expect(collapsible).toBeDefined();
+        expect(collapsible.items[0].label).toBe("Sources (2 links)");
+        expect(collapsible.items[0].expanded).toBe(false);
+        expect(collapsible.items[0].components[0].content).toContain(
+          vertexGroundingUri(0)
+        );
       }
     );
   });

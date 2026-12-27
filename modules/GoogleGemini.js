@@ -206,8 +206,10 @@ function extractGroundingSources(candidate) {
   const seenUris = new Set();
 
   for (const chunk of chunks) {
-    const uri = typeof chunk?.web?.uri === "string" ? chunk.web.uri.trim() : "";
-    if (!uri || !isHttpUrl(uri) || seenUris.has(uri)) continue;
+    const rawUri = typeof chunk?.web?.uri === "string" ? chunk.web.uri.trim() : "";
+    if (!rawUri || !isHttpUrl(rawUri)) continue;
+    const uri = new URL(rawUri).href;
+    if (seenUris.has(uri)) continue;
     seenUris.add(uri);
 
     let fallbackTitle = "Source";

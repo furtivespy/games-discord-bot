@@ -41,9 +41,11 @@ function formatSourceLines(sources) {
   if (!Array.isArray(sources)) return [];
   const lines = [];
   for (const source of sources) {
-    const uri = typeof source?.uri === "string" ? source.uri.trim() : "";
-    if (!uri || !DiscordV2.isHttpUrl(uri)) continue;
-    const safeUri = uri.replace(/[<>]/g, (ch) => encodeURIComponent(ch));
+    const rawUri = typeof source?.uri === "string" ? source.uri.trim() : "";
+    if (!rawUri || !DiscordV2.isHttpUrl(rawUri)) continue;
+    const safeUri = new URL(rawUri).href.replace(/[<>]/g, (ch) =>
+      encodeURIComponent(ch)
+    );
     const rawTitle = sanitizeSingleLine(source?.title).replace(/[\[\]]/g, "");
     const title = rawTitle || "Source";
     lines.push(`- [${title}](<${safeUri}>)`);
@@ -124,7 +126,7 @@ function buildRulesReplyPayloads({ question, answer, sources = [], gameName = nu
         sourceLines,
         DiscordV2.MAX_V2_TEXT_CHARS
       );
-      if (standaloneSources) {
+      if (standaloneSources.includes("](<")) {
         const sourcesContainer = new ContainerBuilder()
           .setAccentColor(RULES_ACCENT_COLOR)
           .addCollapsibleComponents(
@@ -141,6 +143,7 @@ function buildRulesReplyPayloads({ question, answer, sources = [], gameName = nu
   return containers.map(({ container }) => ({
     components: [container],
     flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
   }));
 }
 
