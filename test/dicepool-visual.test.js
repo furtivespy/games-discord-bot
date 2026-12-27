@@ -183,4 +183,31 @@ describe("visual mode dice pool actions and snapshots", () => {
     expect(reset.status).toBe(200);
     expect(reset.body.dicePools[0].rollCount).toBe(0);
   });
+
+  test("custom-faced presets roll and serialize cleanly for visual mode Dice Pool Tray", async () => {
+    const gameData = createActiveGame({
+      players: [createPlayer({ userId: "u-1", name: "Alice" })],
+    });
+    const actor = { id: "u-1", username: "alice" };
+    const { pool } = DicePools.createPool(gameData, {
+      preset: "kot",
+      actor,
+    });
+    DicePools.rollActive(gameData, {
+      poolNameOrId: pool.id,
+      actor,
+      rng: () => 0.99,
+    });
+
+    const snap = snapshotFromGameData(gameData, {
+      channelId: "ch-1",
+      guildId: "g-1",
+      userId: "u-1",
+    });
+    expect(snap.dicePools).toHaveLength(1);
+    expect(snap.dicePools[0].name).toBe("King of Tokyo");
+    expect(snap.dicePools[0].dice).toHaveLength(6);
+    expect(snap.dicePools[0].dice.every((d) => d.kind === "custom")).toBe(true);
+    expect(snap.dicePools[0].dice.every((d) => d.value === "❤️ Heart")).toBe(true);
+  });
 });

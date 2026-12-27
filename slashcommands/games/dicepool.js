@@ -10,11 +10,6 @@ const GameHelper = require("../../modules/GlobalGameHelper");
 const { withGameDocumentLock } = require("../../modules/gameDocumentLock");
 const DicePools = require("../../modules/gameLogic/dicePools");
 
-const PRESET_CHOICES = Object.values(DicePools.POOL_PRESETS).map((preset) => ({
-  name: `${preset.name} — ${preset.description}`,
-  value: preset.key,
-}));
-
 function addPoolOption(subcommand, description = "Dice pool name (optional if only one exists)") {
   return subcommand.addStringOption((option) =>
     option
@@ -47,7 +42,7 @@ class DicePool extends SlashCommand {
               .setName("preset")
               .setDescription("Built-in game preset")
               .setRequired(false)
-              .addChoices(...PRESET_CHOICES)
+              .setAutocomplete(true)
           )
           .addStringOption((opt) =>
             opt
@@ -501,6 +496,13 @@ class DicePool extends SlashCommand {
 
   async autocomplete(interaction) {
     const focused = interaction.options.getFocused(true);
+    if (focused.name === "preset") {
+      await interaction.respond(
+        DicePools.getPresetAutocompleteChoices(focused.value)
+      );
+      return;
+    }
+
     if (focused.name !== "pool") {
       await interaction.respond([]);
       return;
