@@ -1709,4 +1709,208 @@ describe("hand zone stays at the bottom of the table", () => {
     },
     60000
   );
+
+  test.skipIf(!chrome)(
+    "turn marker sits above the active player's avatar without misaligning a 4-player strip or team layout",
+    async () => {
+      const css = fs.readFileSync(STYLE_PATH, "utf8");
+      const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>${css}</style>
+  </head>
+  <body>
+    <div id="app" class="connected">
+      <aside id="side-panel"><p>status</p></aside>
+      <div id="table">
+        <div id="table-main">
+          <div class="table-top-row">
+            <section id="other-players" class="row zone players-row">
+              <h2>Players</h2>
+              <div id="other-players-list" class="players-rail"></div>
+            </section>
+          </div>
+          <section id="team-players" class="row zone players-row" style="margin-top: 1rem">
+            <h2>Teams</h2>
+            <div id="team-players-list" class="players-rail has-teams">
+              <section class="player-team-group">
+                <h3 class="player-team-label">Team A</h3>
+                <div class="player-team-members">
+                  <article class="player-chip is-you">
+                    <div class="player-initials">WI</div>
+                    <div class="player-name">Willuminati</div>
+                    <div class="player-count">8 cards</div>
+                    <div class="player-tricks">2 tricks</div>
+                  </article>
+                  <article class="player-chip is-active-turn">
+                    <span class="player-turn-badge">▶ Turn</span>
+                    <div class="player-initials">AT</div>
+                    <div class="player-name">Ananab Tilps</div>
+                    <div class="player-count">8 cards</div>
+                    <div class="player-tricks">1 trick</div>
+                  </article>
+                </div>
+              </section>
+              <section class="player-team-group">
+                <h3 class="player-team-label">Team B</h3>
+                <div class="player-team-members">
+                  <article class="player-chip">
+                    <div class="player-initials">RO</div>
+                    <div class="player-name">Robert</div>
+                    <div class="player-count">8 cards</div>
+                    <div class="player-tricks">0 tricks</div>
+                  </article>
+                  <article class="player-chip">
+                    <div class="player-initials">ST</div>
+                    <div class="player-name">stevenjson</div>
+                    <div class="player-count">8 cards</div>
+                    <div class="player-tricks">3 tricks</div>
+                  </article>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <script type="module">
+      function frame() { return new Promise((r) => requestAnimationFrame(() => r())); }
+      const players = [
+        { initials: "RO", name: "Robert", count: "8 cards", isYou: false },
+        { initials: "AT", name: "Ananab Tilps", count: "8 cards", isYou: false },
+        { initials: "WI", name: "Willuminati", count: "8 cards", isYou: true },
+        { initials: "ST", name: "stevenjson", count: "8 cards", isYou: false },
+      ];
+      const list = document.getElementById("other-players-list");
+      const heading = document.querySelector("#other-players > h2");
+      function renderStrip(activeIndex) {
+        list.replaceChildren();
+        players.forEach((p, idx) => {
+          const isActive = idx === activeIndex;
+          const chip = document.createElement("article");
+          chip.className = "player-chip" + (p.isYou ? " is-you" : "") + (isActive ? " is-active-turn" : "");
+          if (isActive) {
+            const badge = document.createElement("span");
+            badge.className = "player-turn-badge";
+            badge.textContent = "▶ Turn";
+            chip.append(badge);
+          }
+          const avatar = document.createElement("div");
+          avatar.className = "player-initials";
+          avatar.textContent = p.initials;
+          const name = document.createElement("div");
+          name.className = "player-name";
+          name.textContent = p.name;
+          const count = document.createElement("div");
+          count.className = "player-count";
+          count.textContent = p.count;
+          chip.append(avatar, name, count);
+          list.append(chip);
+        });
+      }
+      function measureStrip(root) {
+        const chips = [...root.querySelectorAll(".player-chip")].map((chip) => {
+          const rect = chip.getBoundingClientRect();
+          const badge = chip.querySelector(".player-turn-badge");
+          const avatar = chip.querySelector(".player-avatar, .player-initials");
+          const name = chip.querySelector(".player-name");
+          const count = chip.querySelector(".player-count");
+          const tricks = chip.querySelector(".player-tricks");
+          const r = (el) => el ? { top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom, left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right } : null;
+          return {
+            rect: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height },
+            badge: r(badge),
+            avatar: r(avatar),
+            name: r(name),
+            count: r(count),
+            tricks: r(tricks),
+          };
+        });
+        const rowRect = root.getBoundingClientRect();
+        return {
+          rowHeight: rowRect.height,
+          headingBottom: heading.getBoundingClientRect().bottom,
+          chips,
+        };
+      }
+      await frame();
+      await frame();
+      renderStrip(1);
+      await frame();
+      await frame();
+      const middleActive = measureStrip(list);
+      renderStrip(2);
+      await frame();
+      await frame();
+      const youActive = measureStrip(list);
+      renderStrip(-1);
+      await frame();
+      await frame();
+      const noneActive = measureStrip(list);
+      const teamLabelBottom = document.querySelector("#team-players-list .player-team-label").getBoundingClientRect().bottom;
+      const teamStrip = measureStrip(document.getElementById("team-players-list"));
+      await fetch("/result", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          middleActive,
+          youActive,
+          noneActive,
+          teamLabelBottom,
+          teamStrip,
+        }),
+      });
+    </script>
+  </body>
+</html>`;
+
+      const res = await measureLayout(html, { width: 1280, height: 800 });
+
+      // 4-player strip with turn on middle player (index 1: Ananab Tilps)
+      expect(res.middleActive.chips).toHaveLength(4);
+      const activeMiddle = res.middleActive.chips[1];
+      expect(activeMiddle.badge).not.toBeNull();
+      expect(res.middleActive.chips[0].badge).toBeNull();
+      expect(res.middleActive.chips[2].badge).toBeNull();
+      expect(res.middleActive.chips[3].badge).toBeNull();
+      // Badge sits below heading and strictly above the avatar (with clearance for the 3.5px turn ring)
+      expect(activeMiddle.badge.top).toBeGreaterThanOrEqual(res.middleActive.headingBottom - 1);
+      expect(activeMiddle.badge.bottom).toBeLessThanOrEqual(activeMiddle.avatar.top - 4);
+      // Badge stays clear of neighboring chips
+      expect(activeMiddle.badge.left).toBeGreaterThanOrEqual(res.middleActive.chips[0].rect.right);
+      expect(activeMiddle.badge.right).toBeLessThanOrEqual(res.middleActive.chips[2].rect.left);
+      // All 4 players' avatars, names, and card counts line up horizontally
+      for (const chip of res.middleActive.chips) {
+        expect(Math.abs(chip.avatar.top - activeMiddle.avatar.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(chip.name.top - activeMiddle.name.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(chip.count.top - activeMiddle.count.top)).toBeLessThanOrEqual(1);
+      }
+
+      // Moving turn to "(you)" player and clearing turn causes zero row jump
+      expect(res.youActive.chips[2].badge).not.toBeNull();
+      expect(res.youActive.chips[2].badge.bottom).toBeLessThanOrEqual(res.youActive.chips[2].avatar.top - 4);
+      expect(res.noneActive.chips.every((c) => c.badge === null)).toBe(true);
+      expect(Math.abs(res.youActive.rowHeight - res.middleActive.rowHeight)).toBeLessThanOrEqual(1);
+      expect(Math.abs(res.noneActive.rowHeight - res.middleActive.rowHeight)).toBeLessThanOrEqual(1);
+      for (let i = 0; i < 4; i++) {
+        expect(Math.abs(res.youActive.chips[i].avatar.top - res.middleActive.chips[i].avatar.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(res.noneActive.chips[i].avatar.top - res.middleActive.chips[i].avatar.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(res.noneActive.chips[i].count.top - res.middleActive.chips[i].count.top)).toBeLessThanOrEqual(1);
+      }
+
+      // Team layout with tricks: badge sits below team label and above avatar, and teammates stay aligned
+      const teamActive = res.teamStrip.chips[1];
+      expect(teamActive.badge).not.toBeNull();
+      expect(teamActive.badge.top).toBeGreaterThanOrEqual(res.teamLabelBottom - 1);
+      expect(teamActive.badge.bottom).toBeLessThanOrEqual(teamActive.avatar.top - 4);
+      for (const chip of res.teamStrip.chips) {
+        expect(Math.abs(chip.avatar.top - teamActive.avatar.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(chip.name.top - teamActive.name.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(chip.count.top - teamActive.count.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(chip.tricks.top - teamActive.tricks.top)).toBeLessThanOrEqual(1);
+      }
+    },
+    60000
+  );
 });
