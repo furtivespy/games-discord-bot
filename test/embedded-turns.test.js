@@ -1,5 +1,7 @@
 const { describe, expect, test } = require("bun:test");
+const fs = require("fs");
 const http = require("http");
+const path = require("path");
 const Players = require("../slashcommands/players/players");
 const GameFormatter = require("../modules/GameFormatter");
 const { replyContent } = require("./helpers/harness");
@@ -462,6 +464,31 @@ describe("Turn tracker — embedded snapshots, actions, mock, UI, and player rem
       TableRenderer.prototype.generateTable = origGenerate;
       TableRenderer.prototype.renderToBuffer = origRender;
     }
+  });
+
+  test("appendPlayerChip places the turn badge before the avatar, not between name and count", () => {
+    const mainSource = fs.readFileSync(
+      path.join(__dirname, "..", "embedded-client", "src", "main.ts"),
+      "utf8"
+    );
+    const fnStart = mainSource.indexOf("function appendPlayerChip(");
+    const fnEnd = mainSource.indexOf("function renderOtherPlayers(", fnStart);
+    expect(fnStart).toBeGreaterThan(-1);
+    expect(fnEnd).toBeGreaterThan(fnStart);
+    const body = mainSource.slice(fnStart, fnEnd);
+
+    const badgeIdx = body.indexOf('badge.className = "player-turn-badge"');
+    const avatarIdx = body.indexOf('img.className = "player-avatar"');
+    const initialsIdx = body.indexOf('initials.className = "player-initials"');
+    const nameIdx = body.indexOf('nameEl.className = "player-name"');
+    const countIdx = body.indexOf('countEl.className = "player-count"');
+
+    expect(badgeIdx).toBeGreaterThan(-1);
+    expect(badgeIdx).toBeLessThan(avatarIdx);
+    expect(badgeIdx).toBeLessThan(initialsIdx);
+    expect(avatarIdx).toBeLessThan(nameIdx);
+    expect(nameIdx).toBeLessThan(countIdx);
+    expect(body).toContain('badge.textContent = "▶ Turn"');
   });
 
   test("/players remove clears activePlayerId when removing the active player", async () => {

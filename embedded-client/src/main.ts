@@ -1682,6 +1682,12 @@ function appendPlayerChip(
     typeof player.name === "string" && player.name.trim()
       ? player.name.trim()
       : "Player";
+  if (isActiveTurn) {
+    const badge = document.createElement("span");
+    badge.className = "player-turn-badge";
+    badge.textContent = "▶ Turn";
+    chip.append(badge);
+  }
   const avatarSrc = mappedImageSrc(config, player.avatarUrl);
   if (avatarSrc) {
     const img = document.createElement("img");
@@ -1701,14 +1707,7 @@ function appendPlayerChip(
   const countEl = document.createElement("div");
   countEl.className = "player-count";
   countEl.textContent = handCountLabel(player.handCount);
-  chip.append(nameEl);
-  if (isActiveTurn) {
-    const badge = document.createElement("span");
-    badge.className = "player-turn-badge";
-    badge.textContent = "▶ Turn";
-    chip.append(badge);
-  }
-  chip.append(countEl);
+  chip.append(nameEl, countEl);
   if (showTricks || Number(player.tricksWon) > 0) {
     const tricksEl = document.createElement("div");
     tricksEl.className = "player-tricks";

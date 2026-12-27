@@ -1112,11 +1112,13 @@ body::before {
 }
 
 .player-chip {
+  position: relative;
   display: grid;
   justify-items: center;
   gap: 0.25rem;
   min-width: 4.5rem;
   max-width: 100%;
+  padding-top: 1.5rem;
 }
 
 .player-chip.is-you .player-avatar,
@@ -1137,6 +1139,11 @@ body::before {
 }
 
 .player-turn-badge {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   font-size: 0.64rem;
