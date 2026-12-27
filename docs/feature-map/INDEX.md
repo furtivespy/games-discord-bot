@@ -126,8 +126,8 @@ Player management commands
 - Source: `slashcommands/players/players.js`
 - Permission: User
 - Handlers: `subcommands/players/`
-- Tests: `test/embedded-turns.test.js`, `test/modal-collector.test.js`, `test/players-commands.test.js`, `test/slash-command-contracts.test.js`
-- Subcommands: `help`, `add`, `remove`, `first`, `color`, `colorall`, `score`, `scoreall`
+- Tests: `test/embedded-turns.test.js`, `test/modal-collector.test.js`, `test/player-order.test.js`, `test/players-commands.test.js`, `test/slash-command-contracts.test.js`
+- Subcommands: `help`, `add`, `remove`, `first`, `order`, `color`, `colorall`, `score`, `scoreall`
 
 ## /releasenotes
 

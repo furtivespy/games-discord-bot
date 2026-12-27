@@ -7,6 +7,9 @@ import {
 
 export const EDIT_SCORES_LABEL = "Edit Scores";
 export const SAVE_SCORES_LABEL = "Save";
+export const EDIT_ORDER_LABEL = "Edit Order";
+export const SAVE_ORDER_LABEL = "Save";
+export const CANCEL_ORDER_LABEL = "Cancel";
 export const NEXT_TURN_LABEL = "Next turn";
 export const SET_TURN_LABEL = "Set turn";
 export const CLEAR_TURN_LABEL = "Clear";
@@ -14,6 +17,11 @@ export const SCORE_EDITING_CLASS = "status-scores-editing";
 export const SCORE_EDIT_BUTTON_CLASS = "status-edit-scores";
 export const SCORE_INPUT_CLASS = "status-player-score-input";
 export const SCORE_ERROR_CLASS = "status-scores-error";
+export const ORDER_EDITING_CLASS = "status-order-editing";
+export const ORDER_EDIT_BUTTON_CLASS = "status-edit-order";
+export const ORDER_CANCEL_BUTTON_CLASS = "status-cancel-order";
+export const ORDER_MOVE_UP_CLASS = "status-order-up";
+export const ORDER_MOVE_DOWN_CLASS = "status-order-down";
 export const TURN_NEXT_BUTTON_CLASS = "status-turn-next";
 export const TURN_ROW_BUTTON_CLASS = "status-turn-btn";
 export const TURN_BADGE_CLASS = "status-turn-badge";
@@ -62,6 +70,18 @@ export function collectScoreInputs(
   return scores;
 }
 
+export function collectPlayerOrder(
+  root: ParentNode | null | undefined
+): string[] {
+  const ids: string[] = [];
+  if (!root?.querySelectorAll) return ids;
+  for (const row of root.querySelectorAll<HTMLElement>(".status-player")) {
+    const userId = String(row.dataset.userId || "").trim();
+    if (userId) ids.push(userId);
+  }
+  return ids;
+}
+
 export function baselineScores(players: StatusPlayer[] | null | undefined): ScoreMap {
   const scores: ScoreMap = {};
   for (const player of players || []) {
@@ -91,6 +111,12 @@ export function clearScoreEditLock(doc: Document | null | undefined): void {
   doc
     ?.querySelector?.(`.${SCORE_EDITING_CLASS}`)
     ?.classList.remove(SCORE_EDITING_CLASS);
+}
+
+export function clearOrderEditLock(doc: Document | null | undefined): void {
+  doc
+    ?.querySelector?.(`.${ORDER_EDITING_CLASS}`)
+    ?.classList.remove(ORDER_EDITING_CLASS);
 }
 
 function scoreInputValue(player: StatusPlayer): string {
@@ -142,6 +168,7 @@ export function renderPlayerScoreBlock(
   players: StatusPlayer[],
   options: {
     onSave: (scores: ScoreMap) => void | Promise<void>;
+    onSaveOrder?: (orderedUserIds: string[]) => void | Promise<void>;
     onSetTurn?: (targetUserId: string | null) => void | Promise<void>;
     onNextTurn?: () => void | Promise<void>;
     showTricks?: boolean;
@@ -155,11 +182,29 @@ export function renderPlayerScoreBlock(
   heading.textContent = "Players";
   const actionsRow = document.createElement("div");
   actionsRow.className = "status-players-actions";
+
   const edit = document.createElement("button");
   edit.type = "button";
   edit.className = SCORE_EDIT_BUTTON_CLASS;
   edit.textContent = EDIT_SCORES_LABEL;
   actionsRow.append(edit);
+
+  let orderEditBtn: HTMLButtonElement | null = null;
+  let orderCancelBtn: HTMLButtonElement | null = null;
+  if (typeof options.onSaveOrder === "function" && players.length > 1) {
+    orderEditBtn = document.createElement("button");
+    orderEditBtn.type = "button";
+    orderEditBtn.className = ORDER_EDIT_BUTTON_CLASS;
+    orderEditBtn.textContent = EDIT_ORDER_LABEL;
+    actionsRow.append(orderEditBtn);
+
+    orderCancelBtn = document.createElement("button");
+    orderCancelBtn.type = "button";
+    orderCancelBtn.className = ORDER_CANCEL_BUTTON_CLASS;
+    orderCancelBtn.textContent = CANCEL_ORDER_LABEL;
+    orderCancelBtn.hidden = true;
+    actionsRow.append(orderCancelBtn);
+  }
 
   let nextTurnBtn: HTMLButtonElement | null = null;
   if (typeof options.onNextTurn === "function") {
@@ -179,78 +224,265 @@ export function renderPlayerScoreBlock(
   const showTricks =
     Boolean(options.showTricks) ||
     players.some((p) => Number(p?.tricksWon) > 0);
-  const turnButtons: HTMLButtonElement[] = [];
+  const rowsContainer = document.createElement("div");
+  rowsContainer.className = "status-players-list";
+  block.append(rowsContainer);
 
-  for (const player of players) {
-    const isActive = Boolean(player.isActiveTurn);
-    const row = document.createElement("div");
-    row.className = `status-player${player.isYou ? " is-you" : ""}${
-      isActive ? " is-active-turn" : ""
-    }`;
-    const userId = String(player.userId || "").trim();
-    if (userId) row.dataset.userId = userId;
-    if (player.color) {
-      row.style.borderLeft = `4px solid ${player.color}`;
-      row.style.paddingLeft = "0.45rem";
-    }
-    const nameWrap = document.createElement("div");
-    nameWrap.className = "status-player-name-wrap";
-    const name = document.createElement("div");
-    name.className = "status-player-name";
-    name.textContent = statusPlayerSeatName(player);
-    nameWrap.append(name);
-    if (isActive) {
-      const badge = document.createElement("span");
-      badge.className = TURN_BADGE_CLASS;
-      badge.textContent = "▶ Turn";
-      nameWrap.append(badge);
-    }
+  let turnButtons: HTMLButtonElement[] = [];
+  let orderMoveButtons: HTMLButtonElement[] = [];
+  let draftOrder: StatusPlayer[] = [...players];
+  let draggedUserId: string | null = null;
+  let isSaving = false;
 
-    const controls = document.createElement("div");
-    controls.className = "status-player-controls";
-    const score = document.createElement("p");
-    score.className = "status-player-score";
-    score.textContent = statusPlayerScoreLabel(player);
-    controls.append(score);
-    if (showTricks) {
-      const tricks = document.createElement("p");
-      tricks.className = "status-player-tricks";
-      tricks.textContent = tricksCountLabel(player.tricksWon);
-      controls.append(tricks);
+  const syncButtonsDisabled = () => {
+    const editingScores = block.classList.contains(SCORE_EDITING_CLASS);
+    const editingOrder = block.classList.contains(ORDER_EDITING_CLASS);
+    edit.disabled = isSaving || editingOrder;
+    if (orderEditBtn) orderEditBtn.disabled = isSaving || editingScores;
+    if (orderCancelBtn) orderCancelBtn.disabled = isSaving;
+    if (nextTurnBtn) nextTurnBtn.disabled = isSaving || editingScores || editingOrder;
+    for (const btn of turnButtons) {
+      btn.disabled = isSaving || editingScores || editingOrder;
     }
-    if (typeof options.onSetTurn === "function" && userId) {
-      const turnBtn = document.createElement("button");
-      turnBtn.type = "button";
-      turnBtn.className = TURN_ROW_BUTTON_CLASS;
-      turnBtn.dataset.userId = userId;
-      turnBtn.dataset.turnAction = isActive ? "clear" : "set";
-      turnBtn.textContent = isActive ? CLEAR_TURN_LABEL : SET_TURN_LABEL;
-      turnBtn.addEventListener("click", () => {
-        if (turnBtn.disabled) return;
-        void options.onSetTurn?.(isActive ? null : userId);
-      });
-      turnButtons.push(turnBtn);
-      controls.append(turnBtn);
+    for (const btn of orderMoveButtons) {
+      const boundaryDisabled = btn.dataset.boundaryDisabled === "true";
+      btn.disabled = isSaving || boundaryDisabled;
     }
-    row.append(nameWrap, controls);
-    block.append(row);
-  }
-
-  const syncTurnButtonsDisabled = (saving: boolean) => {
-    const disabled = saving || block.classList.contains(SCORE_EDITING_CLASS);
-    if (nextTurnBtn) nextTurnBtn.disabled = disabled;
-    for (const btn of turnButtons) btn.disabled = disabled;
   };
+
+  const renderNormalRows = () => {
+    turnButtons = [];
+    orderMoveButtons = [];
+    const rows: HTMLElement[] = [];
+
+    for (const player of players) {
+      const isActive = Boolean(player.isActiveTurn);
+      const row = document.createElement("div");
+      row.className = `status-player${player.isYou ? " is-you" : ""}${
+        isActive ? " is-active-turn" : ""
+      }`;
+      const userId = String(player.userId || "").trim();
+      if (userId) row.dataset.userId = userId;
+      if (player.color) {
+        row.style.borderLeft = `4px solid ${player.color}`;
+        row.style.paddingLeft = "0.45rem";
+      }
+      const nameWrap = document.createElement("div");
+      nameWrap.className = "status-player-name-wrap";
+      const name = document.createElement("div");
+      name.className = "status-player-name";
+      name.textContent = statusPlayerSeatName(player);
+      nameWrap.append(name);
+      if (isActive) {
+        const badge = document.createElement("span");
+        badge.className = TURN_BADGE_CLASS;
+        badge.textContent = "▶ Turn";
+        nameWrap.append(badge);
+      }
+
+      const controls = document.createElement("div");
+      controls.className = "status-player-controls";
+      const score = document.createElement("p");
+      score.className = "status-player-score";
+      score.textContent = statusPlayerScoreLabel(player);
+      controls.append(score);
+      if (showTricks) {
+        const tricks = document.createElement("p");
+        tricks.className = "status-player-tricks";
+        tricks.textContent = tricksCountLabel(player.tricksWon);
+        controls.append(tricks);
+      }
+      if (typeof options.onSetTurn === "function" && userId) {
+        const turnBtn = document.createElement("button");
+        turnBtn.type = "button";
+        turnBtn.className = TURN_ROW_BUTTON_CLASS;
+        turnBtn.dataset.userId = userId;
+        turnBtn.dataset.turnAction = isActive ? "clear" : "set";
+        turnBtn.textContent = isActive ? CLEAR_TURN_LABEL : SET_TURN_LABEL;
+        turnBtn.addEventListener("click", () => {
+          if (turnBtn.disabled) return;
+          void options.onSetTurn?.(isActive ? null : userId);
+        });
+        turnButtons.push(turnBtn);
+        controls.append(turnBtn);
+      }
+      row.append(nameWrap, controls);
+      rows.push(row);
+    }
+
+    rowsContainer.replaceChildren(...rows);
+  };
+
+  const moveDraftPlayer = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= draftOrder.length ||
+      toIndex >= draftOrder.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+    const [moved] = draftOrder.splice(fromIndex, 1);
+    draftOrder.splice(toIndex, 0, moved);
+    renderOrderRows();
+    syncButtonsDisabled();
+  };
+
+  const renderOrderRows = () => {
+    turnButtons = [];
+    orderMoveButtons = [];
+    const rows: HTMLElement[] = [];
+
+    draftOrder.forEach((player, index) => {
+      const isActive = Boolean(player.isActiveTurn);
+      const userId = String(player.userId || "").trim();
+      const seatName = statusPlayerSeatName(player);
+      const row = document.createElement("div");
+      row.className = `status-player status-player-reorderable${
+        player.isYou ? " is-you" : ""
+      }${isActive ? " is-active-turn" : ""}`;
+      if (userId) row.dataset.userId = userId;
+      row.draggable = true;
+      if (player.color) {
+        row.style.borderLeft = `4px solid ${player.color}`;
+        row.style.paddingLeft = "0.45rem";
+      }
+
+      row.addEventListener("dragstart", (event) => {
+        if (isSaving) {
+          event.preventDefault();
+          return;
+        }
+        draggedUserId = userId;
+        row.classList.add("is-dragging-order");
+        const dt = (event as DragEvent).dataTransfer;
+        if (dt) {
+          dt.effectAllowed = "move";
+          dt.setData("text/plain", userId);
+        }
+      });
+      row.addEventListener("dragover", (event) => {
+        if (!draggedUserId || draggedUserId === userId) return;
+        event.preventDefault();
+        row.classList.add("is-drag-over-order");
+      });
+      row.addEventListener("dragleave", () => {
+        row.classList.remove("is-drag-over-order");
+      });
+      row.addEventListener("drop", (event) => {
+        event.preventDefault();
+        row.classList.remove("is-drag-over-order");
+        const sourceId =
+          draggedUserId ||
+          (event as DragEvent).dataTransfer?.getData("text/plain") ||
+          "";
+        if (!sourceId || sourceId === userId) return;
+        const fromIndex = draftOrder.findIndex(
+          (p) => String(p.userId || "").trim() === sourceId
+        );
+        const toIndex = draftOrder.findIndex(
+          (p) => String(p.userId || "").trim() === userId
+        );
+        draggedUserId = null;
+        moveDraftPlayer(fromIndex, toIndex);
+      });
+      row.addEventListener("dragend", () => {
+        draggedUserId = null;
+        row.classList.remove("is-dragging-order");
+        row.classList.remove("is-drag-over-order");
+      });
+
+      const nameWrap = document.createElement("div");
+      nameWrap.className = "status-player-name-wrap";
+      const pos = document.createElement("span");
+      pos.className = "status-order-pos";
+      pos.textContent = `${index + 1}.`;
+      const name = document.createElement("div");
+      name.className = "status-player-name";
+      name.textContent = seatName;
+      nameWrap.append(pos, name);
+      if (isActive) {
+        const badge = document.createElement("span");
+        badge.className = TURN_BADGE_CLASS;
+        badge.textContent = "▶ Turn";
+        nameWrap.append(badge);
+      }
+
+      const controls = document.createElement("div");
+      controls.className = "status-order-controls";
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = ORDER_MOVE_UP_CLASS;
+      upBtn.dataset.userId = userId;
+      upBtn.textContent = "↑";
+      upBtn.setAttribute("aria-label", `Move ${seatName} up`);
+      const upDisabled = index === 0;
+      upBtn.dataset.boundaryDisabled = upDisabled ? "true" : "false";
+      upBtn.disabled = isSaving || upDisabled;
+      upBtn.addEventListener("click", () => {
+        if (upBtn.disabled) return;
+        moveDraftPlayer(index, index - 1);
+      });
+      orderMoveButtons.push(upBtn);
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = ORDER_MOVE_DOWN_CLASS;
+      downBtn.dataset.userId = userId;
+      downBtn.textContent = "↓";
+      downBtn.setAttribute("aria-label", `Move ${seatName} down`);
+      const downDisabled = index === draftOrder.length - 1;
+      downBtn.dataset.boundaryDisabled = downDisabled ? "true" : "false";
+      downBtn.disabled = isSaving || downDisabled;
+      downBtn.addEventListener("click", () => {
+        if (downBtn.disabled) return;
+        moveDraftPlayer(index, index + 1);
+      });
+      orderMoveButtons.push(downBtn);
+
+      controls.append(upBtn, downBtn);
+      row.append(nameWrap, controls);
+      rows.push(row);
+    });
+
+    rowsContainer.replaceChildren(...rows);
+  };
+
+  renderNormalRows();
 
   const enterEdit = () => {
     block.classList.add(SCORE_EDITING_CLASS);
     edit.textContent = SAVE_SCORES_LABEL;
-    syncTurnButtonsDisabled(false);
+    syncButtonsDisabled();
     fillScoreInputs(block, players);
     setScoreError(block, null);
     const first = block.querySelector<HTMLInputElement>(`.${SCORE_INPUT_CLASS}`);
     first?.focus();
     first?.select();
+  };
+
+  const enterOrderEdit = () => {
+    if (!orderEditBtn || !orderCancelBtn) return;
+    block.classList.add(ORDER_EDITING_CLASS);
+    draftOrder = [...players];
+    orderEditBtn.textContent = SAVE_ORDER_LABEL;
+    orderCancelBtn.hidden = false;
+    setScoreError(block, null);
+    renderOrderRows();
+    syncButtonsDisabled();
+  };
+
+  const exitOrderEdit = () => {
+    if (!orderEditBtn || !orderCancelBtn) return;
+    block.classList.remove(ORDER_EDITING_CLASS);
+    draftOrder = [...players];
+    orderEditBtn.textContent = EDIT_ORDER_LABEL;
+    orderCancelBtn.hidden = true;
+    setScoreError(block, null);
+    renderNormalRows();
+    syncButtonsDisabled();
   };
 
   edit.addEventListener("click", () => {
@@ -264,7 +496,41 @@ export function renderPlayerScoreBlock(
     );
   });
 
+  if (orderEditBtn && orderCancelBtn) {
+    orderEditBtn.addEventListener("click", () => {
+      if (orderEditBtn?.disabled) return;
+      if (!block.classList.contains(ORDER_EDITING_CLASS)) {
+        enterOrderEdit();
+        return;
+      }
+      const orderedIds = draftOrder
+        .map((p) => String(p.userId || "").trim())
+        .filter(Boolean);
+      const originalIds = players
+        .map((p) => String(p.userId || "").trim())
+        .filter(Boolean);
+      const unchanged =
+        orderedIds.length === originalIds.length &&
+        orderedIds.every((id, i) => id === originalIds[i]);
+      if (unchanged) {
+        exitOrderEdit();
+        return;
+      }
+      void options.onSaveOrder?.(orderedIds);
+    });
+
+    orderCancelBtn.addEventListener("click", () => {
+      if (orderCancelBtn?.disabled) return;
+      exitOrderEdit();
+    });
+  }
+
   block.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && block.classList.contains(ORDER_EDITING_CLASS)) {
+      event.preventDefault();
+      if (!isSaving) exitOrderEdit();
+      return;
+    }
     if (event.key !== "Enter") return;
     if (!block.classList.contains(SCORE_EDITING_CLASS)) return;
     if (!(event.target instanceof HTMLInputElement)) return;
@@ -281,8 +547,8 @@ export function renderPlayerScoreBlock(
 
   Object.assign(block, {
     setSaving(saving: boolean) {
-      edit.disabled = saving;
-      syncTurnButtonsDisabled(saving);
+      isSaving = saving;
+      syncButtonsDisabled();
     },
     setError(message: string | null) {
       setScoreError(block, message);

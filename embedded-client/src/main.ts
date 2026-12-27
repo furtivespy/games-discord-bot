@@ -97,6 +97,7 @@ import {
   visualNextTurnBody,
   visualRollActionBody,
   visualRollDiceRequests,
+  visualSetOrderBody,
   visualSetTurnBody,
   visualUndoTrickBody,
   type DeckActionKind,
@@ -138,6 +139,7 @@ import {
   type InspectSequenceItem,
 } from "./cardInspect";
 import {
+  clearOrderEditLock,
   clearScoreEditLock,
   renderPlayerScoreBlock,
   visualScoreBody,
@@ -370,17 +372,36 @@ function setDeckActionsLocked(locked: boolean) {
     button.disabled = locked;
   });
   const editingScores = Boolean(document.querySelector(".status-scores-editing"));
+  const editingOrder = Boolean(document.querySelector(".status-order-editing"));
   document
     .querySelectorAll<HTMLButtonElement>("button.status-edit-scores")
     .forEach((button) => {
+      button.disabled = locked || editingOrder;
+    });
+  document
+    .querySelectorAll<HTMLButtonElement>("button.status-edit-order")
+    .forEach((button) => {
+      button.disabled = locked || editingScores;
+    });
+  document
+    .querySelectorAll<HTMLButtonElement>("button.status-cancel-order")
+    .forEach((button) => {
       button.disabled = locked;
+    });
+  document
+    .querySelectorAll<HTMLButtonElement>(
+      "button.status-order-up, button.status-order-down"
+    )
+    .forEach((button) => {
+      const boundaryDisabled = button.dataset.boundaryDisabled === "true";
+      button.disabled = locked || boundaryDisabled;
     });
   document
     .querySelectorAll<HTMLButtonElement>(
       "button.status-turn-next, button.status-turn-btn"
     )
     .forEach((button) => {
-      button.disabled = locked || editingScores;
+      button.disabled = locked || editingScores || editingOrder;
     });
   setInspectActionButtonsLocked(locked);
   const select = document.getElementById("game-select") as HTMLSelectElement | null;
@@ -880,6 +901,85 @@ async function submitScoreEdits(scores: ScoreMap) {
     closeDockedBoardInspect();
     applySnapshot(session.config, payload);
     setActionNotice(payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null);
+  } catch {
+    failWith(visualActionErrorMessage("action_failed"));
+  } finally {
+    actionRequestId = null;
+    setDeckActionsLocked(false);
+  }
+}
+
+async function submitOrderEdits(orderedUserIds: string[]) {
+  const session = activeSession;
+  const block = playerScoreBlock;
+  if (!session) {
+    block?.setError("Could not reach the game.");
+    return;
+  }
+  if (actionInFlight) return;
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  const guildId = session.guildId || session.config.guildId;
+  actionRequestId = newActionRequestId();
+  setDeckActionsLocked(true);
+  block?.setSaving(true);
+  block?.setError(null);
+  const stillThisGame = () =>
+    shouldApplySnapshot({
+      isCurrent: true,
+      selectedChannelId: liveSelectedChannelId(session.config.channelId),
+      requestedChannelId: channelId,
+    });
+  const failWith = (message: string) => {
+    if (!stillThisGame()) return;
+    setDeckActionsLocked(false);
+    block?.setSaving(false);
+    block?.setError(message);
+  };
+  try {
+    const response = await fetch(
+      actionRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          visualSetOrderBody({
+            orderedUserIds,
+            channelId,
+            guildId,
+            requestId: actionRequestId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        ),
+      }
+    );
+    let payload: GameSnapshot & {
+      message?: string;
+      error?: string;
+      channelPosted?: boolean;
+    } = {};
+    try {
+      payload = (await response.json()) as GameSnapshot & {
+        message?: string;
+        error?: string;
+        channelPosted?: boolean;
+      };
+    } catch {
+      payload = {};
+    }
+    if (!response.ok) {
+      failWith(visualActionErrorMessage(payload.error, payload.message));
+      return;
+    }
+    if (!stillThisGame()) return;
+    clearOrderEditLock(document);
+    closeDockedBoardInspect();
+    applySnapshot(session.config, payload);
+    setActionNotice(
+      payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null
+    );
   } catch {
     failWith(visualActionErrorMessage("action_failed"));
   } finally {
@@ -1945,6 +2045,7 @@ function renderGameStatus(
   if (players.length) {
     const block = renderPlayerScoreBlock(players, {
       onSave: submitScoreEdits,
+      onSaveOrder: submitOrderEdits,
       onSetTurn: (targetUserId) => {
         const session = activeSession;
         if (!session) return;

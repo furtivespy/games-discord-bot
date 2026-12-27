@@ -94,6 +94,7 @@ export function isSnapshotPollBlocked(doc: Document | null | undefined): boolean
   if (doc.querySelector("dialog[open]")) return true;
   if (doc.querySelector("dialog[data-inspect-switching]")) return true;
   if (doc.querySelector(".status-scores-editing")) return true;
+  if (doc.querySelector(".status-order-editing")) return true;
   return false;
 }
 

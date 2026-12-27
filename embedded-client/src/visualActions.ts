@@ -342,6 +342,26 @@ export function visualNextTurnBody(opts: {
   return body;
 }
 
+export function visualSetOrderBody(opts: {
+  orderedUserIds: string[];
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    action: "set_order",
+    orderedUserIds: opts.orderedUserIds,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
 /**
  * HTTP 200 with `{}` or a non-object body is not a table snapshot. Applying it
  * would wipe the hand/board via `asCardList(undefined) === []`.
