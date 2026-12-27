@@ -121,11 +121,29 @@ function createFakeDom() {
     }
   }
   const root = new FakeElement("body");
+  const docListeners = new Map();
   return {
     root,
     createElement: (tag) => new FakeElement(tag),
     querySelector: (selector) => root.querySelector(selector),
     querySelectorAll: (selector) => root.querySelectorAll(selector),
+    addEventListener(type, fn) {
+      const list = docListeners.get(type) || [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type) || [];
+      docListeners.set(
+        type,
+        list.filter((item) => item !== fn)
+      );
+    },
+    dispatch(type, event = {}) {
+      for (const fn of [...(docListeners.get(type) || [])]) {
+        fn({ preventDefault() {}, ...event });
+      }
+    },
   };
 }
 
@@ -600,6 +618,91 @@ describe("Visual mode set_order action and Edit Order UI", () => {
       // clearOrderEditLock clears the editing class
       clearOrderEditLock(fakeDoc);
       expect(block.classList.contains(ORDER_EDITING_CLASS)).toBe(false);
+    } finally {
+      globalThis.document = prevDocument;
+    }
+  });
+
+  test("Edit Order recovers cleanly after setSaving(true)->setSaving(false), cancels on document Escape after move, and avoids duplicate numbering", () => {
+    const prevDocument = globalThis.document;
+    const fakeDoc = createFakeDom();
+    globalThis.document = fakeDoc;
+
+    try {
+      const players = [
+        { userId: "user-1", name: "Alice", order: 0, score: "10", isYou: true },
+        { userId: "user-2", name: "Riley", order: 1, score: "5" },
+        { userId: "user-3", name: "Charlie", order: 2, score: "2" },
+      ];
+
+      const block = renderPlayerScoreBlock(players, {
+        onSave: () => {},
+        onSaveOrder: () => {},
+        onNextTurn: () => {},
+      });
+      fakeDoc.root.append(block);
+
+      // Simulate snapshot applied during an in-flight turn action then unlocked
+      block.setSaving(true);
+      block.setSaving(false);
+
+      const editOrderBtn = block.querySelector(`.${ORDER_EDIT_BUTTON_CLASS}`);
+      const cancelOrderBtn = block.querySelector(
+        `.${ORDER_CANCEL_BUTTON_CLASS}`
+      );
+      editOrderBtn.click();
+
+      expect(block.classList.contains(ORDER_EDITING_CLASS)).toBe(true);
+      expect(editOrderBtn.disabled).toBe(false);
+      expect(cancelOrderBtn.disabled).toBe(false);
+
+      // Row names should not duplicate the "(1)" prefix alongside "1."
+      const names = block
+        .querySelectorAll(".status-player-name")
+        .map((el) => el.textContent);
+      expect(names).toEqual(["Alice", "Riley", "Charlie"]);
+
+      // Move Riley up, then press Escape on document (focus lost from block)
+      const upButtons = block.querySelectorAll(`.${ORDER_MOVE_UP_CLASS}`);
+      expect(upButtons[1].disabled).toBe(false);
+      upButtons[1].click();
+      expect(collectPlayerOrder(block)).toEqual([
+        "user-2",
+        "user-1",
+        "user-3",
+      ]);
+
+      fakeDoc.dispatch("keydown", { key: "Escape" });
+      expect(block.classList.contains(ORDER_EDITING_CLASS)).toBe(false);
+      expect(cancelOrderBtn.hidden).toBe(true);
+      expect(collectPlayerOrder(block)).toEqual([
+        "user-1",
+        "user-2",
+        "user-3",
+      ]);
+
+      // Drag-and-drop reorders rows and respects setSaving(true)
+      editOrderBtn.click();
+      const rows = block.querySelectorAll(".status-player");
+      rows[2].dispatch("dragstart", {});
+      rows[0].dispatch("dragover", {});
+      rows[0].dispatch("drop", {});
+      expect(collectPlayerOrder(block)).toEqual([
+        "user-3",
+        "user-1",
+        "user-2",
+      ]);
+
+      block.setSaving(true);
+      const lockedRows = block.querySelectorAll(".status-player");
+      lockedRows[1].dispatch("drop", {
+        dataTransfer: { getData: () => "user-2" },
+      });
+      expect(collectPlayerOrder(block)).toEqual([
+        "user-3",
+        "user-1",
+        "user-2",
+      ]);
     } finally {
       globalThis.document = prevDocument;
     }

@@ -365,6 +365,7 @@ function setActionNotice(text: string | null) {
 
 function setDeckActionsLocked(locked: boolean) {
   actionInFlight = locked;
+  playerScoreBlock?.setSaving(locked);
   document.querySelectorAll<HTMLButtonElement>("button.deck-action").forEach((button) => {
     button.disabled = locked;
   });

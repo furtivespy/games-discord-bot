@@ -422,6 +422,10 @@ body::before {
   text-align: center;
 }
 
+.status-cancel-order[hidden] {
+  display: none;
+}
+
 .status-edit-scores:hover,
 .status-edit-scores:focus-visible,
 .status-edit-order:hover,
