@@ -6,9 +6,8 @@ const {
   extractCandidateText,
   resolveImageModel,
   resolveEmojiTimeoutMs,
-  splitDiscordContent,
-  combineDiscordChunks,
-  DISCORD_CONTENT_MAX,
+  splitByBreaks,
+  extractGroundingSources,
   DEFAULT_GEMINI_IMAGE_MODEL,
   DEFAULT_GEMINI_RULES_MODEL,
   DEFAULT_EMOJI_TIMEOUT_MS,
@@ -102,15 +101,18 @@ describe("Gemini models and extraction", () => {
       },
     };
 
-    const chunks = await gemini.answerRulesQuestion("How many cards?");
+    const result = await gemini.answerRulesQuestion("How many cards?");
 
     expect(captured.model).toBe(DEFAULT_GEMINI_RULES_MODEL);
     expect(captured.config.tools).toEqual([
       { urlContext: {} },
       { googleSearch: {} },
     ]);
-    expect(chunks.join("\n")).toContain("You draw two cards.");
-    expect(chunks.join("\n")).toContain("BGG");
+    expect(result).toEqual({
+      answer: "You draw two cards.",
+      sources: [{ title: "BGG", uri: "https://boardgamegeek.com/thread/1" }],
+      error: null,
+    });
   });
 
   test("generateImage sends avatars as inline data and requests TEXT+IMAGE", async () => {
@@ -295,188 +297,111 @@ describe("Gemini models and extraction", () => {
     expect(extractInlineImage({ candidates: [] })).toBeNull();
   });
 
-  test("processResponse returns the extract-error string for a missing or empty candidate and does not throw", async () => {
+  test("processRulesResponse returns an error object for a missing or empty candidate and does not throw", async () => {
     const gemini = createGeminiAI(fakeClient());
-    const missing = await gemini.processResponse({});
-    expect(missing).toEqual(["Error: Could not extract AI response text."]);
+    const expected = {
+      answer: "",
+      sources: [],
+      error: "Error: Could not extract AI response text.",
+    };
 
-    const emptyCandidates = await gemini.processResponse({ candidates: [] });
-    expect(emptyCandidates).toEqual([
-      "Error: Could not extract AI response text.",
-    ]);
-
-    const emptyParts = await gemini.processResponse({
-      candidates: [{ content: { parts: [] } }],
-    });
-    expect(emptyParts).toEqual(["Error: Could not extract AI response text."]);
-
-    const noTextParts = await gemini.processResponse({
-      response: { candidates: [{ content: { parts: [{ inlineData: {} }] } }] },
-    });
-    expect(noTextParts).toEqual(["Error: Could not extract AI response text."]);
+    expect(await gemini.processRulesResponse({})).toEqual(expected);
+    expect(await gemini.processRulesResponse({ candidates: [] })).toEqual(expected);
+    expect(
+      await gemini.processRulesResponse({
+        candidates: [{ content: { parts: [] } }],
+      })
+    ).toEqual(expected);
+    expect(
+      await gemini.processRulesResponse({
+        response: { candidates: [{ content: { parts: [{ inlineData: {} }] } }] },
+      })
+    ).toEqual(expected);
   });
 
-  test("processResponse still extracts /rules text from a valid candidate", async () => {
+  test("processRulesResponse extracts /rules text and normalizes ||SEPARATE|| markers", async () => {
     const gemini = createGeminiAI(fakeClient());
-    const chunks = await gemini.processResponse({
+    const result = await gemini.processRulesResponse({
       candidates: [
         {
           content: {
-            parts: [{ text: "Draw two cards. " }, { text: "Then discard one." }],
+            parts: [
+              { text: "Draw two cards. ||SEPARATE||" },
+              { text: "Then discard one." },
+            ],
           },
         },
       ],
     });
-    expect(chunks).toEqual(["Draw two cards. Then discard one."]);
+    expect(result).toEqual({
+      answer: "Draw two cards.\n\nThen discard one.",
+      sources: [],
+      error: null,
+    });
   });
 
-  test("processResponse skips grounding chunks that have no web payload", async () => {
+  test("processRulesResponse skips non-web/invalid grounding chunks and deduplicates URIs", async () => {
     const gemini = createGeminiAI(fakeClient());
-    const chunks = await gemini.processResponse({
+    const result = await gemini.processRulesResponse({
       candidates: [
         {
           content: { parts: [{ text: "Draw two cards." }] },
           groundingMetadata: {
             groundingChunks: [
-              { retrievedContext: { title: "forum", uri: "https://example/x" } },
-              { web: { title: "BGG", uri: "https://boardgamegeek.com/thread/1" } },
+              { retrievedContext: { title: "forum", uri: "https://example.test/x" } },
+              { web: { title: "[BGG]\nThread", uri: "https://boardgamegeek.com/thread/1" } },
+              { web: { title: "Duplicate", uri: "https://boardgamegeek.com/thread/1" } },
+              { web: { title: "Bad scheme", uri: "javascript:alert(1)" } },
               {},
             ],
           },
         },
       ],
     });
-    const text = chunks.join("\n");
-    expect(text).toContain("Draw two cards.");
-    expect(text).toContain("[BGG](<https://boardgamegeek.com/thread/1>)");
-    expect(text).not.toContain("forum");
-    expect(text).not.toContain("undefined");
+    expect(result).toEqual({
+      answer: "Draw two cards.",
+      sources: [{ title: "BGG Thread", uri: "https://boardgamegeek.com/thread/1" }],
+      error: null,
+    });
   });
 
-  test("processResponse splits Sources that exceed Discord's 2000-char limit at link boundaries", async () => {
-    const gemini = createGeminiAI(fakeClient());
-    const groundingChunks = Array.from({ length: 8 }, (_, i) => ({
-      web: {
-        title: `Catan Distance Rule ${i + 1}`,
-        uri: vertexGroundingUri(i),
+  test("extractGroundingSources falls back to hostname when web title is blank", () => {
+    const sources = extractGroundingSources({
+      groundingMetadata: {
+        groundingChunks: [
+          { web: { title: "   ", uri: "https://boardgamegeek.com/thread/42" } },
+        ],
       },
-    }));
-    const chunks = await gemini.processResponse({
-      candidates: [
-        {
-          content: { parts: [{ text: "The robber must be at least two roads away." }] },
-          groundingMetadata: { groundingChunks },
-        },
-      ],
     });
-
-    expect(chunks.length).toBeGreaterThan(1);
-    for (const chunk of chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(DISCORD_CONTENT_MAX);
-    }
-    expect(chunks[0]).toContain("The robber must be at least two roads away.");
-    expect(chunks[0]).not.toContain("I encountered an error");
-    const allText = chunks.join("\n");
-    expect(allText).toContain("Sources:");
-    for (let i = 0; i < 8; i++) {
-      expect(allText).toContain(`Catan Distance Rule ${i + 1}`);
-      expect(allText).toContain(vertexGroundingUri(i));
-      expect(allText).toContain(
-        `[Catan Distance Rule ${i + 1}](<${vertexGroundingUri(i)}>)`
-      );
-    }
-  });
-
-  test("processResponse keeps a short Sources list in one Discord message", async () => {
-    const gemini = createGeminiAI(fakeClient());
-    const chunks = await gemini.processResponse({
-      candidates: [
-        {
-          content: { parts: [{ text: "Draw two cards." }] },
-          groundingMetadata: {
-            groundingChunks: [
-              { web: { title: "BGG", uri: "https://boardgamegeek.com/thread/1" } },
-            ],
-          },
-        },
-      ],
-    });
-    expect(chunks).toHaveLength(1);
-    expect(chunks[0].length).toBeLessThanOrEqual(DISCORD_CONTENT_MAX);
-    expect(chunks[0]).toContain("Draw two cards.");
-    expect(chunks[0]).toContain("[BGG](<https://boardgamegeek.com/thread/1>)");
-  });
-
-  test("processResponse splits an oversized answer chunk that Gemini did not separate", async () => {
-    const gemini = createGeminiAI(fakeClient());
-    const answer = `${"Paragraph one of the rules. ".repeat(40)}\n\n${"Paragraph two continues. ".repeat(50)}`;
-    expect(answer.length).toBeGreaterThan(DISCORD_CONTENT_MAX);
-    const chunks = await gemini.processResponse({
-      candidates: [{ content: { parts: [{ text: answer }] } }],
-    });
-    expect(chunks.length).toBeGreaterThan(1);
-    for (const chunk of chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(DISCORD_CONTENT_MAX);
-    }
-    expect(chunks.join(" ")).toContain("Paragraph one of the rules.");
-    expect(chunks.join(" ")).toContain("Paragraph two continues.");
+    expect(sources).toEqual([
+      { title: "boardgamegeek.com", uri: "https://boardgamegeek.com/thread/42" },
+    ]);
   });
 });
 
-function vertexGroundingUri(index) {
-  const prefix = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/";
-  return `${prefix}${"A".repeat(237 - prefix.length)}${index}`;
-}
-
-describe("Discord content splitting", () => {
-  test("splitDiscordContent is a no-op under the Discord limit", () => {
-    expect(splitDiscordContent("Sources: [BGG](<https://example.test>)")).toEqual([
-      "Sources: [BGG](<https://example.test>)",
+describe("Text break splitting", () => {
+  test("splitByBreaks is a no-op under the limit", () => {
+    expect(splitByBreaks("Short rules answer.", 4000)).toEqual([
+      "Short rules answer.",
     ]);
   });
 
-  test("splitDiscordContent keeps each [title](<uri>) link intact across Sources pages", () => {
-    const links = Array.from({ length: 12 }, (_, i) => {
-      const uri = vertexGroundingUri(i);
-      return `[Catan Distance Rule ${i + 1}](<${uri}>)`;
-    });
-    const sources = `Sources: ${links.join(" ")}`;
-    expect(sources.length).toBeGreaterThan(DISCORD_CONTENT_MAX);
-
-    const pages = splitDiscordContent(sources);
-    expect(pages.length).toBeGreaterThan(1);
-    for (const page of pages) {
-      expect(page.length).toBeLessThanOrEqual(DISCORD_CONTENT_MAX);
-      expect(page.startsWith("Sources:")).toBe(true);
+  test("splitByBreaks prefers paragraph, line, then word boundaries", () => {
+    const text = `${"Paragraph one of the rules. ".repeat(80)}\n\n${"Paragraph two continues. ".repeat(90)}`;
+    expect(text.length).toBeGreaterThan(4000);
+    const parts = splitByBreaks(text, 4000);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.length).toBeLessThanOrEqual(4000);
     }
-    const joined = pages.join(" ");
-    for (const link of links) {
-      expect(joined).toContain(link);
-    }
+    expect(parts.join("\n\n")).toContain("Paragraph one of the rules.");
+    expect(parts.join("\n\n")).toContain("Paragraph two continues.");
   });
 
-  test("splitDiscordContent truncates a single oversized token to the Discord limit", () => {
-    const uri = `https://example.test/${"u".repeat(DISCORD_CONTENT_MAX)}`;
-    const link = `[Huge](<${uri}>)`;
-    const pages = splitDiscordContent(`Sources: ${link}`);
-    expect(pages).toHaveLength(1);
-    expect(pages[0].length).toBeLessThanOrEqual(DISCORD_CONTENT_MAX);
-    expect(pages[0].endsWith("...")).toBe(true);
-  });
-
-  test("combineDiscordChunks never returns a chunk over the Discord limit", () => {
-    const sources = `Sources: ${Array.from({ length: 10 }, (_, i) => {
-      return `[Source ${i + 1}](<${vertexGroundingUri(i)}>)`;
-    }).join(" ")}`;
-    const combined = combineDiscordChunks([
-      "The robber must be placed at least two roads away from any settlement.",
-      sources,
-    ]);
-    expect(combined.length).toBeGreaterThan(1);
-    for (const chunk of combined) {
-      expect(chunk.length).toBeLessThanOrEqual(DISCORD_CONTENT_MAX);
-    }
-    expect(combined[0]).toContain("two roads away");
+  test("splitByBreaks hard-splits an unbroken token exceeding the limit", () => {
+    const token = "x".repeat(120);
+    const parts = splitByBreaks(token, 50);
+    expect(parts).toEqual(["x".repeat(50), "x".repeat(50), "x".repeat(20)]);
   });
 });
 
@@ -501,7 +426,7 @@ describe("@google/genai serialized generateContent", () => {
     });
 
     const gemini = createGeminiAI(fakeClient());
-    const chunks = await gemini.answerRulesQuestion("How many cards?");
+    const result = await gemini.answerRulesQuestion("How many cards?");
 
     expect(calls).toHaveLength(1);
     const { href, method, body } = calls[0];
@@ -541,8 +466,10 @@ describe("@google/genai serialized generateContent", () => {
         },
       ])
     );
-    expect(chunks.join("\n")).toContain("You draw two cards.");
-    expect(chunks.join("\n")).toContain("BGG");
+    expect(result.answer).toContain("You draw two cards.");
+    expect(result.sources).toEqual([
+      { title: "BGG", uri: "https://boardgamegeek.com/thread/1" },
+    ]);
   });
 
   test("generateImage POSTs v1beta with responseModalities TEXT+IMAGE", async () => {
