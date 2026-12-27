@@ -2832,6 +2832,11 @@ body::before {
 .utility-dock {
   --utility-drawer-width: 20.75rem;
   --utility-rail-width: 2.75rem;
+  --utility-drawer-rendered-width: min(
+    var(--utility-drawer-width),
+    calc(100vw - var(--utility-rail-width))
+  );
+  --utility-rail-mobile-height: 3.35rem;
   position: fixed;
   inset: 0 0 0 auto;
   z-index: 60;
@@ -2844,34 +2849,72 @@ body::before {
 
 .utility-rail {
   position: fixed;
-  right: 0.65rem;
+  right: 0;
   top: 50%;
   transform: translateY(-50%);
+  z-index: 2;
   width: var(--utility-rail-width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.38rem 0.25rem;
-  border-radius: 12px;
+  padding: 0.42rem 0.25rem 0.44rem;
+  border-radius: 12px 0 0 12px;
   border: 1px solid var(--border-control);
+  border-right: 0;
   background: linear-gradient(
     180deg,
     var(--surface-sidebar-top) 0%,
     var(--surface-sidebar-bottom) 100%
   );
-  box-shadow: var(--shadow-panel);
+  box-shadow:
+    -6px 4px 18px rgba(0, 0, 0, 0.42),
+    inset 2px 0 0 rgba(194, 163, 107, 0.22);
   backdrop-filter: blur(10px);
   pointer-events: auto;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .utility-dock.is-open .utility-rail {
   transform: translate(
-    calc(-1 * var(--utility-drawer-width) - 0.5rem),
+    calc(-1 * var(--utility-drawer-rendered-width) + 1px),
     -50%
   );
+  background: var(--surface-panel);
+  border-color: var(--border-hairline);
+  box-shadow: -6px 4px 16px rgba(0, 0, 0, 0.32);
+}
+
+.utility-rail-cue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  padding: 0.05rem 0 0.34rem;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--accent-brass);
+  pointer-events: none;
+  transition: color 140ms ease;
+}
+
+.utility-rail-cue svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  display: block;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.utility-rail:hover .utility-rail-cue {
+  color: var(--accent-brass-bright);
+}
+
+.utility-dock.is-open .utility-rail-cue svg {
+  transform: rotate(180deg);
 }
 
 .utility-rail-btn {
@@ -2939,14 +2982,16 @@ body::before {
 .utility-drawer {
   position: fixed;
   top: 0.65rem;
-  right: 0.65rem;
+  right: 0;
   bottom: 0.65rem;
-  width: min(var(--utility-drawer-width), calc(100vw - 4.25rem));
+  z-index: 1;
+  width: var(--utility-drawer-rendered-width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: 14px 0 0 14px;
   border: 1px solid var(--border-hairline);
+  border-right: 0;
   background: var(--surface-panel);
   color: var(--text-primary);
   box-shadow: var(--shadow-panel);
@@ -2954,7 +2999,7 @@ body::before {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translateX(calc(100% + 1.25rem));
+  transform: translateX(100%);
   transition:
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 160ms ease,
@@ -2965,7 +3010,7 @@ body::before {
   pointer-events: auto;
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
+  transform: translateX(0);
   transition:
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 160ms ease,
@@ -3300,7 +3345,7 @@ body::before {
 
 @media (max-width: 599px) {
   #app.connected #table {
-    padding-bottom: 3.45rem;
+    padding-bottom: 3.8rem;
   }
 
   .utility-rail {
@@ -3310,28 +3355,59 @@ body::before {
     bottom: 0;
     transform: none;
     width: 100%;
-    height: 3rem;
+    height: var(--utility-rail-mobile-height);
     flex-direction: row;
     justify-content: space-evenly;
-    border-radius: 12px 12px 0 0;
+    align-items: flex-end;
+    border-radius: 14px 14px 0 0;
+    border: 1px solid var(--border-control);
+    border-left: 0;
+    border-right: 0;
     border-bottom: 0;
-    padding: 0.25rem 0.5rem;
+    padding: 0.95rem 0.5rem 0.28rem;
+    box-shadow:
+      0 -6px 18px rgba(0, 0, 0, 0.38),
+      inset 0 2px 0 rgba(194, 163, 107, 0.22);
   }
 
   .utility-dock.is-open .utility-rail {
     transform: none;
+    border-radius: 0;
+    background: var(--surface-panel);
+    border-top-color: var(--border-subtle);
+    box-shadow: none;
+  }
+
+  .utility-rail-cue {
+    position: absolute;
+    top: 0.14rem;
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    padding: 0 0.5rem;
+    border-bottom: 0;
+  }
+
+  .utility-rail-cue svg {
+    transform: rotate(90deg);
+  }
+
+  .utility-dock.is-open .utility-rail-cue svg {
+    transform: rotate(-90deg);
   }
 
   .utility-drawer {
     top: auto;
     left: 0;
     right: 0;
-    bottom: 3rem;
+    bottom: var(--utility-rail-mobile-height);
     width: 100%;
-    max-height: min(72vh, calc(100dvh - 4rem));
+    max-height: min(72vh, calc(100dvh - 4.35rem));
     border-radius: 16px 16px 0 0;
+    border-left: 0;
+    border-right: 0;
     border-bottom: 0;
-    transform: translateY(calc(100% + 3.5rem));
+    transform: translateY(calc(100% + var(--utility-rail-mobile-height)));
   }
 
   .utility-drawer.is-open {
@@ -3351,6 +3427,8 @@ body::before {
 
 @media (prefers-reduced-motion: reduce) {
   .utility-rail,
+  .utility-rail-cue,
+  .utility-rail-cue svg,
   .utility-rail-btn,
   .utility-drawer,
   .utility-drawer.is-open,
