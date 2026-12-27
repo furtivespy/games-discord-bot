@@ -335,6 +335,7 @@ describe("embedded unified tabbed utility drawer", () => {
 
     expect(html).toContain('id="utility-dock"');
     expect(html).toContain('id="utility-rail"');
+    expect(html).toContain('class="utility-rail-cue" aria-hidden="true"');
     expect(html).toContain('id="utility-drawer"');
     expect(html).toContain('id="utility-tab-dice"');
     expect(html).toContain('id="utility-tab-chat"');
@@ -350,6 +351,10 @@ describe("embedded unified tabbed utility drawer", () => {
 
     expect(css).toContain("--utility-drawer-width: 20.75rem;");
     expect(css).toContain("--utility-rail-width: 2.75rem;");
+    expect(css).toContain("border-radius: 12px 0 0 12px;");
+    expect(css).toContain(".utility-rail-cue");
+    expect(css).toContain("transform: rotate(180deg);");
+    expect(css).toContain("transform: rotate(90deg);");
     expect(css).toContain("@media (max-width: 599px)");
   });
 });
