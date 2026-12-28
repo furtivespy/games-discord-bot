@@ -215,8 +215,17 @@ export function bindSidebar(
   }
 
   railTurnAvatar?.addEventListener("error", () => {
-    const activeSrc = railTurnAvatar.src || railTurnAvatar.getAttribute?.("src") || "";
-    if (currentAvatarSrc && activeSrc === currentAvatarSrc) {
+    if (!currentAvatarSrc) return;
+    if (railTurnAvatar.complete === false) return;
+    if (
+      typeof railTurnAvatar.naturalWidth === "number" &&
+      railTurnAvatar.naturalWidth > 0
+    ) {
+      return;
+    }
+    const attrSrc = railTurnAvatar.getAttribute?.("src");
+    const activeSrc = attrSrc || railTurnAvatar.src || "";
+    if (activeSrc === currentAvatarSrc) {
       failedAvatarSrc = currentAvatarSrc;
       railTurnAvatar.hidden = true;
       if (railTurnInitials) {
@@ -315,6 +324,7 @@ export function bindSidebar(
         if (railTurnAvatar && mappedAvatar && mappedAvatar !== failedAvatarSrc) {
           if (currentAvatarSrc !== mappedAvatar) {
             currentAvatarSrc = mappedAvatar;
+            railTurnAvatar.setAttribute?.("src", mappedAvatar);
             railTurnAvatar.src = mappedAvatar;
           }
           railTurnAvatar.alt = activeTurn.name;

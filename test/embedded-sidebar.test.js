@@ -411,6 +411,31 @@ describe("embedded collapsible left sidebar", () => {
     expect(elements["sidebar-rail-turn-avatar"].src).toBe("https://cdn.example/bob-v2.png");
     expect(elements["sidebar-rail-turn-initials"].hidden).toBe(true);
 
+    // Stale error event while replacement image is still loading or already loaded is ignored
+    elements["sidebar-rail-turn-avatar"].complete = false;
+    elements["sidebar-rail-turn-avatar"].dispatch("error");
+    expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(false);
+    elements["sidebar-rail-turn-avatar"].complete = true;
+    elements["sidebar-rail-turn-avatar"].naturalWidth = 64;
+    elements["sidebar-rail-turn-avatar"].dispatch("error");
+    expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(false);
+
+    // Relative avatar URL falls back to initials even when DOM img.src resolves to an absolute URL
+    elements["sidebar-rail-turn-avatar"].naturalWidth = 0;
+    controller.updateRailState({
+      players: [
+        { userId: "u1", name: "Alice", score: "2", isActiveTurn: true, isYou: true },
+        { userId: "u2", name: "Bob", score: "4", isActiveTurn: false, isYou: false },
+      ],
+      otherPlayers: [{ userId: "u1", name: "Alice", avatarUrl: "/api/card-image?u=a&s=1" }],
+    });
+    // Simulate browser resolving .src to absolute while attribute stays relative
+    elements["sidebar-rail-turn-avatar"].src =
+      "https://example.discordsays.com/api/card-image?u=a&s=1";
+    elements["sidebar-rail-turn-avatar"].dispatch("error");
+    expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(true);
+    expect(elements["sidebar-rail-turn-initials"].hidden).toBe(false);
+
     // Game switcher icon expands sidebar without persisting preference and invokes onOpenSwitcher
     elements["sidebar-rail-switcher"].dispatch("click");
     expect(controller.isCollapsed()).toBe(false);
