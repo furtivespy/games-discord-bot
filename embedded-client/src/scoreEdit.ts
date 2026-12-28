@@ -179,7 +179,7 @@ export function renderPlayerScoreBlock(
   const header = document.createElement("div");
   header.className = "status-block-header";
   const heading = document.createElement("h3");
-  heading.textContent = "Players";
+  heading.textContent = "Turn & Scores";
   const actionsRow = document.createElement("div");
   actionsRow.className = "status-players-actions";
 

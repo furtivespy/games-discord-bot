@@ -17,22 +17,178 @@
   </head>
   <body>
     <div id="app">
-      <aside id="side-panel">
-        <p id="greeting">Connecting…</p>
-        <p id="origin" hidden></p>
-        <section id="game-picker" hidden>
-          <p id="games-status" hidden></p>
-          <label id="game-select-label" for="game-select" hidden>Your games</label>
-          <select id="game-select" hidden>
-            <option value="">Select a game</option>
-          </select>
-          <p id="selected-channel" hidden></p>
-          <p id="games-empty" hidden>You're not in any active games on this server.</p>
-        </section>
-        <p id="snapshot-status" hidden></p>
-        <p id="action-notice" hidden></p>
-        <p id="game-channel-link" hidden></p>
-        <section id="game-status" hidden></section>
+      <aside id="side-panel" data-collapsed="false">
+        <div id="sidebar-rail" class="sidebar-rail" role="toolbar" aria-label="Sidebar controls">
+          <button
+            type="button"
+            id="sidebar-expand-btn"
+            class="sidebar-rail-btn sidebar-expand-btn"
+            aria-label="Expand sidebar"
+            aria-controls="side-panel-content"
+            aria-expanded="false"
+            title="Expand sidebar ([)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path
+                d="M9 6l6 6-6 6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <div id="sidebar-rail-game" class="sidebar-rail-game" hidden>
+            <div
+              id="sidebar-rail-turn"
+              class="sidebar-rail-turn"
+              role="status"
+              aria-label="No active turn"
+              title="No active turn"
+            >
+              <img
+                id="sidebar-rail-turn-avatar"
+                class="sidebar-rail-avatar"
+                alt=""
+                hidden
+              />
+              <span id="sidebar-rail-turn-initials" class="sidebar-rail-initials">—</span>
+              <span
+                id="sidebar-rail-turn-dot"
+                class="sidebar-rail-turn-dot"
+                aria-hidden="true"
+                hidden
+              ></span>
+            </div>
+            <div
+              id="sidebar-rail-scores"
+              class="sidebar-rail-scores"
+              hidden
+            ></div>
+            <button
+              type="button"
+              id="sidebar-rail-next-turn"
+              class="sidebar-rail-btn sidebar-rail-next-turn"
+              aria-label="Next turn"
+              title="Next turn"
+              hidden
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path
+                  d="M5 6.5l8.5 5.5L5 17.5V6.5zM16.5 6.5v11"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+          <button
+            type="button"
+            id="sidebar-rail-switcher"
+            class="sidebar-rail-btn sidebar-rail-switcher"
+            aria-label="Switch game"
+            title="Switch game"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <rect
+                x="4"
+                y="4"
+                width="6.5"
+                height="6.5"
+                rx="1.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+              />
+              <rect
+                x="13.5"
+                y="4"
+                width="6.5"
+                height="6.5"
+                rx="1.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+              />
+              <rect
+                x="4"
+                y="13.5"
+                width="6.5"
+                height="6.5"
+                rx="1.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+              />
+              <rect
+                x="13.5"
+                y="13.5"
+                width="6.5"
+                height="6.5"
+                rx="1.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+              />
+            </svg>
+          </button>
+        </div>
+        <div id="side-panel-content" class="side-panel-content">
+          <div id="sidebar-header" class="sidebar-header">
+            <div class="sidebar-header-titles">
+              <p id="greeting">Connecting…</p>
+              <p id="origin" hidden></p>
+              <p id="selected-channel" hidden></p>
+            </div>
+            <button
+              type="button"
+              id="sidebar-collapse-btn"
+              class="sidebar-collapse-btn"
+              aria-label="Collapse sidebar"
+              aria-controls="side-panel-content"
+              aria-expanded="true"
+              title="Collapse sidebar ([)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path
+                  d="M15 6l-6 6 6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+          <details
+            id="game-switcher-disclosure"
+            class="sidebar-disclosure game-switcher-disclosure"
+            open
+            hidden
+          >
+            <summary class="sidebar-disclosure-summary">
+              <span>Switch Game</span>
+            </summary>
+            <section id="game-picker" hidden>
+              <p id="games-status" hidden></p>
+              <label id="game-select-label" for="game-select" hidden>Your games</label>
+              <select id="game-select" hidden>
+                <option value="">Select a game</option>
+              </select>
+              <p id="games-empty" hidden>You're not in any active games on this server.</p>
+            </section>
+          </details>
+          <p id="snapshot-status" hidden></p>
+          <p id="action-notice" hidden></p>
+          <p id="game-channel-link" hidden></p>
+          <section id="game-status" hidden></section>
+        </div>
       </aside>
       <main id="lobby" class="lobby" aria-label="Game lobby" hidden>
         <div class="lobby-card">
