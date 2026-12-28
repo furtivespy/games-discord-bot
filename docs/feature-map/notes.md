@@ -94,7 +94,7 @@ Renders as an ephemeral Components V2 container; `/help topic:cards` truncates l
 
 Looking-for-group post for a game, with BGG autocomplete and an interest button.
 
-Newly posted panels render as a single Components V2 container; because Discord rejects adding `IsComponentsV2` when editing a pre-existing non-V2 message, pre-rollout active gathers continue using the legacy embed-update path until removed (FUR-400, tracked in FUR-407).
+Panels render as a single Components V2 container (FUR-400); the legacy embed-update shim for pre-rollout gathers was removed once production had no open non-V2 gathers left (FUR-407).
 
 - Seed: none. Uses BoardGameGeek and `modules/GatherInterest`. Start game prefixes the play thread with a Gemini-chosen unicode emoji (`modules/GameNameEmoji`); missing key, timeout, blocked, truncated thinking output, or invalid output leaves the name unprefixed. Prefixed names truncate on grapheme boundaries; a failed prefixed create retries once with the plain name. The emoji call uses `maxOutputTokens` 256 and `thinkingLevel` LOW so `gemini-3.8-flash` can return a glyph after thinking.
 - Reach: `test/gather-interest.test.js` covers the interest flow; use `withBggStub` for game lookups. Button clicks are not simulated by `execute`. Thread naming is covered by `test/gather-start-game.test.js` and `test/game-name-emoji.test.js`.
