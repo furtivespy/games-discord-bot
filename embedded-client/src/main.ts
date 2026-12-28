@@ -2101,6 +2101,9 @@ function renderGameStatus(
         );
       },
       onNextTurn: triggerNextTurn,
+      onEditingChange: (editing) => {
+        sidebarController?.setNextTurnDisabled(actionInFlight || editing);
+      },
       showTricks,
     });
     playerScoreBlock = block;
@@ -3073,13 +3076,35 @@ async function submitVisualChatMessage(
   }
 }
 
-function ensureUtilityDrawerBound() {
+function ensureSidebarAndUtilityBound() {
   if (!sidebarController) {
     sidebarController = bindSidebar(document, {
       onNextTurn: triggerNextTurn,
-      onCollapsedChange: () => {
+      onOpenSwitcher: () => {
+        setGameSwitcherOpen(true);
+        const select = document.getElementById(
+          "game-select"
+        ) as HTMLSelectElement | null;
+        if (select && !select.hidden && !select.disabled) {
+          select.focus();
+        }
+      },
+      onCollapsedChange: (collapsed) => {
+        if (collapsed) {
+          playerScoreBlock?.cancelEditing();
+          flushDeferredSnapshot();
+        }
         applyHandFanLayout(document.getElementById("hand-cards"));
       },
+    });
+    const app = document.getElementById("app");
+    app?.addEventListener("transitionend", (event) => {
+      if (
+        event.target === app &&
+        event.propertyName === "grid-template-columns"
+      ) {
+        applyHandFanLayout(document.getElementById("hand-cards"));
+      }
     });
   }
   if (!feedbackDrawer) {
@@ -3209,7 +3234,7 @@ async function bootstrap() {
   }
   setGreeting(null);
   setOrigin(originLine(payload.origin_channel_name));
-  ensureUtilityDrawerBound();
+  ensureSidebarAndUtilityBound();
   setConnected(true);
   bindActionDialog();
   bindTrickDialog();

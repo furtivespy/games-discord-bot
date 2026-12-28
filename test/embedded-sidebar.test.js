@@ -234,7 +234,13 @@ describe("embedded collapsible left sidebar", () => {
       { userId: "1", name: "Alice", score: "" },
       { userId: "2", name: "Bob" },
     ]);
-    expect(withEmpty.text).toBe("0·0");
+    expect(withEmpty).toEqual({ text: "", tooltip: "" });
+
+    const partialScores = formatCompactScorePill([
+      { userId: "1", name: "Alice", score: "5" },
+      { userId: "2", name: "Bob", score: "" },
+    ]);
+    expect(partialScores.text).toBe("5·0");
   });
 
   test("findActiveTurnPlayer resolves active player avatar, initials, and isYou", () => {
@@ -252,8 +258,12 @@ describe("embedded collapsible left sidebar", () => {
       initials: "WS",
       avatarUrl: "https://cdn.example/will.png",
       isYou: true,
-      color: null,
     });
+
+    const unnamed = findActiveTurnPlayer([
+      { userId: "u3", name: "", order: 0, isActiveTurn: true },
+    ]);
+    expect(unnamed?.initials).toBe("PL");
 
     expect(
       findActiveTurnPlayer([{ userId: "u1", name: "Alice", isActiveTurn: false }])
@@ -310,10 +320,14 @@ describe("embedded collapsible left sidebar", () => {
     const { doc, elements } = makeSidebarDoc({ width: 1024 });
     const storage = makeMemoryStorage();
     let nextTurnClicks = 0;
+    let switcherOpened = 0;
     const controller = bindSidebar(doc, {
       storage,
       onNextTurn: () => {
         nextTurnClicks += 1;
+      },
+      onOpenSwitcher: () => {
+        switcherOpened += 1;
       },
     });
     controller.setConnected(true);
@@ -361,14 +375,18 @@ describe("embedded collapsible left sidebar", () => {
     expect(elements["sidebar-rail-turn-dot"].hidden).toBe(true);
     expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(false);
     expect(elements["sidebar-rail-turn-avatar"].src).toBe("https://cdn.example/bob.png");
+    expect(elements["sidebar-rail-turn-initials"].textContent).toBe("BO");
     expect(elements["sidebar-rail-scores"].textContent).toBe("2·3");
 
-    // Game switcher icon expands sidebar, opens Switch Game disclosure, and focuses select
-    elements["game-switcher-disclosure"].open = false;
+    // Broken avatar image falls back to initials
+    elements["sidebar-rail-turn-avatar"].dispatch("error");
+    expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(true);
+    expect(elements["sidebar-rail-turn-initials"].hidden).toBe(false);
+
+    // Game switcher icon expands sidebar and invokes onOpenSwitcher
     elements["sidebar-rail-switcher"].dispatch("click");
     expect(controller.isCollapsed()).toBe(false);
-    expect(elements["game-switcher-disclosure"].open).toBe(true);
-    expect(elements["game-select"].focused).toBe(true);
+    expect(switcherOpened).toBe(1);
   });
 
   test("resize adapts default state when no user preference is saved, but respects saved preference", () => {
@@ -418,10 +436,12 @@ describe("embedded collapsible left sidebar", () => {
 
     expect(css).toContain("grid-template-columns: 244px minmax(0, 1fr);");
     expect(css).toContain("grid-template-columns: 54px minmax(0, 1fr);");
-    expect(css).toContain("@media (max-width: 920px)");
+    expect(css).toContain("@media (max-width: 919px)");
     expect(css).toContain(".sidebar-disclosure");
 
     expect(mainTs).toContain("Recent Activity");
     expect(mainTs).toContain("recentActivityOpen");
+    expect(mainTs).toContain("grid-template-columns");
+    expect(mainTs).toContain("cancelEditing");
   });
 });

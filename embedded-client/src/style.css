@@ -401,13 +401,13 @@ body::before {
 }
 
 .sidebar-rail-scores {
-  max-width: 46px;
-  padding: 0.22rem 0.28rem;
+  max-width: 50px;
+  padding: 0.2rem 0.2rem;
   border-radius: 999px;
   background: var(--surface-panel-subtle);
   border: 1px solid var(--border-hairline);
   color: var(--text-primary);
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -2405,7 +2405,7 @@ body::before {
   max-height: none;
 }
 
-@media (max-width: 920px) {
+@media (max-width: 919px) {
   #app.connected {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
@@ -2460,7 +2460,9 @@ body::before {
   #app.connected:not(.sidebar-collapsed) #sidebar-collapse-btn svg {
     transform: rotate(90deg);
   }
+}
 
+@media (max-width: 920px) {
   /* Keep play area to the left of discard. Board spans the full row above
      so two piles plus play stay side-by-side instead of stacking play under
      the deck window. Default play overlays the board-row; it is not a row. */

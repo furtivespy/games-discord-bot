@@ -33,6 +33,7 @@ export type ScoreMap = Record<string, string>;
 export type PlayerScoreBlock = HTMLElement & {
   setSaving: (saving: boolean) => void;
   setError: (message: string | null) => void;
+  cancelEditing: () => void;
 };
 
 export function visualScoreBody(opts: {
@@ -171,6 +172,7 @@ export function renderPlayerScoreBlock(
     onSaveOrder?: (orderedUserIds: string[]) => void | Promise<void>;
     onSetTurn?: (targetUserId: string | null) => void | Promise<void>;
     onNextTurn?: () => void | Promise<void>;
+    onEditingChange?: (editing: boolean) => void;
     showTricks?: boolean;
   }
 ): PlayerScoreBlock {
@@ -498,11 +500,22 @@ export function renderPlayerScoreBlock(
     block.classList.add(SCORE_EDITING_CLASS);
     edit.textContent = SAVE_SCORES_LABEL;
     syncButtonsDisabled();
+    options.onEditingChange?.(true);
     fillScoreInputs(block, players);
     setScoreError(block, null);
     const first = block.querySelector<HTMLInputElement>(`.${SCORE_INPUT_CLASS}`);
     first?.focus();
     first?.select();
+  };
+
+  const exitScoreEdit = () => {
+    if (!block.classList.contains(SCORE_EDITING_CLASS)) return;
+    block.classList.remove(SCORE_EDITING_CLASS);
+    edit.textContent = EDIT_SCORES_LABEL;
+    setScoreError(block, null);
+    renderNormalRows();
+    syncButtonsDisabled();
+    options.onEditingChange?.(false);
   };
 
   let docEscapeListener: ((event: KeyboardEvent) => void) | null = null;
@@ -545,6 +558,7 @@ export function renderPlayerScoreBlock(
     setScoreError(block, null);
     renderOrderRows();
     syncButtonsDisabled();
+    options.onEditingChange?.(true);
     attachDocEscapeListener();
   };
 
@@ -558,6 +572,7 @@ export function renderPlayerScoreBlock(
     setScoreError(block, null);
     renderNormalRows();
     syncButtonsDisabled();
+    options.onEditingChange?.(false);
   };
 
   edit.addEventListener("click", () => {
@@ -627,6 +642,15 @@ export function renderPlayerScoreBlock(
     },
     setError(message: string | null) {
       setScoreError(block, message);
+    },
+    cancelEditing() {
+      if (isSaving) return;
+      if (block.classList.contains(SCORE_EDITING_CLASS)) {
+        exitScoreEdit();
+      }
+      if (block.classList.contains(ORDER_EDITING_CLASS)) {
+        exitOrderEdit();
+      }
     },
   });
 

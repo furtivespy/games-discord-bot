@@ -1,6 +1,6 @@
 import type { OtherPlayer, StatusPlayer } from "./tableLayout";
 import { initialsFromName, statusPlayerSeatName } from "./tableLayout";
-import { isEditableShortcutTarget } from "./utilityDrawer";
+import { hasOpenModalDialog, isEditableShortcutTarget } from "./utilityDrawer";
 
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "gamebot.visual.sidebarCollapsed";
 export const SIDEBAR_EXPANDED_MIN_WIDTH = 1100;
@@ -14,7 +14,6 @@ export type ActiveTurnRailSummary = {
   initials: string;
   avatarUrl: string | null;
   isYou: boolean;
-  color: string | null;
 };
 
 export type CompactScorePill = {
@@ -30,6 +29,7 @@ export type SidebarRailState = {
 
 export type SidebarOptions = {
   onNextTurn?: () => void;
+  onOpenSwitcher?: () => void;
   storage?: Pick<Storage, "getItem" | "setItem"> | null;
   onCollapsedChange?: (collapsed: boolean) => void;
 };
@@ -54,6 +54,13 @@ export function sidebarViewportMode(viewportWidth: number): SidebarViewportMode 
 
 export function defaultSidebarCollapsed(viewportWidth: number): boolean {
   return sidebarViewportMode(viewportWidth) !== "desktop";
+}
+
+function getWindow(doc: Document): Window | null {
+  return (
+    (doc as { defaultView?: Window | null }).defaultView ??
+    (typeof window !== "undefined" ? window : null)
+  );
 }
 
 function defaultStorage(): Pick<Storage, "getItem" | "setItem"> | null {
@@ -101,14 +108,16 @@ export function formatCompactScorePill(
   }
   const tokens: string[] = [];
   const parts: string[] = [];
+  let hasAnyScore = false;
   for (const player of players) {
     if (!player || typeof player !== "object") continue;
     const rawScore = player.score == null ? "" : String(player.score).trim();
+    if (rawScore) hasAnyScore = true;
     const compact = rawScore || "0";
     tokens.push(compact);
     parts.push(`${statusPlayerSeatName(player)} ${compact}`);
   }
-  if (tokens.length === 0) return { text: "", tooltip: "" };
+  if (tokens.length === 0 || !hasAnyScore) return { text: "", tooltip: "" };
   return {
     text: tokens.join("·"),
     tooltip: `Scores: ${parts.join(" · ")}`,
@@ -124,7 +133,7 @@ export function findActiveTurnPlayer(
   if (!active) return null;
   const userId = String(active.userId || "").trim();
   const rawName = typeof active.name === "string" ? active.name.trim() : "";
-  const name = rawName || statusPlayerSeatName(active);
+  const name = rawName || "Player";
   const avatarMatch = Array.isArray(otherPlayers)
     ? otherPlayers.find(
         (other) => userId && String(other?.userId || "").trim() === userId
@@ -140,19 +149,11 @@ export function findActiveTurnPlayer(
     initials: initialsFromName(name),
     avatarUrl,
     isYou: Boolean(active.isYou),
-    color: typeof active.color === "string" && active.color.trim() ? active.color.trim() : null,
   };
 }
 
-function hasOpenModalDialog(doc: Document): boolean {
-  if (typeof doc.querySelector !== "function") return false;
-  return Boolean(doc.querySelector("dialog[open]"));
-}
-
 function currentViewportWidth(doc: Document): number {
-  const win =
-    (doc as { defaultView?: Window | null }).defaultView ??
-    (typeof window !== "undefined" ? window : null);
+  const win = getWindow(doc);
   if (typeof win?.innerWidth === "number" && win.innerWidth > 0) {
     return win.innerWidth;
   }
@@ -198,6 +199,26 @@ export function bindSidebar(
   let hasPlayers = false;
   let nextTurnLocked = false;
   let switcherVisible = false;
+
+  function showRailTurnInitials(text: string) {
+    if (railTurnAvatar) {
+      railTurnAvatar.hidden = true;
+      railTurnAvatar.removeAttribute?.("src");
+    }
+    if (railTurnInitials) {
+      railTurnInitials.textContent = text;
+      railTurnInitials.hidden = false;
+    }
+  }
+
+  railTurnAvatar?.addEventListener("error", () => {
+    if (railTurnAvatar) {
+      railTurnAvatar.hidden = true;
+    }
+    if (railTurnInitials) {
+      railTurnInitials.hidden = false;
+    }
+  });
 
   function syncDom() {
     const effectiveCollapsed = connected && collapsed;
@@ -279,20 +300,16 @@ export function bindSidebar(
           activeTurn.avatarUrl && state.resolveAvatarSrc
             ? state.resolveAvatarSrc(activeTurn.avatarUrl)
             : activeTurn.avatarUrl;
+        if (railTurnInitials) {
+          railTurnInitials.textContent = activeTurn.initials;
+        }
         if (railTurnAvatar && mappedAvatar) {
           railTurnAvatar.src = mappedAvatar;
           railTurnAvatar.alt = activeTurn.name;
           railTurnAvatar.hidden = false;
           if (railTurnInitials) railTurnInitials.hidden = true;
         } else {
-          if (railTurnAvatar) {
-            railTurnAvatar.hidden = true;
-            railTurnAvatar.removeAttribute?.("src");
-          }
-          if (railTurnInitials) {
-            railTurnInitials.textContent = activeTurn.initials;
-            railTurnInitials.hidden = false;
-          }
+          showRailTurnInitials(activeTurn.initials);
         }
         if (railTurnDot) {
           railTurnDot.hidden = !activeTurn.isYou;
@@ -305,14 +322,7 @@ export function bindSidebar(
         railTurn.setAttribute("aria-label", turnLabel);
         railTurn.title = turnLabel;
       } else {
-        if (railTurnAvatar) {
-          railTurnAvatar.hidden = true;
-          railTurnAvatar.removeAttribute?.("src");
-        }
-        if (railTurnInitials) {
-          railTurnInitials.textContent = "—";
-          railTurnInitials.hidden = false;
-        }
+        showRailTurnInitials("—");
         if (railTurnDot) {
           railTurnDot.hidden = true;
         }
@@ -358,16 +368,7 @@ export function bindSidebar(
 
   railSwitcherBtn?.addEventListener("click", () => {
     setCollapsed(false, { persist: true });
-    const disclosure = doc.getElementById(
-      "game-switcher-disclosure"
-    ) as HTMLDetailsElement | null;
-    if (disclosure) {
-      disclosure.open = true;
-    }
-    const select = doc.getElementById("game-select") as HTMLSelectElement | null;
-    if (select && !select.hidden && !select.disabled) {
-      select.focus?.();
-    }
+    options.onOpenSwitcher?.();
   });
 
   doc.addEventListener("keydown", (event) => {
@@ -387,9 +388,7 @@ export function bindSidebar(
     }
   });
 
-  const win =
-    (doc as { defaultView?: Window | null }).defaultView ??
-    (typeof window !== "undefined" ? window : null);
+  const win = getWindow(doc);
   win?.addEventListener?.("resize", () => {
     if (hasUserPreference) return;
     const next = defaultSidebarCollapsed(currentViewportWidth(doc));

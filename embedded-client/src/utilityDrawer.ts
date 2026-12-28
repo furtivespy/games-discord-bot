@@ -50,7 +50,7 @@ export function isEditableShortcutTarget(target: unknown): boolean {
   return false;
 }
 
-function hasOpenModalDialog(doc: Document): boolean {
+export function hasOpenModalDialog(doc: Document): boolean {
   if (typeof doc.querySelector !== "function") return false;
   return Boolean(doc.querySelector("dialog[open]"));
 }
