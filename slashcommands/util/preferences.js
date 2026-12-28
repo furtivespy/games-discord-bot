@@ -90,7 +90,7 @@ class Preferences extends SlashCommand {
     } catch (e) {
       this.client.logger.log(e, "error");
       const reply = {
-        content: "Could not update your preferences. Please try again.",
+        content: "Could not process your preferences request. Please try again.",
         flags: MessageFlags.Ephemeral,
       };
       if (interaction.deferred || interaction.replied) {

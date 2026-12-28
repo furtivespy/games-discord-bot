@@ -46,6 +46,9 @@ class UserPreferences {
   }
 
   static setCardRevealStyle(client, userId, style) {
+    if (userId == null || String(userId).trim().length === 0) {
+      throw new Error("User ID is required.");
+    }
     const normalized = normalizeCardRevealStyle(style);
     if (!normalized) {
       throw new Error(
@@ -56,7 +59,7 @@ class UserPreferences {
     if (!prefsStore || typeof prefsStore.set !== "function") {
       throw new Error("User preferences storage is not available.");
     }
-    const key = String(userId);
+    const key = String(userId).trim();
     const existing = this.getUserPrefs(client, key);
     const updated = {
       ...existing,
@@ -64,12 +67,6 @@ class UserPreferences {
     };
     prefsStore.set(key, updated);
     return normalized;
-  }
-
-  static cardRevealStyleLabel(style) {
-    return normalizeCardRevealStyle(style) === CARD_REVEAL_STYLES.GALLERY
-      ? "Native Media Gallery (Components V2)"
-      : "Classic Stitched Image (PNG)";
   }
 
   static cardRevealStyleStatusLine(style) {

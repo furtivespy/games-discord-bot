@@ -49,7 +49,7 @@ function resolveAccentColorInt(color, defaultColor = STATUS_ACCENT_COLOR) {
   if (typeof resolved === "number" && Number.isInteger(resolved) && resolved >= 0 && resolved <= 0xffffff) {
     return resolved;
   }
-  if (typeof resolved === "string" && /^#[0-9A-Fa-f]{3,6}$/.test(resolved)) {
+  if (typeof resolved === "string" && /^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(resolved)) {
     let hex = resolved.slice(1);
     if (hex.length === 3) {
       hex = hex
@@ -529,25 +529,48 @@ class GameFormatter {
     return cards.every((card) => DiscordV2.isHttpUrl(card?.url));
   }
 
-  static buildCardRevealMediaGallery(cards) {
+  static _galleryAttachmentName(card, index) {
+    const safeId = String(card?.id || "card")
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 24);
+    const extMatch = String(card?.url || "").match(
+      /\.(png|jpe?g|gif|webp)(\?|$)/i
+    );
+    let ext = extMatch ? extMatch[1].toLowerCase() : "png";
+    if (ext === "jpeg") ext = "jpg";
+    return `card-${index}-${safeId || "image"}.${ext}`;
+  }
+
+  static async buildCardRevealMediaGallery(cards, startIndex = 0) {
+    const buffers = await Promise.all(
+      cards.map((card) => this.fetchCardImageBuffer(String(card.url).trim()))
+    );
     const gallery = new MediaGalleryBuilder();
-    for (const card of cards) {
+    const files = [];
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
       const display = this._normalizeCardForDisplay(card);
+      const fileName = this._galleryAttachmentName(card, startIndex + i);
+      files.push(new AttachmentBuilder(buffers[i], { name: fileName }));
       gallery.addItems(
         new MediaGalleryItemBuilder()
-          .setURL(String(card.url).trim())
+          .setURL(`attachment://${fileName}`)
           .setDescription(DiscordV2.truncateText(this.cardLongName(display), 1024))
       );
     }
-    return gallery;
+    return { gallery, files };
   }
 
   static handInfoToReplyPayload(handInfo, { isEphemeral = true } = {}) {
     if (handInfo?.isV2 && Array.isArray(handInfo.components)) {
-      return {
+      const payload = {
         components: [...handInfo.components],
         flags: this._v2Flags(isEphemeral),
       };
+      if (Array.isArray(handInfo.attachments) && handInfo.attachments.length > 0) {
+        payload.files = [...handInfo.attachments];
+      }
+      return payload;
     }
     const payload = {
       embeds: [...(handInfo?.embeds || [])],
@@ -561,7 +584,7 @@ class GameFormatter {
     return payload;
   }
 
-  static _buildPlayerSecretHandV2(gameData, player) {
+  static async _buildPlayerSecretHandV2(gameData, player) {
     const zones = [];
     const mainCards = player.hands?.main ? this.cardSort(player.hands.main) : [];
     zones.push({
@@ -603,6 +626,21 @@ class GameFormatter {
       return null;
     }
 
+    let zoneGalleries;
+    try {
+      let nextFileIndex = 0;
+      const galleryPromises = zones.map((zone) => {
+        if (zone.cards.length === 0) return Promise.resolve(null);
+        const startIdx = nextFileIndex;
+        nextFileIndex += zone.cards.length;
+        return this.buildCardRevealMediaGallery(zone.cards, startIdx);
+      });
+      zoneGalleries = await Promise.all(galleryPromises);
+    } catch (error) {
+      console.error("Failed to fetch card images for MediaGallery; falling back to classic renderer.", error);
+      return null;
+    }
+
     const headerText = DiscordV2.truncateText(
       `### Your Current Information\n**Current Game:** ${gameData?.name ?? ""}`,
       500
@@ -637,6 +675,7 @@ class GameFormatter {
     const container = new ContainerBuilder()
       .setAccentColor(STATUS_ACCENT_COLOR)
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText));
+    const files = [];
 
     for (let i = 0; i < zones.length; i++) {
       const zone = zones[i];
@@ -653,15 +692,16 @@ class GameFormatter {
           new TextDisplayBuilder().setContent(zoneText)
         );
       }
-      if (zone.cards.length > 0) {
-        container.addMediaGalleryComponents(
-          this.buildCardRevealMediaGallery(zone.cards)
-        );
+      const galleryData = zoneGalleries[i];
+      if (galleryData) {
+        container.addMediaGalleryComponents(galleryData.gallery);
+        files.push(...galleryData.files);
       }
     }
 
     const components = [container];
     if (
+      files.length > DiscordV2.MAX_MESSAGE_FILES ||
       DiscordV2.countV2Components(components) > DiscordV2.MAX_V2_COMPONENTS ||
       DiscordV2.countV2TextDisplayChars(components) > DiscordV2.MAX_V2_TEXT_CHARS
     ) {
@@ -672,7 +712,7 @@ class GameFormatter {
       isV2: true,
       components,
       embeds: [],
-      attachments: [],
+      attachments: files,
     };
   }
 
@@ -681,7 +721,7 @@ class GameFormatter {
       options?.useMediaGallery === true ||
       options?.cardRevealStyle === "gallery"
     ) {
-      const v2Result = this._buildPlayerSecretHandV2(gameData, player);
+      const v2Result = await this._buildPlayerSecretHandV2(gameData, player);
       if (v2Result) {
         return v2Result;
       }
@@ -1254,27 +1294,33 @@ class GameFormatter {
         useMediaGallery,
       })
     ) {
-      const display = this._normalizeCardForDisplay(cardObj);
-      const shortName = this.cardShortName(display);
-      const parts = [];
-      if (headerText) parts.push(headerText);
-      parts.push(`### ${shortName}`);
-      if (display.description.length > 0) {
-        parts.push(display.description);
-      }
-      const text = DiscordV2.truncateText(
-        parts.join("\n"),
-        DiscordV2.MAX_V2_TEXT_CHARS
-      );
-      const container = new ContainerBuilder()
-        .setAccentColor(resolveAccentColorInt(color))
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
-        .addMediaGalleryComponents(this.buildCardRevealMediaGallery([cardObj]));
+      try {
+        const { gallery, files } = await this.buildCardRevealMediaGallery([cardObj]);
+        const display = this._normalizeCardForDisplay(cardObj);
+        const shortName = this.cardShortName(display);
+        const parts = [];
+        if (headerText) parts.push(headerText);
+        parts.push(`### ${shortName}`);
+        if (display.description.length > 0) {
+          parts.push(display.description);
+        }
+        const text = DiscordV2.truncateText(
+          parts.join("\n"),
+          DiscordV2.MAX_V2_TEXT_CHARS
+        );
+        const container = new ContainerBuilder()
+          .setAccentColor(resolveAccentColorInt(color))
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+          .addMediaGalleryComponents(gallery);
 
-      return {
-        components: [container],
-        flags: this._v2Flags(isEphemeral),
-      };
+        return {
+          components: [container],
+          files,
+          flags: this._v2Flags(isEphemeral),
+        };
+      } catch (error) {
+        console.error("Failed to fetch card image for MediaGallery; falling back to classic renderer.", error);
+      }
     }
 
     const cardMedia = await this.oneCardReplyParts(cardObj);
@@ -1308,34 +1354,40 @@ class GameFormatter {
         useMediaGallery,
       })
     ) {
-      const heading = headerText ? `${headerText}\n### ${title}` : `### ${title}`;
-      const cardLines = cardArry.map((card) => {
-        const display = this._normalizeCardForDisplay(card);
-        return display.description.length > 0
-          ? `• ${this.cardLongName(display)} - ${display.description}`
-          : `• ${this.cardLongName(display)}`;
-      });
+      try {
+        const { gallery, files } = await this.buildCardRevealMediaGallery(cardArry);
+        const heading = headerText ? `${headerText}\n### ${title}` : `### ${title}`;
+        const cardLines = cardArry.map((card) => {
+          const display = this._normalizeCardForDisplay(card);
+          return display.description.length > 0
+            ? `• ${this.cardLongName(display)} - ${display.description}`
+            : `• ${this.cardLongName(display)}`;
+        });
 
-      const truncatedHeading = DiscordV2.truncateText(
-        heading,
-        Math.min(500, DiscordV2.MAX_V2_TEXT_CHARS)
-      );
-      const remainingBudget = Math.max(
-        0,
-        DiscordV2.MAX_V2_TEXT_CHARS - truncatedHeading.length - 1
-      );
-      const listText = DiscordV2.truncateLines(cardLines, remainingBudget);
-      const content = listText ? `${truncatedHeading}\n${listText}` : truncatedHeading;
+        const truncatedHeading = DiscordV2.truncateText(
+          heading,
+          Math.min(500, DiscordV2.MAX_V2_TEXT_CHARS)
+        );
+        const remainingBudget = Math.max(
+          0,
+          DiscordV2.MAX_V2_TEXT_CHARS - truncatedHeading.length - 1
+        );
+        const listText = DiscordV2.truncateLines(cardLines, remainingBudget);
+        const content = listText ? `${truncatedHeading}\n${listText}` : truncatedHeading;
 
-      const container = new ContainerBuilder()
-        .setAccentColor(resolveAccentColorInt(color))
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))
-        .addMediaGalleryComponents(this.buildCardRevealMediaGallery(cardArry));
+        const container = new ContainerBuilder()
+          .setAccentColor(resolveAccentColorInt(color))
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))
+          .addMediaGalleryComponents(gallery);
 
-      return {
-        components: [container],
-        flags: this._v2Flags(isEphemeral),
-      };
+        return {
+          components: [container],
+          files,
+          flags: this._v2Flags(isEphemeral),
+        };
+      } catch (error) {
+        console.error("Failed to fetch card images for MediaGallery; falling back to classic renderer.", error);
+      }
     }
 
     const [embeds, attachments] = await this.multiCard(cardArry, title);
@@ -1375,29 +1427,35 @@ class GameFormatter {
         useMediaGallery,
       })
     ) {
-      const headerParts = [`### ${title}`];
-      if (description) headerParts.push(description);
-      const header = DiscordV2.truncateText(
-        headerParts.join("\n"),
-        Math.min(500, DiscordV2.MAX_V2_TEXT_CHARS)
-      );
-      const cardLines = cardArray.map((card) => this.cardHandLine(card));
-      const remainingBudget = Math.max(
-        0,
-        DiscordV2.MAX_V2_TEXT_CHARS - header.length - 1
-      );
-      const listText = DiscordV2.truncateLines(cardLines, remainingBudget);
-      const content = listText ? `${header}\n${listText}` : header;
+      try {
+        const { gallery, files } = await this.buildCardRevealMediaGallery(cardArray);
+        const headerParts = [`### ${title}`];
+        if (description) headerParts.push(description);
+        const header = DiscordV2.truncateText(
+          headerParts.join("\n"),
+          Math.min(500, DiscordV2.MAX_V2_TEXT_CHARS)
+        );
+        const cardLines = cardArray.map((card) => this.cardHandLine(card));
+        const remainingBudget = Math.max(
+          0,
+          DiscordV2.MAX_V2_TEXT_CHARS - header.length - 1
+        );
+        const listText = DiscordV2.truncateLines(cardLines, remainingBudget);
+        const content = listText ? `${header}\n${listText}` : header;
 
-      const container = new ContainerBuilder()
-        .setAccentColor(resolveAccentColorInt(color))
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))
-        .addMediaGalleryComponents(this.buildCardRevealMediaGallery(cardArray));
+        const container = new ContainerBuilder()
+          .setAccentColor(resolveAccentColorInt(color))
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))
+          .addMediaGalleryComponents(gallery);
 
-      return {
-        components: [container],
-        flags: this._v2Flags(isEphemeral),
-      };
+        return {
+          components: [container],
+          files,
+          flags: this._v2Flags(isEphemeral),
+        };
+      } catch (error) {
+        console.error("Failed to fetch card images for MediaGallery; falling back to classic renderer.", error);
+      }
     }
 
     const embed = new EmbedBuilder()

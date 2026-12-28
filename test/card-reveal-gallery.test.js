@@ -91,11 +91,17 @@ describe("UserPreferences cardRevealStyle", () => {
     );
   });
 
-  test("rejects invalid style values", () => {
+  test("rejects invalid style values and missing userId", () => {
     const store = createMapStore();
     expect(() =>
       UserPreferences.setCardRevealStyle({ userPreferences: store }, "u1", "grid")
     ).toThrow(/Invalid card reveal style/);
+    expect(() =>
+      UserPreferences.setCardRevealStyle({ userPreferences: store }, "", "gallery")
+    ).toThrow(/User ID is required/);
+    expect(() =>
+      UserPreferences.setCardRevealStyle({ userPreferences: store }, null, "gallery")
+    ).toThrow(/User ID is required/);
   });
 });
 
@@ -233,9 +239,13 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
     ).toBe(false);
   });
 
-  test("playerSecretHandAndImages renders MediaGallery without canvas when gallery is enabled and <=10 URL cards", async () => {
+  test("playerSecretHandAndImages renders MediaGallery with attachment:// files and no canvas when gallery is enabled and <=10 URL cards", async () => {
     const stitchSpy = spyOn(GameFormatter, "ImagefromUrlList");
-    spies.push(stitchSpy);
+    const fetchSpy = spyOn(
+      GameFormatter,
+      "fetchCardImageBuffer"
+    ).mockResolvedValue(Buffer.from("png-bytes"));
+    spies.push(stitchSpy, fetchSpy);
 
     const player = createPlayer({
       userId: "user-1",
@@ -256,6 +266,7 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
 
     expect(handInfo.isV2).toBe(true);
     expect(stitchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
 
     const payload = GameFormatter.handInfoToReplyPayload(handInfo, {
       isEphemeral: true,
@@ -263,21 +274,60 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
     expect(payload.flags).toBe(
       MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
     );
-    expect(payload.files).toBeUndefined();
     expect(payload.embeds).toBeUndefined();
+    expect(payload.files).toHaveLength(3);
 
     const items = collectMediaGalleryItems(payload);
-    expect(items.map((item) => item.media.url)).toEqual([
-      "https://example.com/cards/card-1.png",
-      "https://example.com/cards/card-2.png",
-      "https://example.com/cards/card-3.png",
-    ]);
+    expect(items.map((item) => item.media.url)).toEqual(
+      payload.files.map((file) => `attachment://${file.name}`)
+    );
+    expect(new Set(payload.files.map((file) => file.name)).size).toBe(3);
     expect(
       DiscordV2.countV2Components(payload.components)
     ).toBeLessThanOrEqual(DiscordV2.MAX_V2_COMPONENTS);
     expect(
       DiscordV2.countV2TextDisplayChars(payload.components)
     ).toBeLessThanOrEqual(DiscordV2.MAX_V2_TEXT_CHARS);
+  });
+
+  test("playerSecretHandAndImages and buildMultiCardReply fall back to classic stitched PNG if a gallery image download fails", async () => {
+    const stitchSpy = spyOn(GameFormatter, "ImagefromUrlList").mockResolvedValue(
+      Buffer.from("png")
+    );
+    const fetchSpy = spyOn(
+      GameFormatter,
+      "fetchCardImageBuffer"
+    ).mockRejectedValue(new Error("404"));
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    spies.push(stitchSpy, fetchSpy, errorSpy);
+
+    const cards = [makeUrlCard(1), makeUrlCard(2)];
+    const player = createPlayer({
+      userId: "user-1",
+      hands: { main: cards, draft: [], simultaneous: [] },
+    });
+    const gameData = createActiveGame({ players: [player] });
+
+    const handInfo = await GameFormatter.playerSecretHandAndImages(
+      gameData,
+      player,
+      { cardRevealStyle: "gallery" }
+    );
+    expect(handInfo.isV2).toBeUndefined();
+    expect(handInfo.embeds).toHaveLength(1);
+    expect(handInfo.attachments).toHaveLength(1);
+    expect(stitchSpy).toHaveBeenCalledTimes(1);
+
+    stitchSpy.mockClear();
+    const multiReply = await GameFormatter.buildMultiCardReply(
+      cards,
+      "Fallback Reveal",
+      { cardRevealStyle: "gallery" }
+    );
+    expect(multiReply.flags).toBeUndefined();
+    expect(multiReply.embeds).toHaveLength(1);
+    expect(multiReply.files).toHaveLength(1);
+    expect(stitchSpy).toHaveBeenCalledTimes(1);
   });
 
   test("playerSecretHandAndImages falls back to stitched PNG on image preference, >10 cards, or text-only cards", async () => {
@@ -345,7 +395,7 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
     expect(stitchSpy).toHaveBeenCalledTimes(1);
   });
 
-  test("buildOneCardReply renders V2 MediaGallery without fetching image in gallery mode and falls back for text-only or classic mode", async () => {
+  test("buildOneCardReply renders V2 MediaGallery with attachment:// in gallery mode and falls back for text-only or classic mode", async () => {
     const fetchSpy = spyOn(
       GameFormatter,
       "fetchCardImageBuffer"
@@ -358,9 +408,13 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
       headerText: "Showing a card:",
     });
     expect(galleryReply.flags).toBe(MessageFlags.IsComponentsV2);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(collectMediaGalleryItems(galleryReply)).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(galleryReply.files).toHaveLength(1);
+    const items = collectMediaGalleryItems(galleryReply);
+    expect(items).toHaveLength(1);
+    expect(items[0].media.url).toBe(`attachment://${galleryReply.files[0].name}`);
 
+    fetchSpy.mockClear();
     const classicReply = await GameFormatter.buildOneCardReply(card, {
       cardRevealStyle: "image",
       headerText: "Showing a card:",
@@ -382,11 +436,15 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  test("buildMultiCardReply and buildCardZoneReply render V2 MediaGallery and fall back cleanly", async () => {
+  test("buildMultiCardReply and buildCardZoneReply render V2 MediaGallery with attachment:// and fall back cleanly", async () => {
     const stitchSpy = spyOn(GameFormatter, "ImagefromUrlList").mockResolvedValue(
       Buffer.from("png")
     );
-    spies.push(stitchSpy);
+    const fetchSpy = spyOn(
+      GameFormatter,
+      "fetchCardImageBuffer"
+    ).mockResolvedValue(Buffer.from("img"));
+    spies.push(stitchSpy, fetchSpy);
 
     const cards = [makeUrlCard(1), makeUrlCard(2), makeUrlCard(3)];
     const multiGallery = await GameFormatter.buildMultiCardReply(
@@ -395,7 +453,10 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
       { cardRevealStyle: "gallery", headerText: "Showing all cards in hand:" }
     );
     expect(multiGallery.flags).toBe(MessageFlags.IsComponentsV2);
-    expect(collectMediaGalleryItems(multiGallery)).toHaveLength(3);
+    expect(multiGallery.files).toHaveLength(3);
+    expect(collectMediaGalleryItems(multiGallery).map((i) => i.media.url)).toEqual(
+      multiGallery.files.map((f) => `attachment://${f.name}`)
+    );
     expect(stitchSpy).not.toHaveBeenCalled();
 
     const zoneGallery = await GameFormatter.buildCardZoneReply(cards, {
@@ -407,6 +468,7 @@ describe("GameFormatter MediaGallery rendering & fallbacks", () => {
     expect(zoneGallery.flags).toBe(
       MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
     );
+    expect(zoneGallery.files).toHaveLength(3);
     expect(collectMediaGalleryItems(zoneGallery)).toHaveLength(3);
     expect(stitchSpy).not.toHaveBeenCalled();
 
@@ -437,7 +499,11 @@ describe("/cards commands with user preference toggle", () => {
     const stitchSpy = spyOn(GameFormatter, "ImagefromUrlList").mockResolvedValue(
       Buffer.from("png")
     );
-    spies.push(stitchSpy);
+    const fetchSpy = spyOn(
+      GameFormatter,
+      "fetchCardImageBuffer"
+    ).mockResolvedValue(Buffer.from("img"));
+    spies.push(stitchSpy, fetchSpy);
 
     const player = createPlayer({
       userId: "user-1",
@@ -466,7 +532,10 @@ describe("/cards commands with user preference toggle", () => {
         expect(reply.flags).toBe(
           MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
         );
-        expect(collectMediaGalleryItems(reply)).toHaveLength(2);
+        expect(reply.files).toHaveLength(2);
+        expect(collectMediaGalleryItems(reply).map((i) => i.media.url)).toEqual(
+          reply.files.map((f) => `attachment://${f.name}`)
+        );
         expect(stitchSpy).not.toHaveBeenCalled();
       }
     );
@@ -536,6 +605,7 @@ describe("/cards commands with user preference toggle", () => {
         expect(harness.calls.editReply).toHaveLength(1);
         const publicReply = harness.calls.editReply[0];
         expect(publicReply.flags).toBe(MessageFlags.IsComponentsV2);
+        expect(publicReply.files).toHaveLength(1);
         expect(collectMediaGalleryItems(publicReply)).toHaveLength(1);
 
         expect(harness.calls.followUp).toHaveLength(1);
@@ -543,8 +613,9 @@ describe("/cards commands with user preference toggle", () => {
         expect(ephemeralHand.flags).toBe(
           MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
         );
+        expect(ephemeralHand.files).toHaveLength(2);
         expect(collectMediaGalleryItems(ephemeralHand)).toHaveLength(2);
-        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(fetchSpy).toHaveBeenCalledTimes(3);
         expect(stitchSpy).not.toHaveBeenCalled();
       }
     );
@@ -554,7 +625,11 @@ describe("/cards commands with user preference toggle", () => {
     const stitchSpy = spyOn(GameFormatter, "ImagefromUrlList").mockResolvedValue(
       Buffer.from("png")
     );
-    spies.push(stitchSpy);
+    const fetchSpy = spyOn(
+      GameFormatter,
+      "fetchCardImageBuffer"
+    ).mockResolvedValue(Buffer.from("img"));
+    spies.push(stitchSpy, fetchSpy);
 
     const smallHand = [makeUrlCard(1), makeUrlCard(2), makeUrlCard(3)];
     const smallGame = createActiveGame({
@@ -633,7 +708,11 @@ describe("/cards commands with user preference toggle", () => {
     const stitchSpy = spyOn(GameFormatter, "ImagefromUrlList").mockResolvedValue(
       Buffer.from("png")
     );
-    spies.push(stitchSpy);
+    const fetchSpy = spyOn(
+      GameFormatter,
+      "fetchCardImageBuffer"
+    ).mockResolvedValue(Buffer.from("img"));
+    spies.push(stitchSpy, fetchSpy);
 
     const boardCards = [makeUrlCard(1), makeUrlCard(2)];
     const pileCards = [makeUrlCard(3), makeUrlCard(4)];
