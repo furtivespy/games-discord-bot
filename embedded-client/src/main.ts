@@ -364,12 +364,19 @@ function setSnapshotStatus(text: string | null) {
   el.hidden = true;
 }
 
+function expandSidebarIfCollapsed() {
+  if (sidebarController?.isCollapsed()) {
+    sidebarController.setCollapsed(false, { persist: false });
+  }
+}
+
 function setActionNotice(text: string | null) {
   const el = document.getElementById("action-notice");
   if (!el) return;
   const value = typeof text === "string" ? text.trim() : "";
   el.textContent = value;
   el.hidden = !value;
+  if (value) expandSidebarIfCollapsed();
 }
 
 function isEditingSidebarBlock(): boolean {
@@ -455,6 +462,9 @@ function setTableVisible(visible: boolean) {
     resetHistoryHighlightState();
     setDiceResult(null);
     setDiceError(null);
+    playerScoreBlock?.cancelEditing();
+    playerScoreBlock = null;
+    sidebarController?.setNextTurnDisabled(actionInFlight);
     const status = document.getElementById("game-status");
     if (status) {
       status.hidden = true;
@@ -544,7 +554,10 @@ function snapshotPollBlocked(): boolean {
 
 function setTableStale(stale: boolean) {
   document.getElementById("app")?.classList.toggle("is-stale", stale);
-  if (stale) setSnapshotStatus(SNAPSHOT_STALE_MESSAGE);
+  if (stale) {
+    setSnapshotStatus(SNAPSHOT_STALE_MESSAGE);
+    expandSidebarIfCollapsed();
+  }
 }
 
 async function fetchSnapshotVersion(): Promise<VersionPollResult> {
@@ -885,9 +898,7 @@ async function submitScoreEdits(scores: ScoreMap) {
     setDeckActionsLocked(false);
     block?.setSaving(false);
     block?.setError(message);
-    if (sidebarController?.isCollapsed()) {
-      sidebarController.setCollapsed(false, { persist: false });
-    }
+    expandSidebarIfCollapsed();
   };
   try {
     const response = await fetch(
@@ -965,9 +976,7 @@ async function submitOrderEdits(orderedUserIds: string[]) {
     setDeckActionsLocked(false);
     block?.setSaving(false);
     block?.setError(message);
-    if (sidebarController?.isCollapsed()) {
-      sidebarController.setCollapsed(false, { persist: false });
-    }
+    expandSidebarIfCollapsed();
   };
   try {
     const response = await fetch(
@@ -1586,6 +1595,7 @@ async function loadGames(
 
   if (!guildId && !config.mock) {
     setGamesStatus(GAMES_ERROR_MESSAGE);
+    expandSidebarIfCollapsed();
     return;
   }
 
@@ -1611,6 +1621,7 @@ async function loadGames(
 
     if (!response.ok || !Array.isArray(payload.games)) {
       setGamesStatus(GAMES_ERROR_MESSAGE);
+      expandSidebarIfCollapsed();
       return;
     }
 
@@ -1621,6 +1632,7 @@ async function loadGames(
     showGamesList(payload.games, config, accessToken, guildId);
   } catch {
     setGamesStatus(GAMES_ERROR_MESSAGE);
+    expandSidebarIfCollapsed();
   }
 }
 
@@ -2119,6 +2131,7 @@ function renderGameStatus(
     if (actionInFlight) block.setSaving(true);
     root.append(block);
   }
+  sidebarController?.setNextTurnDisabled(actionInFlight);
 
   const tokens = asRecordList<StatusToken>(data.tokens);
   if (tokens.length) {
@@ -2276,6 +2289,7 @@ async function loadSnapshot(
     if (!silent) {
       setTableVisible(false);
       setSnapshotStatus(snapshotErrorMessage(undefined, 0));
+      expandSidebarIfCollapsed();
     }
     return { kind: "failed" };
   }
@@ -2302,6 +2316,7 @@ async function loadSnapshot(
     if (!silent || gone) {
       setTableVisible(false);
       setSnapshotStatus(snapshotErrorMessage(payload.error, outcome.result.status));
+      expandSidebarIfCollapsed();
       stopSnapshotPolling();
     }
     return { kind: "failed" };

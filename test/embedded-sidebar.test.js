@@ -411,10 +411,26 @@ describe("embedded collapsible left sidebar", () => {
     expect(elements["sidebar-rail-turn-avatar"].src).toBe("https://cdn.example/bob-v2.png");
     expect(elements["sidebar-rail-turn-initials"].hidden).toBe(true);
 
-    // Game switcher icon expands sidebar and invokes onOpenSwitcher
+    // Game switcher icon expands sidebar without persisting preference and invokes onOpenSwitcher
     elements["sidebar-rail-switcher"].dispatch("click");
     expect(controller.isCollapsed()).toBe(false);
+    expect(storage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
     expect(switcherOpened).toBe(1);
+
+    // Switching games resets Next Turn lock cleanly when caller unlocks on new game
+    controller.setNextTurnDisabled(true);
+    controller.setGameActive(false);
+    expect(elements["sidebar-rail-next-turn"].hidden).toBe(true);
+    controller.setNextTurnDisabled(false);
+    controller.setGameActive(true);
+    controller.updateRailState({
+      players: [
+        { userId: "u1", name: "Alice", score: "1", isActiveTurn: true, isYou: true },
+      ],
+      otherPlayers: [],
+    });
+    expect(elements["sidebar-rail-next-turn"].hidden).toBe(false);
+    expect(elements["sidebar-rail-next-turn"].disabled).toBe(false);
   });
 
   test("resize adapts default state when no user preference is saved, but respects saved preference", () => {
@@ -427,6 +443,17 @@ describe("embedded collapsible left sidebar", () => {
     win.resizeTo(1000);
     expect(controller.isCollapsed()).toBe(true);
 
+    win.resizeTo(1200);
+    expect(controller.isCollapsed()).toBe(false);
+
+    // Non-persisting auto-expand (e.g. error notice) does not lock responsive resize behavior
+    win.resizeTo(1000);
+    expect(controller.isCollapsed()).toBe(true);
+    controller.setCollapsed(false, { persist: false });
+    expect(controller.isCollapsed()).toBe(false);
+    expect(storage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
+    win.resizeTo(980);
+    expect(controller.isCollapsed()).toBe(true);
     win.resizeTo(1200);
     expect(controller.isCollapsed()).toBe(false);
 

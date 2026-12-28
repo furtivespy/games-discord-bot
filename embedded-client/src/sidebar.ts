@@ -215,16 +215,21 @@ export function bindSidebar(
   }
 
   railTurnAvatar?.addEventListener("error", () => {
-    if (currentAvatarSrc) {
+    const activeSrc = railTurnAvatar.src || railTurnAvatar.getAttribute?.("src") || "";
+    if (currentAvatarSrc && activeSrc === currentAvatarSrc) {
       failedAvatarSrc = currentAvatarSrc;
-    }
-    if (railTurnAvatar) {
       railTurnAvatar.hidden = true;
-    }
-    if (railTurnInitials) {
-      railTurnInitials.hidden = false;
+      if (railTurnInitials) {
+        railTurnInitials.hidden = false;
+      }
     }
   });
+
+  function syncNextTurnButton() {
+    if (!railNextTurnBtn) return;
+    railNextTurnBtn.hidden = !gameActive || !hasPlayers;
+    railNextTurnBtn.disabled = nextTurnLocked || !gameActive || !hasPlayers;
+  }
 
   function syncDom() {
     const effectiveCollapsed = connected && collapsed;
@@ -239,10 +244,7 @@ export function bindSidebar(
     if (railGame) {
       railGame.hidden = !gameActive;
     }
-    if (railNextTurnBtn) {
-      railNextTurnBtn.hidden = !gameActive || !hasPlayers;
-      railNextTurnBtn.disabled = nextTurnLocked || !gameActive || !hasPlayers;
-    }
+    syncNextTurnButton();
     if (railSwitcherBtn) {
       railSwitcherBtn.hidden = !switcherVisible;
     }
@@ -290,9 +292,7 @@ export function bindSidebar(
 
   function setNextTurnDisabled(disabled: boolean) {
     nextTurnLocked = disabled;
-    if (railNextTurnBtn) {
-      railNextTurnBtn.disabled = nextTurnLocked || !gameActive || !hasPlayers;
-    }
+    syncNextTurnButton();
   }
 
   function updateRailState(state: SidebarRailState) {
@@ -379,7 +379,7 @@ export function bindSidebar(
   });
 
   railSwitcherBtn?.addEventListener("click", () => {
-    setCollapsed(false, { persist: true });
+    setCollapsed(false, { persist: false });
     options.onOpenSwitcher?.();
   });
 
