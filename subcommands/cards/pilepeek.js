@@ -1,6 +1,7 @@
 const { MessageFlags } = require("discord.js");
 const GameHelper = require('../../modules/GlobalGameHelper')
 const Formatter = require('../../modules/GameFormatter')
+const UserPreferences = require('../../modules/UserPreferences')
 
 class PilePeek {
     async execute(interaction, client) {
@@ -34,15 +35,20 @@ class PilePeek {
             return
         }
 
+        const cardRevealStyle = UserPreferences.getCardRevealStyle(client, interaction.user.id)
         const [, followup] = await Promise.all([
             interaction.editReply({ 
                 content: `Peeking at ${pile.name} (${pile.cards.length} cards)${pile.isSecret ? ' 🔒' : ''}`}),
-            Formatter.multiCard(pile.cards, `All Cards in ${pile.name}`)
+            Formatter.buildMultiCardReply(
+                pile.cards,
+                `All Cards in ${pile.name}`,
+                { cardRevealStyle, isEphemeral: true }
+            )
         ]);
 
-        await Formatter.followUpCardDisplay(interaction, followup, {
-            flags: MessageFlags.Ephemeral
-        })
+        if (followup) {
+            await interaction.followUp(followup)
+        }
     }
 }
 

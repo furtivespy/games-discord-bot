@@ -19,7 +19,7 @@ Card Stuff
 - Source: `slashcommands/genericgame/cards.js`
 - Permission: User
 - Handlers: `subcommands/cards/`
-- Tests: `test/cards-commands.test.js`, `test/catalog-commands.test.js`, `test/ephemeral-flags.test.js`, `test/gameboard-clear.test.js`, `test/help-catalog.test.js`, `test/modal-collector.test.js`, `test/pinned-status-refresh.test.js`, `test/slash-command-contracts.test.js`, `test/tricks.test.js`
+- Tests: `test/card-reveal-gallery.test.js`, `test/cards-commands.test.js`, `test/catalog-commands.test.js`, `test/ephemeral-flags.test.js`, `test/gameboard-clear.test.js`, `test/help-catalog.test.js`, `test/modal-collector.test.js`, `test/pinned-status-refresh.test.js`, `test/slash-command-contracts.test.js`, `test/tricks.test.js`
 - Subcommands: `help`, `deck new`, `deck check`, `deck draw`, `deck drawmultiple`, `deck configure`, `deck flipcard`, `deck flipmultiple`, `deck peek`, `deck deal`, `deck recall`, `deck shuffle`, `deck review`, `deck pick`, `deck burn`, `deck remove`, `deck prune`, `deck addcard`, `deck addlist`, `deck editcard`, `hand discard`, `hand discardall`, `hand view`, `hand show`, `hand showall`, `hand play`, `hand playmultiple`, `hand playsimultaneous`, `hand simultaneousreveal`, `hand return`, `hand pass`, `player steal`, `draft deal`, `draft take`, `draft pass`, `draft return`, `builder new`, `builder add`, `builder remove`, `playarea discard`, `playarea pick`, `playarea take`, `playarea give`, `playarea move`, `playarea clearall`, `pile create`, `pile delete`, `pile list`, `pile configure`, `pile play`, `pile take`, `pile move`, `pile peek`, `pile view`, `pile shuffle`, `pile draw`, `pile drawmultiple`, `pile flip`, `pile flipmultiple`, `gameboard take`, `gameboard discard`, `gameboard move`, `gameboard view`, `gameboard clear`, `trick collect`, `trick summary`, `trick endround`, `trick undo`, `trick setup`
 
 ## /catalog
@@ -128,6 +128,15 @@ Player management commands
 - Handlers: `subcommands/players/`
 - Tests: `test/embedded-turns.test.js`, `test/modal-collector.test.js`, `test/player-order.test.js`, `test/players-commands.test.js`, `test/slash-command-contracts.test.js`
 - Subcommands: `help`, `add`, `remove`, `first`, `order`, `color`, `colorall`, `score`, `scoreall`
+
+## /preferences
+
+Manage your personal Game Bot display preferences
+
+- Source: `slashcommands/util/preferences.js`
+- Permission: User
+- Tests: `test/card-reveal-gallery.test.js`
+- Subcommands: `card-reveals`, `show`
 
 ## /releasenotes
 

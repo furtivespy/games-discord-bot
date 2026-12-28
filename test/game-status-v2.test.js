@@ -1,4 +1,4 @@
-const { describe, expect, test, afterEach } = require("bun:test");
+const { describe, expect, test, beforeEach, afterEach, spyOn } = require("bun:test");
 const {
   AttachmentBuilder,
   ChannelType,
@@ -111,6 +111,19 @@ describe("DiscordV2 shared helpers", () => {
 });
 
 describe("GameFormatter.createGameStatusReplyV2", () => {
+  let fetchCardImageSpy;
+
+  beforeEach(() => {
+    fetchCardImageSpy = spyOn(
+      Formatter,
+      "fetchCardImageBuffer"
+    ).mockResolvedValue(Buffer.from("fake-png"));
+  });
+
+  afterEach(() => {
+    fetchCardImageSpy?.mockRestore();
+  });
+
   test("renders a single Container with header, always-visible status table, and omits Collapsible when no secondary zones exist", async () => {
     const game = createActiveGame({
       name: "Wingspan",

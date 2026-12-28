@@ -1,6 +1,7 @@
 const { MessageFlags } = require("discord.js");
 const GameHelper = require('../../modules/GlobalGameHelper')
 const Formatter = require('../../modules/GameFormatter')
+const UserPreferences = require('../../modules/UserPreferences')
 
 class GameBoardView {
     async execute(interaction, client) {
@@ -19,15 +20,20 @@ class GameBoardView {
             return
         }
 
+        const cardRevealStyle = UserPreferences.getCardRevealStyle(client, interaction.user.id)
         const [, followup] = await Promise.all([
             interaction.editReply({ 
                 content: `Game Board (${gameData.gameBoard.length} cards)`}),
-            Formatter.multiCard(gameData.gameBoard, `All Cards on Game Board`)
+            Formatter.buildMultiCardReply(
+                gameData.gameBoard,
+                `All Cards on Game Board`,
+                { cardRevealStyle, isEphemeral: true }
+            )
         ]);
 
-        await Formatter.followUpCardDisplay(interaction, followup, {
-            flags: MessageFlags.Ephemeral
-        })
+        if (followup) {
+            await interaction.followUp(followup)
+        }
     }
 }
 

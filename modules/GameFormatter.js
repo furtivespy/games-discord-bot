@@ -24,6 +24,17 @@ const colorConvert = require("color-convert");
 const STATUS_ACCENT_COLOR = 13502711;
 const MAX_ACTION_BANNER_CHARS = 600;
 const MAX_ADDITIONAL_EMBED_TEXT_CHARS = 800;
+const MAX_MEDIA_GALLERY_CARDS = 10;
+const MAX_GALLERY_TOTAL_BYTES = 8 * 1024 * 1024;
+const MAX_SINGLE_CARD_IMAGE_BYTES = MAX_GALLERY_TOTAL_BYTES;
+const CARD_IMAGE_FETCH_TIMEOUT_MS = 5_000;
+const CARD_IMAGE_FETCH_MAX_ATTEMPTS = 3;
+const CARD_IMAGE_FETCH_BASE_DELAY_MS = 150;
+const CARD_IMAGE_FETCH_CONCURRENCY = 2;
+const CARD_IMAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const CARD_IMAGE_FAILURE_CACHE_TTL_MS = 15 * 1000;
+const CARD_IMAGE_CACHE_MAX_ENTRIES = 64;
+const CARD_IMAGE_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 
 /**
  * Resolves a player color string to a format safe for Discord.js setColor().
@@ -41,6 +52,27 @@ function resolveEmbedColor(color, defaultColor = 13502711) {
   } catch (_) {
     return defaultColor;
   }
+}
+
+function resolveAccentColorInt(color, defaultColor = STATUS_ACCENT_COLOR) {
+  const resolved = resolveEmbedColor(color, defaultColor);
+  if (typeof resolved === "number" && Number.isInteger(resolved) && resolved >= 0 && resolved <= 0xffffff) {
+    return resolved;
+  }
+  if (typeof resolved === "string" && /^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(resolved)) {
+    let hex = resolved.slice(1);
+    if (hex.length === 3) {
+      hex = hex
+        .split("")
+        .map((ch) => ch + ch)
+        .join("");
+    }
+    const parsed = Number.parseInt(hex, 16);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 0xffffff) {
+      return parsed;
+    }
+  }
+  return defaultColor;
 }
 
 const tracer = trace.getTracer("discord-bot:formatter");
@@ -474,7 +506,369 @@ class GameFormatter {
     return newEmbed;
   }
 
-  static async playerSecretHandAndImages(gameData, player) {
+  static MAX_MEDIA_GALLERY_CARDS = MAX_MEDIA_GALLERY_CARDS;
+  static MAX_GALLERY_TOTAL_BYTES = MAX_GALLERY_TOTAL_BYTES;
+  static MAX_SINGLE_CARD_IMAGE_BYTES = MAX_SINGLE_CARD_IMAGE_BYTES;
+  static CARD_IMAGE_FETCH_TIMEOUT_MS = CARD_IMAGE_FETCH_TIMEOUT_MS;
+  static CARD_IMAGE_FETCH_MAX_ATTEMPTS = CARD_IMAGE_FETCH_MAX_ATTEMPTS;
+  static CARD_IMAGE_FETCH_BASE_DELAY_MS = CARD_IMAGE_FETCH_BASE_DELAY_MS;
+  static CARD_IMAGE_FETCH_CONCURRENCY = CARD_IMAGE_FETCH_CONCURRENCY;
+  static CARD_IMAGE_CACHE_TTL_MS = CARD_IMAGE_CACHE_TTL_MS;
+  static CARD_IMAGE_FAILURE_CACHE_TTL_MS = CARD_IMAGE_FAILURE_CACHE_TTL_MS;
+  static CARD_IMAGE_CACHE_MAX_ENTRIES = CARD_IMAGE_CACHE_MAX_ENTRIES;
+  static CARD_IMAGE_CACHE_MAX_BYTES = CARD_IMAGE_CACHE_MAX_BYTES;
+  static _cardImageCache = new Map();
+  static _cardImageCacheBytes = 0;
+  static _cardImageFailureCache = new Map();
+  static _cardImageInFlight = new Map();
+
+  static clearCardImageCache() {
+    this._cardImageCache.clear();
+    this._cardImageCacheBytes = 0;
+    this._cardImageFailureCache.clear();
+    this._cardImageInFlight.clear();
+  }
+
+  static _getCachedCardImageFailure(url) {
+    const entry = this._cardImageFailureCache.get(url);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this._cardImageFailureCache.delete(url);
+      return null;
+    }
+    return entry.error;
+  }
+
+  static _setCachedCardImageFailure(url, error) {
+    this._cardImageFailureCache.set(url, {
+      error,
+      expiresAt: Date.now() + this.CARD_IMAGE_FAILURE_CACHE_TTL_MS,
+    });
+    while (this._cardImageFailureCache.size > this.CARD_IMAGE_CACHE_MAX_ENTRIES) {
+      const oldestKey = this._cardImageFailureCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this._cardImageFailureCache.delete(oldestKey);
+    }
+  }
+
+  static _getCachedCardImageBuffer(url) {
+    const entry = this._cardImageCache.get(url);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this._cardImageCache.delete(url);
+      this._cardImageCacheBytes = Math.max(0, this._cardImageCacheBytes - entry.size);
+      return null;
+    }
+    // Refresh LRU position
+    this._cardImageCache.delete(url);
+    this._cardImageCache.set(url, entry);
+    return entry.buffer;
+  }
+
+  static _setCachedCardImageBuffer(url, buffer) {
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) return;
+    if (buffer.length > this.MAX_SINGLE_CARD_IMAGE_BYTES) {
+      return;
+    }
+    const existing = this._cardImageCache.get(url);
+    if (existing) {
+      this._cardImageCache.delete(url);
+      this._cardImageCacheBytes = Math.max(0, this._cardImageCacheBytes - existing.size);
+    }
+    this._cardImageCache.set(url, {
+      buffer,
+      size: buffer.length,
+      expiresAt: Date.now() + this.CARD_IMAGE_CACHE_TTL_MS,
+    });
+    this._cardImageCacheBytes += buffer.length;
+
+    while (
+      this._cardImageCache.size > this.CARD_IMAGE_CACHE_MAX_ENTRIES ||
+      this._cardImageCacheBytes > this.CARD_IMAGE_CACHE_MAX_BYTES
+    ) {
+      const oldestKey = this._cardImageCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this._cardImageCache.get(oldestKey);
+      this._cardImageCache.delete(oldestKey);
+      if (oldest) {
+        this._cardImageCacheBytes = Math.max(0, this._cardImageCacheBytes - oldest.size);
+      }
+    }
+  }
+
+  static async _mapWithConcurrency(items, concurrency, worker) {
+    const results = new Array(items.length);
+    if (items.length === 0) return results;
+    const limit = Math.max(1, Math.min(concurrency, items.length));
+    let nextIndex = 0;
+    let aborted = false;
+    const runners = Array.from({ length: limit }, async () => {
+      while (!aborted && nextIndex < items.length) {
+        const current = nextIndex++;
+        try {
+          results[current] = await worker(items[current], current);
+        } catch (err) {
+          aborted = true;
+          throw err;
+        }
+      }
+    });
+    await Promise.all(runners);
+    return results;
+  }
+
+  static _v2Flags(ephemeral = false) {
+    return ephemeral
+      ? MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+      : MessageFlags.IsComponentsV2;
+  }
+
+  static _normalizeCardForDisplay(card) {
+    return {
+      name: card?.name || "(unnamed)",
+      type: card?.type || "",
+      value: card?.value ?? "",
+      format: card?.format || "A",
+      description: card?.description || "",
+    };
+  }
+
+  static canRenderCardsAsMediaGallery(cards, options = {}) {
+    const wantsGallery =
+      options?.useMediaGallery === true ||
+      options?.cardRevealStyle === "gallery";
+    if (!wantsGallery) return false;
+    if (
+      !Array.isArray(cards) ||
+      cards.length === 0 ||
+      cards.length > this.MAX_MEDIA_GALLERY_CARDS
+    ) {
+      return false;
+    }
+    return cards.every((card) => DiscordV2.isHttpUrl(card?.url));
+  }
+
+  static _galleryAttachmentName(card, index) {
+    const safeId = String(card?.id || "card")
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 24);
+    const extMatch = String(card?.url || "").match(
+      /\.(png|jpe?g|gif|webp)(\?|$)/i
+    );
+    let ext = extMatch ? extMatch[1].toLowerCase() : "png";
+    if (ext === "jpeg") ext = "jpg";
+    return `card-${index}-${safeId || "image"}.${ext}`;
+  }
+
+  static async buildCardRevealMediaGallery(cards, startIndex = 0) {
+    let totalBytes = 0;
+    const buffers = await this._mapWithConcurrency(
+      cards,
+      this.CARD_IMAGE_FETCH_CONCURRENCY,
+      async (card) => {
+        const buffer = await this.fetchCardImageBuffer(String(card.url).trim());
+        totalBytes += buffer.length;
+        if (totalBytes > this.MAX_GALLERY_TOTAL_BYTES) {
+          throw new Error(
+            `Aggregate card image size (${totalBytes} bytes) exceeds MediaGallery limit (${this.MAX_GALLERY_TOTAL_BYTES} bytes)`
+          );
+        }
+        return buffer;
+      }
+    );
+    const gallery = new MediaGalleryBuilder();
+    const files = [];
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const buffer = buffers[i];
+      const display = this._normalizeCardForDisplay(card);
+      const fileName = this._galleryAttachmentName(card, startIndex + i);
+      files.push(new AttachmentBuilder(buffer, { name: fileName }));
+      gallery.addItems(
+        new MediaGalleryItemBuilder()
+          .setURL(`attachment://${fileName}`)
+          .setDescription(DiscordV2.truncateText(this.cardLongName(display), 1024))
+      );
+    }
+    return { gallery, files, totalBytes };
+  }
+
+  static handInfoToReplyPayload(handInfo, { isEphemeral = true } = {}) {
+    if (handInfo?.isV2 && Array.isArray(handInfo.components)) {
+      const payload = {
+        components: [...handInfo.components],
+        flags: this._v2Flags(isEphemeral),
+      };
+      if (Array.isArray(handInfo.attachments) && handInfo.attachments.length > 0) {
+        payload.files = [...handInfo.attachments];
+      }
+      return payload;
+    }
+    const payload = {
+      embeds: [...(handInfo?.embeds || [])],
+    };
+    if (Array.isArray(handInfo?.attachments) && handInfo.attachments.length > 0) {
+      payload.files = [...handInfo.attachments];
+    }
+    if (isEphemeral) {
+      payload.flags = MessageFlags.Ephemeral;
+    }
+    return payload;
+  }
+
+  static async _buildPlayerSecretHandV2(gameData, player) {
+    const zones = [];
+    const mainCards = player.hands?.main ? this.cardSort(player.hands.main) : [];
+    zones.push({
+      key: "main",
+      heading: "**Cards in Hand**",
+      subtitle: null,
+      cards: mainCards,
+    });
+
+    if (player.hands?.draft && player.hands.draft.length > 0) {
+      zones.push({
+        key: "draft",
+        heading: "**Draft Cards**",
+        subtitle: "*These are the cards you can draft from*",
+        cards: this.cardSort(player.hands.draft),
+      });
+    }
+
+    if (player.hands?.simultaneous && player.hands.simultaneous.length > 0) {
+      zones.push({
+        key: "simultaneous",
+        heading: "**Selected for Simultaneous Play**",
+        subtitle: "*These are the cards you have selected to play simultaneously*",
+        cards: this.cardSort(player.hands.simultaneous),
+      });
+    }
+
+    if (player.playArea && player.playArea.length > 0) {
+      zones.push({
+        key: "playArea",
+        heading: "**Your Play Area**",
+        subtitle: "Cards currently in your play area:",
+        cards: [...player.playArea],
+      });
+    }
+
+    const allCards = zones.flatMap((zone) => zone.cards);
+    if (!this.canRenderCardsAsMediaGallery(allCards, { useMediaGallery: true })) {
+      return null;
+    }
+
+    const zoneGalleries = [];
+    let totalGalleryBytes = 0;
+    try {
+      let nextFileIndex = 0;
+      for (const zone of zones) {
+        if (zone.cards.length === 0) {
+          zoneGalleries.push(null);
+          continue;
+        }
+        const galleryData = await this.buildCardRevealMediaGallery(
+          zone.cards,
+          nextFileIndex
+        );
+        nextFileIndex += zone.cards.length;
+        totalGalleryBytes += galleryData.totalBytes || 0;
+        if (totalGalleryBytes > this.MAX_GALLERY_TOTAL_BYTES) {
+          return null;
+        }
+        zoneGalleries.push(galleryData);
+      }
+    } catch (error) {
+      console.error("Failed to fetch card images for MediaGallery; falling back to classic renderer.", error);
+      return null;
+    }
+
+    const headerText = DiscordV2.truncateText(
+      `### Your Current Information\n**Current Game:** ${gameData?.name ?? ""}`,
+      500
+    );
+    const remainingTextBudget = Math.max(
+      0,
+      DiscordV2.MAX_V2_TEXT_CHARS - headerText.length
+    );
+
+    const rawSections = zones.map((zone) => {
+      const prefixLines = [zone.heading];
+      if (zone.subtitle) prefixLines.push(zone.subtitle);
+      const cardLines =
+        zone.cards.length > 0
+          ? zone.cards.map((card) => this.cardHandLine(card))
+          : ["*Empty*"];
+      return {
+        key: zone.key,
+        text: [...prefixLines, ...cardLines].join("\n"),
+        lineBoundary: true,
+      };
+    });
+
+    const allocatedSections = DiscordV2.allocateTextBudgets(
+      rawSections,
+      remainingTextBudget
+    );
+    const allocatedByKey = new Map(
+      allocatedSections.map((section) => [section.key, section.text])
+    );
+
+    const container = new ContainerBuilder()
+      .setAccentColor(STATUS_ACCENT_COLOR)
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText));
+    const files = [];
+
+    for (let i = 0; i < zones.length; i++) {
+      const zone = zones[i];
+      if (i > 0) {
+        container.addSeparatorComponents(
+          new SeparatorBuilder()
+            .setDivider(true)
+            .setSpacing(SeparatorSpacingSize.Small)
+        );
+      }
+      const zoneText = allocatedByKey.get(zone.key);
+      if (zoneText) {
+        container.addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(zoneText)
+        );
+      }
+      const galleryData = zoneGalleries[i];
+      if (galleryData) {
+        container.addMediaGalleryComponents(galleryData.gallery);
+        files.push(...galleryData.files);
+      }
+    }
+
+    const components = [container];
+    if (
+      files.length > DiscordV2.MAX_MESSAGE_FILES ||
+      DiscordV2.countV2Components(components) > DiscordV2.MAX_V2_COMPONENTS ||
+      DiscordV2.countV2TextDisplayChars(components) > DiscordV2.MAX_V2_TEXT_CHARS
+    ) {
+      return null;
+    }
+
+    return {
+      isV2: true,
+      components,
+      embeds: [],
+      attachments: files,
+    };
+  }
+
+  static async playerSecretHandAndImages(gameData, player, options = {}) {
+    if (
+      options?.useMediaGallery === true ||
+      options?.cardRevealStyle === "gallery"
+    ) {
+      const v2Result = await this._buildPlayerSecretHandV2(gameData, player);
+      if (v2Result) {
+        return v2Result;
+      }
+    }
+
     let results = {
       embeds: [],
       attachments: [],
@@ -630,14 +1024,25 @@ class GameFormatter {
         const cardWidth = 200;
         const fallbackCardHeight = 280;
 
-        // Load images individually so a single failed/unreachable URL degrades to a
-        // placeholder instead of aborting the whole render (and the command with it).
-        const cardImages = await Promise.all(imgList.map(url =>
-          loadImage(url).catch(err => {
-            console.error(`Failed to load card image: ${url}`, err);
-            return null;
-          })
-        ));
+        // Load images with bounded concurrency and retry/cache via fetchCardImageBuffer
+        // for HTTP(S) URLs so transient host resets recover and a single failed URL
+        // degrades to a placeholder instead of aborting the whole render.
+        const cardImages = await this._mapWithConcurrency(
+          imgList,
+          this.CARD_IMAGE_FETCH_CONCURRENCY,
+          async (url) => {
+            try {
+              if (DiscordV2.isHttpUrl(url)) {
+                const buffer = await this.fetchCardImageBuffer(String(url).trim());
+                return await loadImage(buffer);
+              }
+              return await loadImage(url);
+            } catch (err) {
+              console.error(`Failed to load card image: ${url}`, err);
+              return null;
+            }
+          }
+        );
 
         // Layout pass: calculate row boundaries to determine final canvas height
         let rowstart = 0;
@@ -990,16 +1395,152 @@ class GameFormatter {
     return newEmbed;
   }
 
-  static async fetchCardImageBuffer(url) {
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(`Failed to fetch card image: ${res.status}`);
+  static async _fetchCardImageBufferUncached(url, options = {}) {
+    if (!DiscordV2.isHttpUrl(url)) {
+      const err = new Error(`Invalid card image URL: ${url}`);
+      err.retryable = false;
+      throw err;
     }
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (!buffer.length) {
-      throw new Error('Empty card image');
+
+    const maxAttempts = Math.max(
+      1,
+      Number(options.maxAttempts ?? this.CARD_IMAGE_FETCH_MAX_ATTEMPTS) || 1
+    );
+    const timeoutMs = Math.max(
+      1,
+      Number(options.timeoutMs ?? this.CARD_IMAGE_FETCH_TIMEOUT_MS) ||
+        CARD_IMAGE_FETCH_TIMEOUT_MS
+    );
+    const baseDelayMs = Math.max(
+      0,
+      Number(options.baseDelayMs ?? this.CARD_IMAGE_FETCH_BASE_DELAY_MS)
+    );
+    const maxBytes = Math.max(
+      1,
+      Number(options.maxBytes ?? this.MAX_SINGLE_CARD_IMAGE_BYTES) ||
+        MAX_SINGLE_CARD_IMAGE_BYTES
+    );
+    const fetchImpl = options.fetchImpl || fetch;
+
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetchImpl(url, { signal: controller.signal });
+        if (!res.ok) {
+          const err = new Error(`Failed to fetch card image: ${res.status}`);
+          err.status = res.status;
+          err.retryable =
+            res.status === 408 || res.status === 429 || res.status >= 500;
+          throw err;
+        }
+        const contentType = res.headers?.get?.("content-type");
+        if (typeof contentType === "string" && contentType.trim().length > 0) {
+          const mime = contentType.split(";")[0].trim().toLowerCase();
+          if (
+            mime === "image/svg+xml" ||
+            (!mime.startsWith("image/") && mime !== "application/octet-stream")
+          ) {
+            const err = new Error(
+              `Unexpected content-type for card image: ${mime}`
+            );
+            err.retryable = false;
+            throw err;
+          }
+        }
+        const contentLengthHeader = res.headers?.get?.("content-length");
+        if (contentLengthHeader) {
+          const contentLength = Number(contentLengthHeader);
+          if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+            const err = new Error(
+              `Card image exceeds size limit (${contentLength} > ${maxBytes} bytes)`
+            );
+            err.retryable = false;
+            throw err;
+          }
+        }
+        const buffer = Buffer.from(await res.arrayBuffer());
+        if (!buffer.length) {
+          const err = new Error("Empty card image");
+          err.retryable = true;
+          throw err;
+        }
+        if (buffer.length > maxBytes) {
+          const err = new Error(
+            `Card image exceeds size limit (${buffer.length} > ${maxBytes} bytes)`
+          );
+          err.retryable = false;
+          throw err;
+        }
+        return buffer;
+      } catch (err) {
+        lastError = err;
+        const isRetryable =
+          err?.retryable !== false && err?.code !== "ERR_INVALID_URL";
+        if (!isRetryable || attempt >= maxAttempts) {
+          throw err;
+        }
+        const delayMs = baseDelayMs * 2 ** (attempt - 1);
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+      } finally {
+        clearTimeout(timer);
+      }
     }
-    return buffer;
+    throw lastError;
+  }
+
+  static async fetchCardImageBuffer(url, options = {}) {
+    const normalizedUrl = String(url || "").trim();
+    const bypassCache = options?.bypassCache === true || Boolean(options?.fetchImpl);
+
+    if (!bypassCache) {
+      const cached = this._getCachedCardImageBuffer(normalizedUrl);
+      if (cached) {
+        return cached;
+      }
+      const cachedFailure = this._getCachedCardImageFailure(normalizedUrl);
+      if (cachedFailure) {
+        throw cachedFailure;
+      }
+      const inFlight = this._cardImageInFlight.get(normalizedUrl);
+      if (inFlight) {
+        return await inFlight;
+      }
+    }
+
+    const fetchPromise = this._fetchCardImageBufferUncached(
+      normalizedUrl,
+      options
+    ).then(
+      (buffer) => {
+        if (!bypassCache) {
+          this._cardImageFailureCache.delete(normalizedUrl);
+          this._setCachedCardImageBuffer(normalizedUrl, buffer);
+        }
+        return buffer;
+      },
+      (err) => {
+        if (!bypassCache) {
+          this._setCachedCardImageFailure(normalizedUrl, err);
+        }
+        throw err;
+      }
+    );
+
+    if (!bypassCache) {
+      this._cardImageInFlight.set(normalizedUrl, fetchPromise);
+    }
+
+    try {
+      return await fetchPromise;
+    } finally {
+      if (!bypassCache && this._cardImageInFlight.get(normalizedUrl) === fetchPromise) {
+        this._cardImageInFlight.delete(normalizedUrl);
+      }
+    }
   }
 
   // Public card replies should attach the original image as a Discord file.
@@ -1025,6 +1566,209 @@ class GameFormatter {
       console.error('Failed to attach card image; keeping URL embed.', error);
     }
     return { embed, files };
+  }
+
+  static async buildOneCardReply(cardObj, options = {}) {
+    const {
+      cardRevealStyle,
+      useMediaGallery,
+      headerText = null,
+      isEphemeral = false,
+      color = STATUS_ACCENT_COLOR,
+    } = options;
+
+    if (
+      this.canRenderCardsAsMediaGallery([cardObj], {
+        cardRevealStyle,
+        useMediaGallery,
+      })
+    ) {
+      try {
+        const { gallery, files } = await this.buildCardRevealMediaGallery([cardObj]);
+        const display = this._normalizeCardForDisplay(cardObj);
+        const shortName = this.cardShortName(display);
+        const parts = [];
+        if (headerText) parts.push(headerText);
+        parts.push(`### ${shortName}`);
+        if (display.description.length > 0) {
+          parts.push(display.description);
+        }
+        const text = DiscordV2.truncateText(
+          parts.join("\n"),
+          DiscordV2.MAX_V2_TEXT_CHARS
+        );
+        const container = new ContainerBuilder()
+          .setAccentColor(resolveAccentColorInt(color))
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(text))
+          .addMediaGalleryComponents(gallery);
+
+        return {
+          components: [container],
+          files,
+          flags: this._v2Flags(isEphemeral),
+        };
+      } catch (error) {
+        console.error("Failed to fetch card image for MediaGallery; falling back to classic renderer.", error);
+      }
+    }
+
+    const cardMedia = await this.oneCardReplyParts(cardObj);
+    const payload = {
+      embeds: [cardMedia.embed],
+    };
+    if (headerText) {
+      payload.content = headerText;
+    }
+    if (cardMedia.files.length > 0) {
+      payload.files = [...cardMedia.files];
+    }
+    if (isEphemeral) {
+      payload.flags = MessageFlags.Ephemeral;
+    }
+    return payload;
+  }
+
+  static async buildMultiCardReply(cardArry, title, options = {}) {
+    const {
+      cardRevealStyle,
+      useMediaGallery,
+      headerText = null,
+      isEphemeral = false,
+      color = STATUS_ACCENT_COLOR,
+    } = options;
+
+    if (
+      this.canRenderCardsAsMediaGallery(cardArry, {
+        cardRevealStyle,
+        useMediaGallery,
+      })
+    ) {
+      try {
+        const { gallery, files } = await this.buildCardRevealMediaGallery(cardArry);
+        const heading = headerText ? `${headerText}\n### ${title}` : `### ${title}`;
+        const cardLines = cardArry.map((card) => {
+          const display = this._normalizeCardForDisplay(card);
+          return display.description.length > 0
+            ? `• ${this.cardLongName(display)} - ${display.description}`
+            : `• ${this.cardLongName(display)}`;
+        });
+
+        const truncatedHeading = DiscordV2.truncateText(
+          heading,
+          Math.min(500, DiscordV2.MAX_V2_TEXT_CHARS)
+        );
+        const remainingBudget = Math.max(
+          0,
+          DiscordV2.MAX_V2_TEXT_CHARS - truncatedHeading.length - 1
+        );
+        const listText = DiscordV2.truncateLines(cardLines, remainingBudget);
+        const content = listText ? `${truncatedHeading}\n${listText}` : truncatedHeading;
+
+        const container = new ContainerBuilder()
+          .setAccentColor(resolveAccentColorInt(color))
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))
+          .addMediaGalleryComponents(gallery);
+
+        return {
+          components: [container],
+          files,
+          flags: this._v2Flags(isEphemeral),
+        };
+      } catch (error) {
+        console.error("Failed to fetch card images for MediaGallery; falling back to classic renderer.", error);
+      }
+    }
+
+    const [embeds, attachments] = await this.multiCard(cardArry, title);
+    if (embeds.length === 0 && attachments.length === 0 && !headerText) {
+      return null;
+    }
+    const payload = {
+      embeds: [...embeds],
+    };
+    if (headerText) {
+      payload.content = headerText;
+    }
+    if (attachments.length > 0) {
+      payload.files = [...attachments];
+    }
+    if (isEphemeral) {
+      payload.flags = MessageFlags.Ephemeral;
+    }
+    return payload;
+  }
+
+  static async buildCardZoneReply(cardArray, options = {}) {
+    const {
+      title = "Cards",
+      description = null,
+      fieldTitle = "Cards",
+      attachmentPrefix = "CardZone",
+      color = STATUS_ACCENT_COLOR,
+      cardRevealStyle,
+      useMediaGallery,
+      isEphemeral = false,
+    } = options;
+
+    if (
+      this.canRenderCardsAsMediaGallery(cardArray, {
+        cardRevealStyle,
+        useMediaGallery,
+      })
+    ) {
+      try {
+        const { gallery, files } = await this.buildCardRevealMediaGallery(cardArray);
+        const headerParts = [`### ${title}`];
+        if (description) headerParts.push(description);
+        const header = DiscordV2.truncateText(
+          headerParts.join("\n"),
+          Math.min(500, DiscordV2.MAX_V2_TEXT_CHARS)
+        );
+        const cardLines = cardArray.map((card) => this.cardHandLine(card));
+        const remainingBudget = Math.max(
+          0,
+          DiscordV2.MAX_V2_TEXT_CHARS - header.length - 1
+        );
+        const listText = DiscordV2.truncateLines(cardLines, remainingBudget);
+        const content = listText ? `${header}\n${listText}` : header;
+
+        const container = new ContainerBuilder()
+          .setAccentColor(resolveAccentColorInt(color))
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))
+          .addMediaGalleryComponents(gallery);
+
+        return {
+          components: [container],
+          files,
+          flags: this._v2Flags(isEphemeral),
+        };
+      } catch (error) {
+        console.error("Failed to fetch card images for MediaGallery; falling back to classic renderer.", error);
+      }
+    }
+
+    const embed = new EmbedBuilder()
+      .setColor(resolveEmbedColor(color, STATUS_ACCENT_COLOR))
+      .setTitle(title);
+    if (description) {
+      embed.setDescription(description);
+    }
+    const attachment = await this.genericCardZoneDisplay(
+      cardArray,
+      embed,
+      fieldTitle,
+      attachmentPrefix
+    );
+    const payload = {
+      embeds: [embed],
+    };
+    if (attachment) {
+      payload.files = [attachment];
+    }
+    if (isEphemeral) {
+      payload.flags = MessageFlags.Ephemeral;
+    }
+    return payload;
   }
 
   static async multiCard(cardArry, title) {

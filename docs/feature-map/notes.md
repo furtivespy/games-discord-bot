@@ -25,7 +25,7 @@ BoardGameGeek lookup by name, with autocomplete.
 
 Deck, hand, draft, pile, play area, game board and deck-builder actions for the channel's game.
 
-When `hiddenInfo` is `deck` or `all`, draw and discard counts of 0 or 1 stay visible; only 2+ become `?`, because empty vs one card is easy to see (FUR-274). `/cards hand play|discard|show` ack Discord before they persist, so a failed defer does not save; visual inspect PLAY / DISCARD / SHOW on your own hand cards reuse those same mutations (FUR-271). Dragging a hand card onto another player, the game board, your play area, the table, a deck, or discard runs pass, play (with destination), return (always the card's origin deck), or discard (FUR-281). Custom deck-back URLs are format-only at save (http(s), no fetch); a 404 or non-image keeps the default back in visual mode (FUR-240). `/cards trick collect|summary|endround|undo|setup` tracks face-down won tricks per player and round from the game board (or `source:playareas`), reusing `modules/gameLogic/tricks.js` for both slash commands and visual mode's Collect trick / Undo buttons (FUR-361).
+When `hiddenInfo` is `deck` or `all`, draw and discard counts of 0 or 1 stay visible; only 2+ become `?`, because empty vs one card is easy to see (FUR-274). `/cards hand play|discard|show` ack Discord before they persist, so a failed defer does not save; visual inspect PLAY / DISCARD / SHOW on your own hand cards reuse those same mutations (FUR-271). Dragging a hand card onto another player, the game board, your play area, the table, a deck, or discard runs pass, play (with destination), return (always the card's origin deck), or discard (FUR-281). Custom deck-back URLs are format-only at save (http(s), no fetch); a 404 or non-image keeps the default back in visual mode (FUR-240). `/cards trick collect|summary|endround|undo|setup` tracks face-down won tricks per player and round from the game board (or `source:playareas`), reusing `modules/gameLogic/tricks.js` for both slash commands and visual mode's Collect trick / Undo buttons (FUR-361). Users who enable Native Media Gallery via `/preferences card-reveals` render eligible card reveals (≤10 URL-backed cards in `/cards hand view`, `show`, `showall`, `gameboard view`, `pile view`, `pile peek`, and updated play areas) with Components V2 `MediaGalleryBuilder` instead of server-side `canvas` stitching, falling back automatically for >10 cards, text-only cards, or classic preference (FUR-402).
 
 - Seed: an active game with at least one deck (`createDeck`) and players (`createPlayer`). Most subcommands read the deck named by the optional `deck` option and default to the only deck.
 - Reach: `scripts/control-fixtures/cards-draw.js` runs `/cards deck draw` then `/cards deck peek`. Hand actions such as `/cards hand play` need cards in the player's `hands.main`. Interactive pickers (select menus, buttons) show up as component rows in the output; clicking them is not simulated.
@@ -121,6 +121,13 @@ Manage players in a game: add, remove, set first, custom turn order (`order`), c
 
 - Seed: an active game.
 - Reach: `session.run("players", { subcommand: "score", strings: { score: "3" } })` and read `session.game.players`. `score` is a string option. Custom turn order: `session.run("players", { subcommand: "order", users: { first, second } })` (`test/player-order.test.js`). Bulk edit: `scoreall` modal submit (`test/modal-collector.test.js`). Visual Edit Scores and Edit Order reuse `applyPlayerScores` and `setPlayerOrder`.
+
+## /preferences
+
+Personal per-user display preferences stored in `client.userPreferences` (`show`, `card-reveals` toggling between Native Media Gallery Components V2 and Classic Stitched Image PNG, defaulting to classic image) (FUR-402).
+
+- Seed: none; reads and writes `client.userPreferences` keyed by `interaction.user.id`.
+- Reach: `clientExtras: { userPreferences: ctx.stubs.mapStore() }`, then `ctx.run("preferences", { subcommand: "card-reveals", strings: { style: "gallery" } })` and `ctx.run("preferences", { subcommand: "show" })`; covered by `test/card-reveal-gallery.test.js`. Real Discord Components V2 MediaGallery zoom rendering is for human/QA verification.
 
 ## /releasenotes
 

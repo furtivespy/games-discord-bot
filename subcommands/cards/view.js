@@ -1,6 +1,7 @@
 const GameHelper = require('../../modules/GlobalGameHelper')
 const { find } = require('lodash')
 const Formatter = require('../../modules/GameFormatter')
+const UserPreferences = require('../../modules/UserPreferences')
 const { MessageFlags } = require('discord.js')
 
 class View {
@@ -21,12 +22,19 @@ class View {
             return
         }
 
-        var handInfo = await Formatter.playerSecretHandAndImages(gameData, player)
+        const cardRevealStyle = UserPreferences.getCardRevealStyle(client, interaction.user.id)
+        var handInfo = await Formatter.playerSecretHandAndImages(gameData, player, {
+            cardRevealStyle,
+        })
 
         // The block that added Play Area information directly to the hand embed or created a new one
         // has been removed. playerSecretHandAndImages now handles returning a distinct embed for the play area.
 
-        if (handInfo.attachments.length >0){
+        if (handInfo.isV2) {
+            await interaction.editReply(
+                Formatter.handInfoToReplyPayload(handInfo, { isEphemeral: true })
+            )
+        } else if (handInfo.attachments.length >0){
             await interaction.editReply({ 
                 embeds: handInfo.embeds, // Use potentially modified embeds array
                 files: [...handInfo.attachments]})  

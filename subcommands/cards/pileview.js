@@ -1,5 +1,6 @@
 const GameHelper = require('../../modules/GlobalGameHelper')
 const Formatter = require('../../modules/GameFormatter')
+const UserPreferences = require('../../modules/UserPreferences')
 
 class PileView {
     async execute(interaction, client) {
@@ -39,14 +40,21 @@ class PileView {
             return
         }
 
+        const cardRevealStyle = UserPreferences.getCardRevealStyle(client, interaction.user.id)
         const [, followup] = await Promise.all([
             interaction.editReply({ 
                 content: `${interaction.member.displayName} is viewing ${pile.name} (${pile.cards.length} cards)`
             }),
-            Formatter.multiCard(pile.cards, `All Cards in ${pile.name}`)
+            Formatter.buildMultiCardReply(
+                pile.cards,
+                `All Cards in ${pile.name}`,
+                { cardRevealStyle }
+            )
         ]);
 
-        await Formatter.followUpCardDisplay(interaction, followup)
+        if (followup) {
+            await interaction.followUp(followup)
+        }
     }
 }
 
