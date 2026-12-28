@@ -38,12 +38,34 @@ async function runTracingChild(env, source) {
   return { stdout, stderr, output: `${stdout}\n${stderr}`, exitCode };
 }
 
-const STUB_HONEYCOMB_FETCH = `
+const STUB_HONEYCOMB = `
 globalThis.fetch = async () => new Response(JSON.stringify({ error: "Unknown API key" }), {
   status: 401,
   headers: { "content-type": "application/json" },
 });
+const { OTLPTraceExporter } = require("@opentelemetry/exporter-trace-otlp-http");
+OTLPTraceExporter.prototype.export = (_spans, resultCallback) => resultCallback({ code: 0 });
 `;
+
+function flushAndExitScript(onFlushed = "") {
+  return `
+const { trace: _trace } = require("@opentelemetry/api");
+const _provider = _trace.getTracerProvider().getDelegate();
+_provider
+  .forceFlush()
+  .then(() => _provider.shutdown())
+  .then(
+    () => {
+      ${onFlushed}
+      process.exit(0);
+    },
+    (err) => {
+      console.error(err);
+      process.exit(1);
+    }
+  );
+`;
+}
 
 describe("OpenTelemetry 0.303 packages", () => {
   test("resolved versions match FUR-383", () => {
@@ -100,12 +122,9 @@ describe("tracing.js startup", () => {
   test("starts the SDK when a key is set", async () => {
     const { output, exitCode } = await runTracingChild(
       childEnv({ HONEYCOMB_API_KEY: "test-key-not-real" }),
-      `${STUB_HONEYCOMB_FETCH}
+      `${STUB_HONEYCOMB}
 require("./tracing");
-setTimeout(() => {
-  console.log("sdk-started-ok");
-  process.exit(0);
-}, 200);
+${flushAndExitScript('console.log("sdk-started-ok");')}
 `
     );
     expect(exitCode).toBe(0);
@@ -120,13 +139,13 @@ setTimeout(() => {
         HONEYCOMB_API_KEY: "test-key-not-real",
         OTEL_DEBUG_SPANS: "true",
       }),
-      `${STUB_HONEYCOMB_FETCH}
+      `${STUB_HONEYCOMB}
 require("./tracing");
 const { trace } = require("@opentelemetry/api");
 const span = trace.getTracer("fur-159-test").startSpan("fur-159.console-span");
 span.setAttribute("verification", true);
 span.end();
-setTimeout(() => process.exit(0), 200);
+${flushAndExitScript()}
 `
     );
     expect(exitCode).toBe(0);
@@ -142,12 +161,12 @@ setTimeout(() => process.exit(0), 200);
         HONEYCOMB_API_KEY: "test-key-not-real",
         OTEL_DEBUG_SPANS: "true",
       }),
-      `${STUB_HONEYCOMB_FETCH}
+      `${STUB_HONEYCOMB}
 require("./tracing");
 const { trace } = require("@opentelemetry/api");
 const span = trace.getTracer("fur-214-test").startSpan("fur-214.resource-span");
 span.end();
-setTimeout(() => process.exit(0), 200);
+${flushAndExitScript()}
 `
     );
     expect(exitCode).toBe(0);
