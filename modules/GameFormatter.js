@@ -26,11 +26,13 @@ const MAX_ACTION_BANNER_CHARS = 600;
 const MAX_ADDITIONAL_EMBED_TEXT_CHARS = 800;
 const MAX_MEDIA_GALLERY_CARDS = 10;
 const MAX_GALLERY_TOTAL_BYTES = 8 * 1024 * 1024;
-const CARD_IMAGE_FETCH_TIMEOUT_MS = 8_000;
-const CARD_IMAGE_FETCH_MAX_ATTEMPTS = 4;
+const MAX_SINGLE_CARD_IMAGE_BYTES = MAX_GALLERY_TOTAL_BYTES;
+const CARD_IMAGE_FETCH_TIMEOUT_MS = 5_000;
+const CARD_IMAGE_FETCH_MAX_ATTEMPTS = 3;
 const CARD_IMAGE_FETCH_BASE_DELAY_MS = 150;
 const CARD_IMAGE_FETCH_CONCURRENCY = 2;
 const CARD_IMAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const CARD_IMAGE_FAILURE_CACHE_TTL_MS = 15 * 1000;
 const CARD_IMAGE_CACHE_MAX_ENTRIES = 64;
 const CARD_IMAGE_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 
@@ -506,21 +508,47 @@ class GameFormatter {
 
   static MAX_MEDIA_GALLERY_CARDS = MAX_MEDIA_GALLERY_CARDS;
   static MAX_GALLERY_TOTAL_BYTES = MAX_GALLERY_TOTAL_BYTES;
+  static MAX_SINGLE_CARD_IMAGE_BYTES = MAX_SINGLE_CARD_IMAGE_BYTES;
   static CARD_IMAGE_FETCH_TIMEOUT_MS = CARD_IMAGE_FETCH_TIMEOUT_MS;
   static CARD_IMAGE_FETCH_MAX_ATTEMPTS = CARD_IMAGE_FETCH_MAX_ATTEMPTS;
   static CARD_IMAGE_FETCH_BASE_DELAY_MS = CARD_IMAGE_FETCH_BASE_DELAY_MS;
   static CARD_IMAGE_FETCH_CONCURRENCY = CARD_IMAGE_FETCH_CONCURRENCY;
   static CARD_IMAGE_CACHE_TTL_MS = CARD_IMAGE_CACHE_TTL_MS;
+  static CARD_IMAGE_FAILURE_CACHE_TTL_MS = CARD_IMAGE_FAILURE_CACHE_TTL_MS;
   static CARD_IMAGE_CACHE_MAX_ENTRIES = CARD_IMAGE_CACHE_MAX_ENTRIES;
   static CARD_IMAGE_CACHE_MAX_BYTES = CARD_IMAGE_CACHE_MAX_BYTES;
   static _cardImageCache = new Map();
   static _cardImageCacheBytes = 0;
+  static _cardImageFailureCache = new Map();
   static _cardImageInFlight = new Map();
 
   static clearCardImageCache() {
     this._cardImageCache.clear();
     this._cardImageCacheBytes = 0;
+    this._cardImageFailureCache.clear();
     this._cardImageInFlight.clear();
+  }
+
+  static _getCachedCardImageFailure(url) {
+    const entry = this._cardImageFailureCache.get(url);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this._cardImageFailureCache.delete(url);
+      return null;
+    }
+    return entry.error;
+  }
+
+  static _setCachedCardImageFailure(url, error) {
+    this._cardImageFailureCache.set(url, {
+      error,
+      expiresAt: Date.now() + this.CARD_IMAGE_FAILURE_CACHE_TTL_MS,
+    });
+    while (this._cardImageFailureCache.size > this.CARD_IMAGE_CACHE_MAX_ENTRIES) {
+      const oldestKey = this._cardImageFailureCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this._cardImageFailureCache.delete(oldestKey);
+    }
   }
 
   static _getCachedCardImageBuffer(url) {
@@ -539,7 +567,7 @@ class GameFormatter {
 
   static _setCachedCardImageBuffer(url, buffer) {
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) return;
-    if (buffer.length > Math.floor(this.CARD_IMAGE_CACHE_MAX_BYTES / 2)) {
+    if (buffer.length > this.MAX_SINGLE_CARD_IMAGE_BYTES) {
       return;
     }
     const existing = this._cardImageCache.get(url);
@@ -573,10 +601,16 @@ class GameFormatter {
     if (items.length === 0) return results;
     const limit = Math.max(1, Math.min(concurrency, items.length));
     let nextIndex = 0;
+    let aborted = false;
     const runners = Array.from({ length: limit }, async () => {
-      while (nextIndex < items.length) {
+      while (!aborted && nextIndex < items.length) {
         const current = nextIndex++;
-        results[current] = await worker(items[current], current);
+        try {
+          results[current] = await worker(items[current], current);
+        } catch (err) {
+          aborted = true;
+          throw err;
+        }
       }
     });
     await Promise.all(runners);
@@ -627,23 +661,26 @@ class GameFormatter {
   }
 
   static async buildCardRevealMediaGallery(cards, startIndex = 0) {
+    let totalBytes = 0;
     const buffers = await this._mapWithConcurrency(
       cards,
       this.CARD_IMAGE_FETCH_CONCURRENCY,
-      (card) => this.fetchCardImageBuffer(String(card.url).trim())
+      async (card) => {
+        const buffer = await this.fetchCardImageBuffer(String(card.url).trim());
+        totalBytes += buffer.length;
+        if (totalBytes > this.MAX_GALLERY_TOTAL_BYTES) {
+          throw new Error(
+            `Aggregate card image size (${totalBytes} bytes) exceeds MediaGallery limit (${this.MAX_GALLERY_TOTAL_BYTES} bytes)`
+          );
+        }
+        return buffer;
+      }
     );
-    let totalBytes = 0;
     const gallery = new MediaGalleryBuilder();
     const files = [];
     for (let i = 0; i < cards.length; i++) {
       const card = cards[i];
       const buffer = buffers[i];
-      totalBytes += buffer.length;
-      if (totalBytes > this.MAX_GALLERY_TOTAL_BYTES) {
-        throw new Error(
-          `Aggregate card image size (${totalBytes} bytes) exceeds MediaGallery limit (${this.MAX_GALLERY_TOTAL_BYTES} bytes)`
-        );
-      }
       const display = this._normalizeCardForDisplay(card);
       const fileName = this._galleryAttachmentName(card, startIndex + i);
       files.push(new AttachmentBuilder(buffer, { name: fileName }));
@@ -1359,6 +1396,12 @@ class GameFormatter {
   }
 
   static async _fetchCardImageBufferUncached(url, options = {}) {
+    if (!DiscordV2.isHttpUrl(url)) {
+      const err = new Error(`Invalid card image URL: ${url}`);
+      err.retryable = false;
+      throw err;
+    }
+
     const maxAttempts = Math.max(
       1,
       Number(options.maxAttempts ?? this.CARD_IMAGE_FETCH_MAX_ATTEMPTS) || 1
@@ -1371,6 +1414,11 @@ class GameFormatter {
     const baseDelayMs = Math.max(
       0,
       Number(options.baseDelayMs ?? this.CARD_IMAGE_FETCH_BASE_DELAY_MS)
+    );
+    const maxBytes = Math.max(
+      1,
+      Number(options.maxBytes ?? this.MAX_SINGLE_CARD_IMAGE_BYTES) ||
+        MAX_SINGLE_CARD_IMAGE_BYTES
     );
     const fetchImpl = options.fetchImpl || fetch;
 
@@ -1390,9 +1438,23 @@ class GameFormatter {
         const contentType = res.headers?.get?.("content-type");
         if (typeof contentType === "string" && contentType.trim().length > 0) {
           const mime = contentType.split(";")[0].trim().toLowerCase();
-          if (!mime.startsWith("image/") && mime !== "application/octet-stream") {
+          if (
+            mime === "image/svg+xml" ||
+            (!mime.startsWith("image/") && mime !== "application/octet-stream")
+          ) {
             const err = new Error(
               `Unexpected content-type for card image: ${mime}`
+            );
+            err.retryable = false;
+            throw err;
+          }
+        }
+        const contentLengthHeader = res.headers?.get?.("content-length");
+        if (contentLengthHeader) {
+          const contentLength = Number(contentLengthHeader);
+          if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+            const err = new Error(
+              `Card image exceeds size limit (${contentLength} > ${maxBytes} bytes)`
             );
             err.retryable = false;
             throw err;
@@ -1404,10 +1466,18 @@ class GameFormatter {
           err.retryable = true;
           throw err;
         }
+        if (buffer.length > maxBytes) {
+          const err = new Error(
+            `Card image exceeds size limit (${buffer.length} > ${maxBytes} bytes)`
+          );
+          err.retryable = false;
+          throw err;
+        }
         return buffer;
       } catch (err) {
         lastError = err;
-        const isRetryable = err?.retryable !== false;
+        const isRetryable =
+          err?.retryable !== false && err?.code !== "ERR_INVALID_URL";
         if (!isRetryable || attempt >= maxAttempts) {
           throw err;
         }
@@ -1431,6 +1501,10 @@ class GameFormatter {
       if (cached) {
         return cached;
       }
+      const cachedFailure = this._getCachedCardImageFailure(normalizedUrl);
+      if (cachedFailure) {
+        throw cachedFailure;
+      }
       const inFlight = this._cardImageInFlight.get(normalizedUrl);
       if (inFlight) {
         return await inFlight;
@@ -1440,12 +1514,21 @@ class GameFormatter {
     const fetchPromise = this._fetchCardImageBufferUncached(
       normalizedUrl,
       options
-    ).then((buffer) => {
-      if (!bypassCache) {
-        this._setCachedCardImageBuffer(normalizedUrl, buffer);
+    ).then(
+      (buffer) => {
+        if (!bypassCache) {
+          this._cardImageFailureCache.delete(normalizedUrl);
+          this._setCachedCardImageBuffer(normalizedUrl, buffer);
+        }
+        return buffer;
+      },
+      (err) => {
+        if (!bypassCache) {
+          this._setCachedCardImageFailure(normalizedUrl, err);
+        }
+        throw err;
       }
-      return buffer;
-    });
+    );
 
     if (!bypassCache) {
       this._cardImageInFlight.set(normalizedUrl, fetchPromise);

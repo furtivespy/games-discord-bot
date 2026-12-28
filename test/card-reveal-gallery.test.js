@@ -975,10 +975,81 @@ describe("GameFormatter card image fetch resilience, caching & limits", () => {
       expect(reply.files).toHaveLength(1);
       // card-1 succeeded on retry during gallery attempt (2 calls) and was served from cache during classic fallback (still 2 calls)
       expect(callsByUrl.get("https://example.com/cards/card-1.png")).toBe(2);
-      // card-2 failed fast with 404 during gallery attempt (1 call) and once in classic fallback (2 calls total, no retries)
-      expect(callsByUrl.get("https://example.com/cards/card-2.png")).toBe(2);
+      // card-2 failed fast with 404 during gallery attempt (1 call) and hit negative cache in classic fallback (still 1 call)
+      expect(callsByUrl.get("https://example.com/cards/card-2.png")).toBe(1);
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  test("fetchCardImageBuffer rejects oversized Content-Length, SVG, and invalid URLs without retrying, and _mapWithConcurrency stops on first error", async () => {
+    let oversizedCalls = 0;
+    await expect(
+      GameFormatter.fetchCardImageBuffer("https://example.com/cards/huge.png", {
+        baseDelayMs: 0,
+        maxAttempts: 3,
+        fetchImpl: async () => {
+          oversizedCalls += 1;
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({
+              "content-type": "image/png",
+              "content-length": String(GameFormatter.MAX_SINGLE_CARD_IMAGE_BYTES + 1),
+            }),
+            arrayBuffer: async () => {
+              throw new Error("should not buffer oversized response");
+            },
+          };
+        },
+      })
+    ).rejects.toThrow(/exceeds size limit/);
+    expect(oversizedCalls).toBe(1);
+
+    let svgCalls = 0;
+    await expect(
+      GameFormatter.fetchCardImageBuffer("https://example.com/cards/vector.svg", {
+        baseDelayMs: 0,
+        maxAttempts: 3,
+        fetchImpl: async () => {
+          svgCalls += 1;
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "image/svg+xml" }),
+            arrayBuffer: async () => Buffer.from("<svg/>"),
+          };
+        },
+      })
+    ).rejects.toThrow(/Unexpected content-type/);
+    expect(svgCalls).toBe(1);
+
+    let invalidUrlCalls = 0;
+    await expect(
+      GameFormatter.fetchCardImageBuffer("not-a-url", {
+        baseDelayMs: 0,
+        maxAttempts: 3,
+        fetchImpl: async () => {
+          invalidUrlCalls += 1;
+          return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from("x") };
+        },
+      })
+    ).rejects.toThrow(/Invalid card image URL/);
+    expect(invalidUrlCalls).toBe(0);
+
+    // _mapWithConcurrency stops pulling remaining items once a worker rejects
+    const started = [];
+    await expect(
+      GameFormatter._mapWithConcurrency([0, 1, 2, 3, 4, 5], 2, async (item) => {
+        started.push(item);
+        if (item === 0) {
+          throw new Error("boom");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return item;
+      })
+    ).rejects.toThrow(/boom/);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(started).toEqual([0, 1]);
   });
 });
