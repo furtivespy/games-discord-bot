@@ -25,6 +25,14 @@ const STATUS_ACCENT_COLOR = 13502711;
 const MAX_ACTION_BANNER_CHARS = 600;
 const MAX_ADDITIONAL_EMBED_TEXT_CHARS = 800;
 const MAX_MEDIA_GALLERY_CARDS = 10;
+const MAX_GALLERY_TOTAL_BYTES = 8 * 1024 * 1024;
+const CARD_IMAGE_FETCH_TIMEOUT_MS = 8_000;
+const CARD_IMAGE_FETCH_MAX_ATTEMPTS = 4;
+const CARD_IMAGE_FETCH_BASE_DELAY_MS = 150;
+const CARD_IMAGE_FETCH_CONCURRENCY = 2;
+const CARD_IMAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const CARD_IMAGE_CACHE_MAX_ENTRIES = 64;
+const CARD_IMAGE_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 
 /**
  * Resolves a player color string to a format safe for Discord.js setColor().
@@ -497,6 +505,83 @@ class GameFormatter {
   }
 
   static MAX_MEDIA_GALLERY_CARDS = MAX_MEDIA_GALLERY_CARDS;
+  static MAX_GALLERY_TOTAL_BYTES = MAX_GALLERY_TOTAL_BYTES;
+  static CARD_IMAGE_FETCH_TIMEOUT_MS = CARD_IMAGE_FETCH_TIMEOUT_MS;
+  static CARD_IMAGE_FETCH_MAX_ATTEMPTS = CARD_IMAGE_FETCH_MAX_ATTEMPTS;
+  static CARD_IMAGE_FETCH_BASE_DELAY_MS = CARD_IMAGE_FETCH_BASE_DELAY_MS;
+  static CARD_IMAGE_FETCH_CONCURRENCY = CARD_IMAGE_FETCH_CONCURRENCY;
+  static CARD_IMAGE_CACHE_TTL_MS = CARD_IMAGE_CACHE_TTL_MS;
+  static CARD_IMAGE_CACHE_MAX_ENTRIES = CARD_IMAGE_CACHE_MAX_ENTRIES;
+  static CARD_IMAGE_CACHE_MAX_BYTES = CARD_IMAGE_CACHE_MAX_BYTES;
+  static _cardImageCache = new Map();
+  static _cardImageCacheBytes = 0;
+  static _cardImageInFlight = new Map();
+
+  static clearCardImageCache() {
+    this._cardImageCache.clear();
+    this._cardImageCacheBytes = 0;
+    this._cardImageInFlight.clear();
+  }
+
+  static _getCachedCardImageBuffer(url) {
+    const entry = this._cardImageCache.get(url);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this._cardImageCache.delete(url);
+      this._cardImageCacheBytes = Math.max(0, this._cardImageCacheBytes - entry.size);
+      return null;
+    }
+    // Refresh LRU position
+    this._cardImageCache.delete(url);
+    this._cardImageCache.set(url, entry);
+    return entry.buffer;
+  }
+
+  static _setCachedCardImageBuffer(url, buffer) {
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) return;
+    if (buffer.length > Math.floor(this.CARD_IMAGE_CACHE_MAX_BYTES / 2)) {
+      return;
+    }
+    const existing = this._cardImageCache.get(url);
+    if (existing) {
+      this._cardImageCache.delete(url);
+      this._cardImageCacheBytes = Math.max(0, this._cardImageCacheBytes - existing.size);
+    }
+    this._cardImageCache.set(url, {
+      buffer,
+      size: buffer.length,
+      expiresAt: Date.now() + this.CARD_IMAGE_CACHE_TTL_MS,
+    });
+    this._cardImageCacheBytes += buffer.length;
+
+    while (
+      this._cardImageCache.size > this.CARD_IMAGE_CACHE_MAX_ENTRIES ||
+      this._cardImageCacheBytes > this.CARD_IMAGE_CACHE_MAX_BYTES
+    ) {
+      const oldestKey = this._cardImageCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this._cardImageCache.get(oldestKey);
+      this._cardImageCache.delete(oldestKey);
+      if (oldest) {
+        this._cardImageCacheBytes = Math.max(0, this._cardImageCacheBytes - oldest.size);
+      }
+    }
+  }
+
+  static async _mapWithConcurrency(items, concurrency, worker) {
+    const results = new Array(items.length);
+    if (items.length === 0) return results;
+    const limit = Math.max(1, Math.min(concurrency, items.length));
+    let nextIndex = 0;
+    const runners = Array.from({ length: limit }, async () => {
+      while (nextIndex < items.length) {
+        const current = nextIndex++;
+        results[current] = await worker(items[current], current);
+      }
+    });
+    await Promise.all(runners);
+    return results;
+  }
 
   static _v2Flags(ephemeral = false) {
     return ephemeral
@@ -542,23 +627,33 @@ class GameFormatter {
   }
 
   static async buildCardRevealMediaGallery(cards, startIndex = 0) {
-    const buffers = await Promise.all(
-      cards.map((card) => this.fetchCardImageBuffer(String(card.url).trim()))
+    const buffers = await this._mapWithConcurrency(
+      cards,
+      this.CARD_IMAGE_FETCH_CONCURRENCY,
+      (card) => this.fetchCardImageBuffer(String(card.url).trim())
     );
+    let totalBytes = 0;
     const gallery = new MediaGalleryBuilder();
     const files = [];
     for (let i = 0; i < cards.length; i++) {
       const card = cards[i];
+      const buffer = buffers[i];
+      totalBytes += buffer.length;
+      if (totalBytes > this.MAX_GALLERY_TOTAL_BYTES) {
+        throw new Error(
+          `Aggregate card image size (${totalBytes} bytes) exceeds MediaGallery limit (${this.MAX_GALLERY_TOTAL_BYTES} bytes)`
+        );
+      }
       const display = this._normalizeCardForDisplay(card);
       const fileName = this._galleryAttachmentName(card, startIndex + i);
-      files.push(new AttachmentBuilder(buffers[i], { name: fileName }));
+      files.push(new AttachmentBuilder(buffer, { name: fileName }));
       gallery.addItems(
         new MediaGalleryItemBuilder()
           .setURL(`attachment://${fileName}`)
           .setDescription(DiscordV2.truncateText(this.cardLongName(display), 1024))
       );
     }
-    return { gallery, files };
+    return { gallery, files, totalBytes };
   }
 
   static handInfoToReplyPayload(handInfo, { isEphemeral = true } = {}) {
@@ -626,16 +721,26 @@ class GameFormatter {
       return null;
     }
 
-    let zoneGalleries;
+    const zoneGalleries = [];
+    let totalGalleryBytes = 0;
     try {
       let nextFileIndex = 0;
-      const galleryPromises = zones.map((zone) => {
-        if (zone.cards.length === 0) return Promise.resolve(null);
-        const startIdx = nextFileIndex;
+      for (const zone of zones) {
+        if (zone.cards.length === 0) {
+          zoneGalleries.push(null);
+          continue;
+        }
+        const galleryData = await this.buildCardRevealMediaGallery(
+          zone.cards,
+          nextFileIndex
+        );
         nextFileIndex += zone.cards.length;
-        return this.buildCardRevealMediaGallery(zone.cards, startIdx);
-      });
-      zoneGalleries = await Promise.all(galleryPromises);
+        totalGalleryBytes += galleryData.totalBytes || 0;
+        if (totalGalleryBytes > this.MAX_GALLERY_TOTAL_BYTES) {
+          return null;
+        }
+        zoneGalleries.push(galleryData);
+      }
     } catch (error) {
       console.error("Failed to fetch card images for MediaGallery; falling back to classic renderer.", error);
       return null;
@@ -882,14 +987,25 @@ class GameFormatter {
         const cardWidth = 200;
         const fallbackCardHeight = 280;
 
-        // Load images individually so a single failed/unreachable URL degrades to a
-        // placeholder instead of aborting the whole render (and the command with it).
-        const cardImages = await Promise.all(imgList.map(url =>
-          loadImage(url).catch(err => {
-            console.error(`Failed to load card image: ${url}`, err);
-            return null;
-          })
-        ));
+        // Load images with bounded concurrency and retry/cache via fetchCardImageBuffer
+        // for HTTP(S) URLs so transient host resets recover and a single failed URL
+        // degrades to a placeholder instead of aborting the whole render.
+        const cardImages = await this._mapWithConcurrency(
+          imgList,
+          this.CARD_IMAGE_FETCH_CONCURRENCY,
+          async (url) => {
+            try {
+              if (DiscordV2.isHttpUrl(url)) {
+                const buffer = await this.fetchCardImageBuffer(String(url).trim());
+                return await loadImage(buffer);
+              }
+              return await loadImage(url);
+            } catch (err) {
+              console.error(`Failed to load card image: ${url}`, err);
+              return null;
+            }
+          }
+        );
 
         // Layout pass: calculate row boundaries to determine final canvas height
         let rowstart = 0;
@@ -1242,16 +1358,106 @@ class GameFormatter {
     return newEmbed;
   }
 
-  static async fetchCardImageBuffer(url) {
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(`Failed to fetch card image: ${res.status}`);
+  static async _fetchCardImageBufferUncached(url, options = {}) {
+    const maxAttempts = Math.max(
+      1,
+      Number(options.maxAttempts ?? this.CARD_IMAGE_FETCH_MAX_ATTEMPTS) || 1
+    );
+    const timeoutMs = Math.max(
+      1,
+      Number(options.timeoutMs ?? this.CARD_IMAGE_FETCH_TIMEOUT_MS) ||
+        CARD_IMAGE_FETCH_TIMEOUT_MS
+    );
+    const baseDelayMs = Math.max(
+      0,
+      Number(options.baseDelayMs ?? this.CARD_IMAGE_FETCH_BASE_DELAY_MS)
+    );
+    const fetchImpl = options.fetchImpl || fetch;
+
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetchImpl(url, { signal: controller.signal });
+        if (!res.ok) {
+          const err = new Error(`Failed to fetch card image: ${res.status}`);
+          err.status = res.status;
+          err.retryable =
+            res.status === 408 || res.status === 429 || res.status >= 500;
+          throw err;
+        }
+        const contentType = res.headers?.get?.("content-type");
+        if (typeof contentType === "string" && contentType.trim().length > 0) {
+          const mime = contentType.split(";")[0].trim().toLowerCase();
+          if (!mime.startsWith("image/") && mime !== "application/octet-stream") {
+            const err = new Error(
+              `Unexpected content-type for card image: ${mime}`
+            );
+            err.retryable = false;
+            throw err;
+          }
+        }
+        const buffer = Buffer.from(await res.arrayBuffer());
+        if (!buffer.length) {
+          const err = new Error("Empty card image");
+          err.retryable = true;
+          throw err;
+        }
+        return buffer;
+      } catch (err) {
+        lastError = err;
+        const isRetryable = err?.retryable !== false;
+        if (!isRetryable || attempt >= maxAttempts) {
+          throw err;
+        }
+        const delayMs = baseDelayMs * 2 ** (attempt - 1);
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+      } finally {
+        clearTimeout(timer);
+      }
     }
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (!buffer.length) {
-      throw new Error('Empty card image');
+    throw lastError;
+  }
+
+  static async fetchCardImageBuffer(url, options = {}) {
+    const normalizedUrl = String(url || "").trim();
+    const bypassCache = options?.bypassCache === true || Boolean(options?.fetchImpl);
+
+    if (!bypassCache) {
+      const cached = this._getCachedCardImageBuffer(normalizedUrl);
+      if (cached) {
+        return cached;
+      }
+      const inFlight = this._cardImageInFlight.get(normalizedUrl);
+      if (inFlight) {
+        return await inFlight;
+      }
     }
-    return buffer;
+
+    const fetchPromise = this._fetchCardImageBufferUncached(
+      normalizedUrl,
+      options
+    ).then((buffer) => {
+      if (!bypassCache) {
+        this._setCachedCardImageBuffer(normalizedUrl, buffer);
+      }
+      return buffer;
+    });
+
+    if (!bypassCache) {
+      this._cardImageInFlight.set(normalizedUrl, fetchPromise);
+    }
+
+    try {
+      return await fetchPromise;
+    } finally {
+      if (!bypassCache && this._cardImageInFlight.get(normalizedUrl) === fetchPromise) {
+        this._cardImageInFlight.delete(normalizedUrl);
+      }
+    }
   }
 
   // Public card replies should attach the original image as a Discord file.

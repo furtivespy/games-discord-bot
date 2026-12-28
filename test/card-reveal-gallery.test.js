@@ -780,3 +780,205 @@ describe("/cards commands with user preference toggle", () => {
     expect(stitchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("GameFormatter card image fetch resilience, caching & limits", () => {
+  const spies = [];
+
+  afterEach(() => {
+    while (spies.length > 0) {
+      spies.pop().mockRestore();
+    }
+    GameFormatter.clearCardImageCache();
+  });
+
+  test("fetchCardImageBuffer retries transient ECONNRESET and 5xx errors before succeeding", async () => {
+    let attempts = 0;
+    const fakeFetch = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        const err = new Error("socket hang up");
+        err.code = "ECONNRESET";
+        throw err;
+      }
+      if (attempts === 2) {
+        return {
+          ok: false,
+          status: 503,
+          headers: new Headers({ "content-type": "text/plain" }),
+          arrayBuffer: async () => new ArrayBuffer(0),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "image/png" }),
+        arrayBuffer: async () => Uint8Array.from([137, 80, 78, 71]).buffer,
+      };
+    };
+
+    const buf = await GameFormatter.fetchCardImageBuffer(
+      "https://example.com/cards/brass-1.png",
+      { fetchImpl: fakeFetch, baseDelayMs: 0, maxAttempts: 4 }
+    );
+    expect(attempts).toBe(3);
+    expect(Buffer.isBuffer(buf)).toBe(true);
+    expect(buf.length).toBe(4);
+  });
+
+  test("fetchCardImageBuffer fails fast on 404 and non-image content-type without retrying", async () => {
+    let notFoundAttempts = 0;
+    await expect(
+      GameFormatter.fetchCardImageBuffer("https://example.com/cards/missing.png", {
+        baseDelayMs: 0,
+        maxAttempts: 4,
+        fetchImpl: async () => {
+          notFoundAttempts += 1;
+          return {
+            ok: false,
+            status: 404,
+            headers: new Headers({ "content-type": "text/html" }),
+            arrayBuffer: async () => new ArrayBuffer(0),
+          };
+        },
+      })
+    ).rejects.toThrow(/404/);
+    expect(notFoundAttempts).toBe(1);
+
+    let htmlAttempts = 0;
+    await expect(
+      GameFormatter.fetchCardImageBuffer("https://example.com/cards/error.png", {
+        baseDelayMs: 0,
+        maxAttempts: 4,
+        fetchImpl: async () => {
+          htmlAttempts += 1;
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+            arrayBuffer: async () => Buffer.from("<html>error</html>"),
+          };
+        },
+      })
+    ).rejects.toThrow(/Unexpected content-type/);
+    expect(htmlAttempts).toBe(1);
+  });
+
+  test("fetchCardImageBuffer caches buffers and deduplicates concurrent in-flight requests", async () => {
+    let networkCalls = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      networkCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "image/png" }),
+        arrayBuffer: async () => Buffer.from(`img:${url}`),
+      };
+    };
+
+    try {
+      const url = "https://example.com/cards/shared.png";
+      const [buf1, buf2] = await Promise.all([
+        GameFormatter.fetchCardImageBuffer(url, { baseDelayMs: 0 }),
+        GameFormatter.fetchCardImageBuffer(url, { baseDelayMs: 0 }),
+      ]);
+      expect(networkCalls).toBe(1);
+      expect(buf1.equals(buf2)).toBe(true);
+
+      // Subsequent call hits cache without another network request
+      const buf3 = await GameFormatter.fetchCardImageBuffer(url, { baseDelayMs: 0 });
+      expect(networkCalls).toBe(1);
+      expect(buf3.equals(buf1)).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("buildCardRevealMediaGallery bounds fetch concurrency and falls back when aggregate size exceeds limit", async () => {
+    let active = 0;
+    let peakActive = 0;
+    const fetchSpy = spyOn(
+      GameFormatter,
+      "fetchCardImageBuffer"
+    ).mockImplementation(async () => {
+      active += 1;
+      peakActive = Math.max(peakActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      return Buffer.alloc(64, 1);
+    });
+    spies.push(fetchSpy);
+
+    const sixCards = Array.from({ length: 6 }, (_, i) => makeUrlCard(i + 1));
+    const { files } = await GameFormatter.buildCardRevealMediaGallery(sixCards);
+    expect(files).toHaveLength(6);
+    expect(peakActive).toBeLessThanOrEqual(GameFormatter.CARD_IMAGE_FETCH_CONCURRENCY);
+
+    // Oversized aggregate buffers fall back to classic stitched PNG
+    fetchSpy.mockResolvedValue(Buffer.alloc(3 * 1024 * 1024, 1));
+    const stitchSpy = spyOn(GameFormatter, "ImagefromUrlList").mockResolvedValue(
+      Buffer.from("stitched-png")
+    );
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    spies.push(stitchSpy, errorSpy);
+
+    const threeHugeCards = [makeUrlCard(1), makeUrlCard(2), makeUrlCard(3)];
+    const reply = await GameFormatter.buildMultiCardReply(
+      threeHugeCards,
+      "Huge Cards",
+      { cardRevealStyle: "gallery" }
+    );
+    expect(reply.flags).toBeUndefined();
+    expect(reply.embeds).toHaveLength(1);
+    expect(stitchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("ImagefromUrlList routes HTTP(S) URLs through fetchCardImageBuffer and reuses cached buffers on fallback", async () => {
+    const callsByUrl = new Map();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const count = (callsByUrl.get(url) || 0) + 1;
+      callsByUrl.set(url, count);
+      if (url.endsWith("card-2.png")) {
+        return {
+          ok: false,
+          status: 404,
+          headers: new Headers({ "content-type": "text/plain" }),
+          arrayBuffer: async () => new ArrayBuffer(0),
+        };
+      }
+      if (count === 1) {
+        const err = new Error("ECONNRESET");
+        err.code = "ECONNRESET";
+        throw err;
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "image/png" }),
+        arrayBuffer: async () => Buffer.from("valid-png-bytes"),
+      };
+    };
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    spies.push(errorSpy);
+
+    try {
+      const cards = [makeUrlCard(1), makeUrlCard(2)];
+      const reply = await GameFormatter.buildMultiCardReply(
+        cards,
+        "Partial Failure Fallback",
+        { cardRevealStyle: "gallery" }
+      );
+      expect(reply.flags).toBeUndefined();
+      expect(reply.embeds).toHaveLength(1);
+      expect(reply.files).toHaveLength(1);
+      // card-1 succeeded on retry during gallery attempt (2 calls) and was served from cache during classic fallback (still 2 calls)
+      expect(callsByUrl.get("https://example.com/cards/card-1.png")).toBe(2);
+      // card-2 failed fast with 404 during gallery attempt (1 call) and once in classic fallback (2 calls total, no retries)
+      expect(callsByUrl.get("https://example.com/cards/card-2.png")).toBe(2);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
