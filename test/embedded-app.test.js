@@ -645,7 +645,7 @@ describe("embedded HTTP origin", () => {
     expect(ruleBody(".hand-zone")).not.toMatch(/z-index\s*:/);
     expect(ruleBody(".hand-zone")).not.toMatch(/transform\s*:/);
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*920px\)\s*\{[^}]*#app\.connected\s*\{[^}]*grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)/
+      /@media\s*\(max-width:\s*919px\)\s*\{[^}]*#app\.connected\s*\{[^}]*grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)/
     );
   });
 

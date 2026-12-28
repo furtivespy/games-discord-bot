@@ -41,6 +41,10 @@ import {
   type UtilityDrawerController,
 } from "./utilityDrawer";
 import {
+  bindSidebar,
+  type SidebarController,
+} from "./sidebar";
+import {
   HISTORY_CHANGED_CLASS,
   HISTORY_FLASH_MS,
   captureScrollTop,
@@ -236,6 +240,8 @@ let snapshotApplyResumeBound = false;
 let feedbackDrawer: FeedbackDrawerController | null = null;
 let chatDrawer: ChatDrawerController | null = null;
 let utilityDrawer: UtilityDrawerController | null = null;
+let sidebarController: SidebarController | null = null;
+let recentActivityOpen = false;
 let feedbackContextResizeBound = false;
 let recentDiceRolls: string[] = [];
 const MAX_RECENT_DICE_ROLLS = 8;
@@ -322,8 +328,11 @@ function setGreeting(text: string | null) {
 
 function setConnected(connected: boolean) {
   document.getElementById("app")?.classList.toggle("connected", connected);
+  sidebarController?.setConnected(connected);
   utilityDrawer?.setVisible(connected);
   if (!connected) {
+    sidebarController?.setGameActive(false);
+    sidebarController?.setSwitcherVisible(false);
     utilityDrawer?.setGameActive(false);
     utilityDrawer?.setDicePoolBadge(false);
     renderLobby(document, "hidden");
@@ -355,12 +364,25 @@ function setSnapshotStatus(text: string | null) {
   el.hidden = true;
 }
 
+function expandSidebarIfCollapsed() {
+  if (sidebarController?.isCollapsed()) {
+    sidebarController.setCollapsed(false, { persist: false });
+  }
+}
+
 function setActionNotice(text: string | null) {
   const el = document.getElementById("action-notice");
   if (!el) return;
   const value = typeof text === "string" ? text.trim() : "";
   el.textContent = value;
   el.hidden = !value;
+  if (value) expandSidebarIfCollapsed();
+}
+
+function isEditingSidebarBlock(): boolean {
+  return Boolean(
+    document.querySelector(".status-scores-editing, .status-order-editing")
+  );
 }
 
 function setDeckActionsLocked(locked: boolean) {
@@ -404,6 +426,7 @@ function setDeckActionsLocked(locked: boolean) {
     .forEach((button) => {
       button.disabled = locked || editingScores || editingOrder;
     });
+  sidebarController?.setNextTurnDisabled(locked || editingScores || editingOrder);
   setInspectActionButtonsLocked(locked);
   const select = document.getElementById("game-select") as HTMLSelectElement | null;
   if (select) select.disabled = locked;
@@ -428,6 +451,7 @@ function setTableVisible(visible: boolean) {
   }
   const table = document.getElementById("table");
   if (table) table.hidden = !visible;
+  sidebarController?.setGameActive(visible);
   utilityDrawer?.setGameActive(visible);
   if (!visible) {
     chatDrawer?.reset();
@@ -438,6 +462,9 @@ function setTableVisible(visible: boolean) {
     resetHistoryHighlightState();
     setDiceResult(null);
     setDiceError(null);
+    playerScoreBlock?.cancelEditing();
+    playerScoreBlock = null;
+    sidebarController?.setNextTurnDisabled(actionInFlight);
     const status = document.getElementById("game-status");
     if (status) {
       status.hidden = true;
@@ -454,6 +481,16 @@ function setTableVisible(visible: boolean) {
 function setPickerVisible(visible: boolean) {
   const picker = document.getElementById("game-picker");
   if (picker) picker.hidden = !visible;
+  const disclosure = document.getElementById("game-switcher-disclosure");
+  if (disclosure) disclosure.hidden = !visible;
+  sidebarController?.setSwitcherVisible(visible);
+}
+
+function setGameSwitcherOpen(open: boolean) {
+  const disclosure = document.getElementById(
+    "game-switcher-disclosure"
+  ) as HTMLDetailsElement | null;
+  if (disclosure) disclosure.open = open;
 }
 
 function setHidden(id: string, hidden: boolean) {
@@ -517,7 +554,10 @@ function snapshotPollBlocked(): boolean {
 
 function setTableStale(stale: boolean) {
   document.getElementById("app")?.classList.toggle("is-stale", stale);
-  if (stale) setSnapshotStatus(SNAPSHOT_STALE_MESSAGE);
+  if (stale) {
+    setSnapshotStatus(SNAPSHOT_STALE_MESSAGE);
+    expandSidebarIfCollapsed();
+  }
 }
 
 async function fetchSnapshotVersion(): Promise<VersionPollResult> {
@@ -858,6 +898,7 @@ async function submitScoreEdits(scores: ScoreMap) {
     setDeckActionsLocked(false);
     block?.setSaving(false);
     block?.setError(message);
+    expandSidebarIfCollapsed();
   };
   try {
     const response = await fetch(
@@ -935,6 +976,7 @@ async function submitOrderEdits(orderedUserIds: string[]) {
     setDeckActionsLocked(false);
     block?.setSaving(false);
     block?.setError(message);
+    expandSidebarIfCollapsed();
   };
   try {
     const response = await fetch(
@@ -1450,6 +1492,7 @@ function bindGameSelect(
     const channelId = selected && selected.value ? selected.value : "";
     showSelectedChannel(channelId ? selected.textContent : null);
     if (!channelId) {
+      setGameSwitcherOpen(true);
       cancelSnapshotLoad();
       setTableVisible(false);
       setSnapshotStatus(null);
@@ -1461,6 +1504,7 @@ function bindGameSelect(
       }
       return;
     }
+    setGameSwitcherOpen(false);
     // Picker option value is the game document key (thread id for thread games).
     // discordSdk.channelId is the Activity launch channel and is not this key.
     renderLobby(document, "hidden");
@@ -1551,6 +1595,7 @@ async function loadGames(
 
   if (!guildId && !config.mock) {
     setGamesStatus(GAMES_ERROR_MESSAGE);
+    expandSidebarIfCollapsed();
     return;
   }
 
@@ -1576,6 +1621,7 @@ async function loadGames(
 
     if (!response.ok || !Array.isArray(payload.games)) {
       setGamesStatus(GAMES_ERROR_MESSAGE);
+      expandSidebarIfCollapsed();
       return;
     }
 
@@ -1586,6 +1632,7 @@ async function loadGames(
     showGamesList(payload.games, config, accessToken, guildId);
   } catch {
     setGamesStatus(GAMES_ERROR_MESSAGE);
+    expandSidebarIfCollapsed();
   }
 }
 
@@ -2022,6 +2069,20 @@ function appendStatusLines(parent: HTMLElement, lines: string[]) {
   }
 }
 
+function triggerNextTurn() {
+  const session = activeSession;
+  if (!session || actionInFlight || isEditingSidebarBlock()) return;
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  const guildId = session.guildId || session.config.guildId;
+  void submitTurnAction(
+    visualNextTurnBody({
+      channelId,
+      guildId,
+      fixture: session.config.mock ? readFixture() : undefined,
+    })
+  );
+}
+
 function renderGameStatus(
   status: GameStatus | undefined,
   fallbackName: string,
@@ -2060,18 +2121,9 @@ function renderGameStatus(
           })
         );
       },
-      onNextTurn: () => {
-        const session = activeSession;
-        if (!session) return;
-        const channelId = liveSelectedChannelId(session.config.channelId);
-        const guildId = session.guildId || session.config.guildId;
-        void submitTurnAction(
-          visualNextTurnBody({
-            channelId,
-            guildId,
-            fixture: session.config.mock ? readFixture() : undefined,
-          })
-        );
+      onNextTurn: triggerNextTurn,
+      onEditingChange: (editing) => {
+        sidebarController?.setNextTurnDisabled(actionInFlight || editing);
       },
       showTricks,
     });
@@ -2079,6 +2131,7 @@ function renderGameStatus(
     if (actionInFlight) block.setSaving(true);
     root.append(block);
   }
+  sidebarController?.setNextTurnDisabled(actionInFlight);
 
   const tokens = asRecordList<StatusToken>(data.tokens);
   if (tokens.length) {
@@ -2118,11 +2171,22 @@ function renderGameStatus(
 
   const history = asRecordList<StatusHistory>(data.history);
   if (history.length) {
-    const block = document.createElement("section");
-    block.className = "status-block";
-    const heading = document.createElement("h3");
-    heading.textContent = "Recent actions";
-    block.append(heading);
+    const block = document.createElement("details");
+    block.className = "status-block sidebar-disclosure status-history-disclosure";
+    block.dataset.section = "recent-activity";
+    block.open = recentActivityOpen;
+    block.addEventListener("toggle", () => {
+      recentActivityOpen = block.open;
+    });
+    const summary = document.createElement("summary");
+    summary.className = "sidebar-disclosure-summary";
+    const title = document.createElement("span");
+    title.textContent = "Recent Activity";
+    const count = document.createElement("span");
+    count.className = "sidebar-disclosure-count";
+    count.textContent = String(history.length);
+    summary.append(title, count);
+    block.append(summary);
     const list = document.createElement("ul");
     list.className = "status-history";
     for (const entry of history) {
@@ -2225,6 +2289,7 @@ async function loadSnapshot(
     if (!silent) {
       setTableVisible(false);
       setSnapshotStatus(snapshotErrorMessage(undefined, 0));
+      expandSidebarIfCollapsed();
     }
     return { kind: "failed" };
   }
@@ -2251,6 +2316,7 @@ async function loadSnapshot(
     if (!silent || gone) {
       setTableVisible(false);
       setSnapshotStatus(snapshotErrorMessage(payload.error, outcome.result.status));
+      expandSidebarIfCollapsed();
       stopSnapshotPolling();
     }
     return { kind: "failed" };
@@ -2331,6 +2397,11 @@ function applySnapshot(
   const showTricks = Boolean(payload.tricks?.active);
   renderGameChannelLink(payload.guildId || config.guildId, payload.channelId);
   renderGameStatus(payload.status, payload.gameName || "", highlightKeys, showTricks);
+  sidebarController?.updateRailState({
+    players: asRecordList<StatusPlayer>(payload.status?.players),
+    otherPlayers: payload.otherPlayers,
+    resolveAvatarSrc: (url) => mappedImageSrc(config, url),
+  });
   renderOtherPlayers(config, payload.otherPlayers, payload.status?.teams, showTricks);
   renderTrickControls(payload.tricks);
   renderCustomDiceDropdown(payload.customDice);
@@ -3029,7 +3100,37 @@ async function submitVisualChatMessage(
   }
 }
 
-function ensureUtilityDrawerBound() {
+function ensureSidebarAndUtilityBound() {
+  if (!sidebarController) {
+    sidebarController = bindSidebar(document, {
+      onNextTurn: triggerNextTurn,
+      onOpenSwitcher: () => {
+        setGameSwitcherOpen(true);
+        const select = document.getElementById(
+          "game-select"
+        ) as HTMLSelectElement | null;
+        if (select && !select.hidden && !select.disabled) {
+          select.focus();
+        }
+      },
+      onCollapsedChange: (collapsed) => {
+        if (collapsed) {
+          playerScoreBlock?.cancelEditing();
+          flushDeferredSnapshot();
+        }
+        applyHandFanLayout(document.getElementById("hand-cards"));
+      },
+    });
+    const app = document.getElementById("app");
+    app?.addEventListener("transitionend", (event) => {
+      if (
+        event.target === app &&
+        event.propertyName === "grid-template-columns"
+      ) {
+        applyHandFanLayout(document.getElementById("hand-cards"));
+      }
+    });
+  }
   if (!feedbackDrawer) {
     feedbackDrawer = bindFeedbackDrawer(document, submitVisualSuggestion);
   }
@@ -3157,7 +3258,7 @@ async function bootstrap() {
   }
   setGreeting(null);
   setOrigin(originLine(payload.origin_channel_name));
-  ensureUtilityDrawerBound();
+  ensureSidebarAndUtilityBound();
   setConnected(true);
   bindActionDialog();
   bindTrickDialog();
