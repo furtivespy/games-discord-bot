@@ -68,6 +68,7 @@ const COMMAND_AREA = {
   rollcust: "utilities",
   yahtzee: "utilities",
   choose: "utilities",
+  preferences: "utilities",
   reminder: "utilities",
   timezone: "utilities",
   wordle: "utilities",
@@ -152,6 +153,7 @@ const COMMAND_BLURBS = {
   rollcust: "Roll a saved custom die",
   yahtzee: "Roll six-sided dice",
   choose: "Pick randomly from a comma-separated list",
+  preferences: "Personal display preferences (card reveal style)",
   reminder: "Remind you at a future time",
   timezone: "Set your timezone for reminders",
   wordle: "Daily Wordle picker, result tracking, stats, leaderboard, and weekly recap",
@@ -363,10 +365,10 @@ const TOPICS = {
     label: "Dice & utilities",
     emoji: "🔧",
     description: "Dice, choose, reminders, and Wordle",
-    aliases: ["util", "dice", "dicepool", "roll", "wordle"],
+    aliases: ["util", "dice", "dicepool", "roll", "wordle", "preferences"],
     kind: "area",
     area: "utilities",
-    commandNames: ["dice", "dicepool", "roll", "rollcust", "yahtzee", "choose", "reminder", "timezone", "wordle"],
+    commandNames: ["dice", "dicepool", "roll", "rollcust", "yahtzee", "choose", "preferences", "reminder", "timezone", "wordle"],
   },
 };
 

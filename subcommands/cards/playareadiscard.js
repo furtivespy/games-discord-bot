@@ -1,8 +1,9 @@
 const GameHelper = require('../../modules/GlobalGameHelper');
 const GameDB = require('../../db/anygame.js');
 const Formatter = require('../../modules/GameFormatter');
+const UserPreferences = require('../../modules/UserPreferences');
 const {find, findIndex } = require('lodash');
-const { EmbedBuilder, StringSelectMenuBuilder, ActionRowBuilder, MessageFlags} = require('discord.js'); // For select menu
+const { StringSelectMenuBuilder, ActionRowBuilder, MessageFlags} = require('discord.js'); // For select menu
 
 module.exports = {
     // data will be defined in the main cards.js and just routed here
@@ -131,10 +132,7 @@ module.exports = {
             const successfullyDiscardedCards = discardedCards.filter(dc => !player.playArea.find(pc => pc.id === dc.id));
 
             // Display updated play area to the player (ephemeral)
-            // This can be part of the selectionInteraction.update or a new followUp
-            const playAreaEmbed = new EmbedBuilder()
-                .setColor(player.color || 13502711)
-                .setTitle("Your Updated Play Area");
+            const cardRevealStyle = UserPreferences.getCardRevealStyle(client, interaction.user.id);
 
             let mainConfirmPromise;
             if (successfullyDiscardedCards.length > 0) {
@@ -149,14 +147,16 @@ module.exports = {
                 });
             }
 
-            const [, playAreaAttachment] = await Promise.all([
+            const [, finalEphemeralReply] = await Promise.all([
                 mainConfirmPromise,
-                Formatter.genericCardZoneDisplay(
-                    player.playArea, // Send the updated playArea
-                    playAreaEmbed,
-                    "Current Cards",
-                    `PlayAreaUpdate-${player.userId}`
-                )
+                Formatter.buildCardZoneReply(player.playArea, {
+                    title: "Your Updated Play Area",
+                    fieldTitle: "Current Cards",
+                    attachmentPrefix: `PlayAreaUpdate-${player.userId}`,
+                    color: player.color || 13502711,
+                    cardRevealStyle,
+                    isEphemeral: true,
+                })
             ]);
 
             if (successfullyDiscardedCards.length > 0) {
@@ -165,13 +165,8 @@ module.exports = {
                     content: `${interaction.member.displayName} discarded ${successfullyDiscardedCards.length} card(s) from their play area.`});
             }
 
-            const finalEphemeralReply = {
-                embeds: [playAreaEmbed],
-                components: [], // clean up any previous components
-                flags: MessageFlags.Ephemeral
-            };
-            if (playAreaAttachment) {
-                finalEphemeralReply.files = [playAreaAttachment];
+            if (!finalEphemeralReply.components) {
+                finalEphemeralReply.components = []; // clean up any previous components
             }
             // If selectionInteraction was already updated, use followUp for this status
             if (selectionInteraction.replied || selectionInteraction.deferred) {

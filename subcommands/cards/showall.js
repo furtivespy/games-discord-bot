@@ -1,7 +1,7 @@
-const { MessageFlags } = require("discord.js");
 const GameDB = require('../../db/anygame.js')
 const { find } = require('lodash')
 const Formatter = require('../../modules/GameFormatter')
+const UserPreferences = require('../../modules/UserPreferences')
 const GameHelper = require('../../modules/GlobalGameHelper')
 
 class ShowAll {
@@ -54,32 +54,23 @@ class ShowAll {
 
         await client.setGameDataV2(interaction.guildId, "game", interaction.channelId, gameData)
 
-        const [cardDisplay, handInfo] = await Promise.all([
-            Formatter.multiCard(cardsToShow, `All cards in ${interaction.member?.displayName || interaction.user.username}'s hand`),
-            Formatter.playerSecretHandAndImages(gameData, player)
+        const cardRevealStyle = UserPreferences.getCardRevealStyle(client, interaction.user.id)
+        const [publicReply, handInfo] = await Promise.all([
+            Formatter.buildMultiCardReply(
+                cardsToShow,
+                `All cards in ${interaction.member?.displayName || interaction.user.username}'s hand`,
+                {
+                    cardRevealStyle,
+                    headerText: "Showing all cards in hand:",
+                }
+            ),
+            Formatter.playerSecretHandAndImages(gameData, player, { cardRevealStyle })
         ]);
 
-        const publicReply = {
-            content: "Showing all cards in hand:",
-            embeds: [...cardDisplay[0]]
-        }
-        if (cardDisplay[1].length > 0) {
-            publicReply.files = [...cardDisplay[1]]
-        }
         await interaction.editReply(publicReply)
-
-        if (handInfo.attachments.length >0){
-            await interaction.followUp({
-                embeds: [...handInfo.embeds],
-                files: [...handInfo.attachments],
-                flags: MessageFlags.Ephemeral
-            })
-        } else {
-            await interaction.followUp({
-                embeds: [...handInfo.embeds],
-                flags: MessageFlags.Ephemeral
-            })
-        }
+        await interaction.followUp(
+            Formatter.handInfoToReplyPayload(handInfo, { isEphemeral: true })
+        )
     }
 }
 

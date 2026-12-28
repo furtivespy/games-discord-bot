@@ -1,6 +1,7 @@
 const GameHelper = require('../../modules/GlobalGameHelper')
 const {sortBy, find, filter, findIndex } = require('lodash')
 const Formatter = require('../../modules/GameFormatter')
+const UserPreferences = require('../../modules/UserPreferences')
 const CardMoves = require('../../modules/gameLogic/cardMoves')
 const { withGameDocumentLock } = require('../../modules/gameDocumentLock')
 const { EmbedBuilder, MessageFlags } = require('discord.js')
@@ -130,22 +131,14 @@ class Play {
         if (replyFiles.length > 0) {
             replyOptions.files = replyFiles;
         }
+        const cardRevealStyle = UserPreferences.getCardRevealStyle(client, interaction.user.id)
         const [, handInfo] = await Promise.all([
             interaction.editReply(replyOptions),
-            Formatter.playerSecretHandAndImages(gameData, player)
+            Formatter.playerSecretHandAndImages(gameData, player, { cardRevealStyle })
         ]);
-        if (handInfo.attachments.length >0){
-            await interaction.followUp({ 
-                embeds: [...handInfo.embeds],
-                files: [...handInfo.attachments],
-                flags: MessageFlags.Ephemeral
-            })  
-        } else {
-            await interaction.followUp({ 
-                embeds: [...handInfo.embeds],
-                flags: MessageFlags.Ephemeral
-            })  
-        }
+        await interaction.followUp(
+            Formatter.handInfoToReplyPayload(handInfo, { isEphemeral: true })
+        )
     }
 }
 
