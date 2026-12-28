@@ -13,6 +13,13 @@ const {
   sidebarViewportMode,
   writeSidebarCollapsedPreference,
 } = require("../embedded-client/src/sidebar.ts");
+const {
+  ORDER_EDIT_BUTTON_CLASS,
+  ORDER_EDITING_CLASS,
+  SCORE_EDIT_BUTTON_CLASS,
+  SCORE_EDITING_CLASS,
+  renderPlayerScoreBlock,
+} = require("../embedded-client/src/scoreEdit.ts");
 
 function makeFakeElement(tag = "div") {
   const listeners = new Map();
@@ -110,8 +117,6 @@ function makeSidebarDoc({ width = 1280, openDialog = false } = {}) {
     "sidebar-rail-scores": makeFakeElement("div"),
     "sidebar-rail-next-turn": makeFakeElement("button"),
     "sidebar-rail-switcher": makeFakeElement("button"),
-    "game-switcher-disclosure": makeFakeElement("details"),
-    "game-select": makeFakeElement("select"),
   };
   elements["sidebar-rail-game"].hidden = true;
   elements["sidebar-rail-turn-avatar"].hidden = true;
@@ -378,10 +383,33 @@ describe("embedded collapsible left sidebar", () => {
     expect(elements["sidebar-rail-turn-initials"].textContent).toBe("BO");
     expect(elements["sidebar-rail-scores"].textContent).toBe("2·3");
 
-    // Broken avatar image falls back to initials
+    // Broken avatar image falls back to initials and stays on initials across repeated snapshots
     elements["sidebar-rail-turn-avatar"].dispatch("error");
     expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(true);
     expect(elements["sidebar-rail-turn-initials"].hidden).toBe(false);
+
+    controller.updateRailState({
+      players: [
+        { userId: "u1", name: "Alice", score: "2", isActiveTurn: false, isYou: true },
+        { userId: "u2", name: "Bob", score: "4", isActiveTurn: true, isYou: false },
+      ],
+      otherPlayers: [{ userId: "u2", name: "Bob", avatarUrl: "https://cdn.example/bob.png" }],
+    });
+    expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(true);
+    expect(elements["sidebar-rail-turn-initials"].hidden).toBe(false);
+    expect(elements["sidebar-rail-scores"].textContent).toBe("2·4");
+
+    // Recovers when avatar URL changes to a valid image
+    controller.updateRailState({
+      players: [
+        { userId: "u1", name: "Alice", score: "2", isActiveTurn: false, isYou: true },
+        { userId: "u2", name: "Bob", score: "4", isActiveTurn: true, isYou: false },
+      ],
+      otherPlayers: [{ userId: "u2", name: "Bob", avatarUrl: "https://cdn.example/bob-v2.png" }],
+    });
+    expect(elements["sidebar-rail-turn-avatar"].hidden).toBe(false);
+    expect(elements["sidebar-rail-turn-avatar"].src).toBe("https://cdn.example/bob-v2.png");
+    expect(elements["sidebar-rail-turn-initials"].hidden).toBe(true);
 
     // Game switcher icon expands sidebar and invokes onOpenSwitcher
     elements["sidebar-rail-switcher"].dispatch("click");
@@ -443,5 +471,127 @@ describe("embedded collapsible left sidebar", () => {
     expect(mainTs).toContain("recentActivityOpen");
     expect(mainTs).toContain("grid-template-columns");
     expect(mainTs).toContain("cancelEditing");
+  });
+
+  test("renderPlayerScoreBlock notifies onEditingChange and cancelEditing exits score/order edit modes", () => {
+    class FakeScoreElement {
+      constructor(tagName) {
+        this.tagName = String(tagName).toUpperCase();
+        this.className = "";
+        this.textContent = "";
+        this.dataset = {};
+        this.style = {};
+        this.children = [];
+        this.disabled = false;
+        this.hidden = false;
+        this.type = "";
+        this.value = "";
+        this.maxLength = 0;
+        this.autocomplete = "";
+        this.isConnected = true;
+        this.listeners = new Map();
+        this.attributes = new Map();
+        this.classList = {
+          add: (...names) => {
+            const set = new Set(this.className.split(/\s+/).filter(Boolean));
+            for (const n of names) set.add(n);
+            this.className = [...set].join(" ");
+          },
+          remove: (...names) => {
+            const set = new Set(this.className.split(/\s+/).filter(Boolean));
+            for (const n of names) set.delete(n);
+            this.className = [...set].join(" ");
+          },
+          contains: (name) =>
+            this.className.split(/\s+/).filter(Boolean).includes(name),
+        };
+      }
+      setAttribute(k, v) {
+        this.attributes.set(k, v);
+      }
+      focus() {}
+      select() {}
+      append(...nodes) {
+        this.children.push(...nodes);
+      }
+      replaceChildren(...nodes) {
+        this.children = [...nodes];
+      }
+      addEventListener(type, fn) {
+        const list = this.listeners.get(type) || [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      click() {
+        for (const fn of this.listeners.get("click") || []) {
+          fn({ preventDefault() {} });
+        }
+      }
+      querySelectorAll(selector) {
+        const cls = selector.startsWith(".") ? selector.slice(1) : null;
+        const out = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (cls && child.classList?.contains(cls)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      }
+      querySelector(selector) {
+        return this.querySelectorAll(selector)[0] || null;
+      }
+    }
+
+    const prevDocument = globalThis.document;
+    globalThis.document = {
+      createElement(tag) {
+        return new FakeScoreElement(tag);
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() {
+        return null;
+      },
+    };
+    try {
+      const editingEvents = [];
+      const block = renderPlayerScoreBlock(
+        [
+          { userId: "u1", name: "Alice", order: 0, score: "10", isYou: true, isActiveTurn: true },
+          { userId: "u2", name: "Bob", order: 1, score: "5", isYou: false, isActiveTurn: false },
+        ],
+        {
+          onSave: () => {},
+          onSaveOrder: () => {},
+          onNextTurn: () => {},
+          onEditingChange: (editing) => editingEvents.push(editing),
+        }
+      );
+
+      const editScoresBtn = block.querySelector(`.${SCORE_EDIT_BUTTON_CLASS}`);
+      const editOrderBtn = block.querySelector(`.${ORDER_EDIT_BUTTON_CLASS}`);
+
+      // Enter score edit, then cancelEditing() exits cleanly
+      editScoresBtn.click();
+      expect(block.classList.contains(SCORE_EDITING_CLASS)).toBe(true);
+      block.cancelEditing();
+      expect(block.classList.contains(SCORE_EDITING_CLASS)).toBe(false);
+
+      // Enter order edit, ignore cancelEditing() while saving, then exit once not saving
+      editOrderBtn.click();
+      expect(block.classList.contains(ORDER_EDITING_CLASS)).toBe(true);
+      block.setSaving(true);
+      block.cancelEditing();
+      expect(block.classList.contains(ORDER_EDITING_CLASS)).toBe(true);
+      block.setSaving(false);
+      block.cancelEditing();
+      expect(block.classList.contains(ORDER_EDITING_CLASS)).toBe(false);
+
+      expect(editingEvents).toEqual([true, false, true, false]);
+    } finally {
+      globalThis.document = prevDocument;
+    }
   });
 });

@@ -199,8 +199,11 @@ export function bindSidebar(
   let hasPlayers = false;
   let nextTurnLocked = false;
   let switcherVisible = false;
+  let currentAvatarSrc: string | null = null;
+  let failedAvatarSrc: string | null = null;
 
   function showRailTurnInitials(text: string) {
+    currentAvatarSrc = null;
     if (railTurnAvatar) {
       railTurnAvatar.hidden = true;
       railTurnAvatar.removeAttribute?.("src");
@@ -212,6 +215,9 @@ export function bindSidebar(
   }
 
   railTurnAvatar?.addEventListener("error", () => {
+    if (currentAvatarSrc) {
+      failedAvatarSrc = currentAvatarSrc;
+    }
     if (railTurnAvatar) {
       railTurnAvatar.hidden = true;
     }
@@ -300,11 +306,17 @@ export function bindSidebar(
           activeTurn.avatarUrl && state.resolveAvatarSrc
             ? state.resolveAvatarSrc(activeTurn.avatarUrl)
             : activeTurn.avatarUrl;
+        if (mappedAvatar !== failedAvatarSrc) {
+          failedAvatarSrc = null;
+        }
         if (railTurnInitials) {
           railTurnInitials.textContent = activeTurn.initials;
         }
-        if (railTurnAvatar && mappedAvatar) {
-          railTurnAvatar.src = mappedAvatar;
+        if (railTurnAvatar && mappedAvatar && mappedAvatar !== failedAvatarSrc) {
+          if (currentAvatarSrc !== mappedAvatar) {
+            currentAvatarSrc = mappedAvatar;
+            railTurnAvatar.src = mappedAvatar;
+          }
           railTurnAvatar.alt = activeTurn.name;
           railTurnAvatar.hidden = false;
           if (railTurnInitials) railTurnInitials.hidden = true;

@@ -372,6 +372,12 @@ function setActionNotice(text: string | null) {
   el.hidden = !value;
 }
 
+function isEditingSidebarBlock(): boolean {
+  return Boolean(
+    document.querySelector(".status-scores-editing, .status-order-editing")
+  );
+}
+
 function setDeckActionsLocked(locked: boolean) {
   actionInFlight = locked;
   playerScoreBlock?.setSaving(locked);
@@ -879,6 +885,9 @@ async function submitScoreEdits(scores: ScoreMap) {
     setDeckActionsLocked(false);
     block?.setSaving(false);
     block?.setError(message);
+    if (sidebarController?.isCollapsed()) {
+      sidebarController.setCollapsed(false, { persist: false });
+    }
   };
   try {
     const response = await fetch(
@@ -956,6 +965,9 @@ async function submitOrderEdits(orderedUserIds: string[]) {
     setDeckActionsLocked(false);
     block?.setSaving(false);
     block?.setError(message);
+    if (sidebarController?.isCollapsed()) {
+      sidebarController.setCollapsed(false, { persist: false });
+    }
   };
   try {
     const response = await fetch(
@@ -2047,10 +2059,7 @@ function appendStatusLines(parent: HTMLElement, lines: string[]) {
 
 function triggerNextTurn() {
   const session = activeSession;
-  if (!session || actionInFlight) return;
-  const editingScores = Boolean(document.querySelector(".status-scores-editing"));
-  const editingOrder = Boolean(document.querySelector(".status-order-editing"));
-  if (editingScores || editingOrder) return;
+  if (!session || actionInFlight || isEditingSidebarBlock()) return;
   const channelId = liveSelectedChannelId(session.config.channelId);
   const guildId = session.guildId || session.config.guildId;
   void submitTurnAction(

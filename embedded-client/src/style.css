@@ -294,7 +294,7 @@ body::before {
 }
 
 #app.connected.sidebar-collapsed #side-panel {
-  padding: 0.65rem 0.35rem;
+  padding: 0.65rem 0.2rem;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -401,8 +401,9 @@ body::before {
 }
 
 .sidebar-rail-scores {
-  max-width: 50px;
-  padding: 0.2rem 0.2rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.2rem 0.22rem;
   border-radius: 999px;
   background: var(--surface-panel-subtle);
   border: 1px solid var(--border-hairline);
