@@ -11,9 +11,10 @@ import {
   type InspectZoomState,
 } from "./inspectZoom";
 import {
+  DRAFT_CARD_ACTIONS,
   HAND_CARD_ACTIONS,
   handCardActionFromDataset,
-  type HandActionKind,
+  type InspectCardActionKind,
 } from "./visualActions";
 
 export type InspectableCard = {
@@ -47,6 +48,8 @@ export type InspectSequenceItem = {
   imageSrc: string | null;
   tile: HTMLElement;
   handActions?: boolean;
+  draftActions?: boolean;
+  draftActive?: boolean;
   dockAboveHand?: boolean;
 };
 
@@ -92,7 +95,7 @@ let inspectPanLast: { x: number; y: number } | null = null;
 let inspectSuppressClick = false;
 let inspectSuppressClickTimer: ReturnType<typeof setTimeout> | null = null;
 let inspectCardActionHandler:
-  | ((action: HandActionKind, card: InspectableCard) => void)
+  | ((action: InspectCardActionKind, card: InspectableCard) => void)
   | null = null;
 
 export function isHostThreadImage(card: InspectableCard | null | undefined): boolean {
@@ -217,11 +220,11 @@ export function inspectHandActionsVisible(
   item: InspectSequenceItem | null | undefined,
   layout: InspectLayout | null | undefined
 ): boolean {
-  return Boolean(item?.handActions) && layout !== "photo";
+  return Boolean(item?.handActions || item?.draftActions) && layout !== "photo";
 }
 
 export function setInspectCardActionHandler(
-  handler: ((action: HandActionKind, card: InspectableCard) => void) | null
+  handler: ((action: InspectCardActionKind, card: InspectableCard) => void) | null
 ) {
   inspectCardActionHandler = handler;
 }
@@ -256,13 +259,28 @@ export function resolveInspectSession(
   imageSrc: string | null,
   tile: HTMLElement,
   sequence?: InspectSequenceItem[] | null,
-  options?: { handActions?: boolean; dockAboveHand?: boolean } | null
+  options?: {
+    handActions?: boolean;
+    draftActions?: boolean;
+    draftActive?: boolean;
+    dockAboveHand?: boolean;
+  } | null
 ): InspectSession {
   const list = Array.isArray(sequence) ? sequence.filter(Boolean) : [];
   const index = inspectSequenceIndex(list, tile);
   const handActions = Boolean(options?.handActions);
+  const draftActions = Boolean(options?.draftActions);
+  const draftActive = Boolean(options?.draftActive);
   const dockAboveHand = Boolean(options?.dockAboveHand);
-  const fallback: InspectSequenceItem = { card, imageSrc, tile, handActions, dockAboveHand };
+  const fallback: InspectSequenceItem = {
+    card,
+    imageSrc,
+    tile,
+    handActions,
+    draftActions,
+    draftActive,
+    dockAboveHand,
+  };
   const items = index >= 0 ? list : [fallback];
   const resolvedIndex = index >= 0 ? index : 0;
   return {
@@ -739,7 +757,7 @@ function syncInspectNav() {
 function stampInspectActionButtons() {
   const root = document.getElementById(ACTIONS_ID);
   if (!root) return;
-  for (const action of HAND_CARD_ACTIONS) {
+  for (const action of [...HAND_CARD_ACTIONS, ...DRAFT_CARD_ACTIONS]) {
     const button =
       root.querySelector<HTMLButtonElement>(`[data-card-action="${action.id}"]`);
     if (!button) continue;
@@ -753,7 +771,22 @@ function syncInspectActions(view: InspectView) {
   const root = document.getElementById(ACTIONS_ID);
   if (!root) return;
   const item = inspectItems[inspectIndex];
-  root.hidden = !inspectHandActionsVisible(item, view.layout);
+  const visible = inspectHandActionsVisible(item, view.layout);
+  root.hidden = !visible;
+  if (!visible) return;
+  const isDraftCard = Boolean(item?.draftActions);
+  const isHandCard = Boolean(item?.handActions);
+  const showReturnToDraft = isHandCard && Boolean(item?.draftActive);
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-card-action]")) {
+    const action = button.dataset.cardAction;
+    if (action === "draft_take") {
+      button.hidden = !isDraftCard;
+    } else if (action === "draft_return") {
+      button.hidden = !showReturnToDraft;
+    } else {
+      button.hidden = !isHandCard;
+    }
+  }
 }
 
 export function enableCardInspectDialog() {
@@ -860,7 +893,12 @@ export function openCardInspect(
   imageSrc: string | null,
   tile: HTMLElement,
   sequence?: InspectSequenceItem[] | null,
-  options?: { handActions?: boolean; dockAboveHand?: boolean } | null
+  options?: {
+    handActions?: boolean;
+    draftActions?: boolean;
+    draftActive?: boolean;
+    dockAboveHand?: boolean;
+  } | null
 ) {
   enableCardInspectDialog();
   const dialog = dialogEl();

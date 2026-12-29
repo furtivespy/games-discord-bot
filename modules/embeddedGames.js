@@ -13,6 +13,7 @@ const {
 const DeckBack = require("./DeckBack");
 const DicePools = require("./gameLogic/dicePools");
 const DiceRolls = require("./gameLogic/diceRolls");
+const Draft = require("./gameLogic/draft");
 const Tricks = require("./gameLogic/tricks");
 const Turns = require("./gameLogic/turns");
 
@@ -599,6 +600,7 @@ function snapshotFromGameData(
     decks: deckSummaries(data),
     customDice: resolvedCustomDice,
     dicePools: DicePools.summarizeDicePools(data),
+    draft: Draft.summarizeDraft(data, uid),
     tricks: tricksSummary(data, displays),
     status: statusSummary(data, uid, displays),
   };

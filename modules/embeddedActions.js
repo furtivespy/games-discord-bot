@@ -8,6 +8,7 @@ const Formatter = require("./GameFormatter");
 const CardMoves = require("./gameLogic/cardMoves");
 const DicePools = require("./gameLogic/dicePools");
 const DiceRolls = require("./gameLogic/diceRolls");
+const Draft = require("./gameLogic/draft");
 const PlayerScores = require("./gameLogic/playerScores");
 const Tricks = require("./gameLogic/tricks");
 const Turns = require("./gameLogic/turns");
@@ -41,10 +42,21 @@ const DICEPOOL_ACTIONS = new Set([
   "dicepool_reset",
 ]);
 const DICEPOOL_ZONES = new Set(["active", "kept", "platter"]);
+const DRAFT_ACTIONS = new Set([
+  "draft_deal",
+  "draft_take",
+  "draft_return",
+  "draft_pass",
+]);
+const DRAFT_DIRECTIONS = new Set(["asc", "desc"]);
 const HAND_ACTIONS = new Set(["play", "discard", "show", "pass", "return"]);
 const VISUAL_ACTIONS = new Set([
   "deal",
   "draw",
+  "draft_deal",
+  "draft_take",
+  "draft_return",
+  "draft_pass",
   "scores",
   "play",
   "discard",
@@ -287,6 +299,47 @@ function parseVisualActionBody(body = {}) {
       sides,
       requestId,
     };
+  }
+  if (DRAFT_ACTIONS.has(action)) {
+    if (action === "draft_deal") {
+      const deckName = typeof body.deck === "string" ? body.deck.trim() : "";
+      if (!deckName) {
+        return {
+          error: "missing_deck",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.missing_deck,
+        };
+      }
+      const count = parseActionCount(body.count);
+      if (count == null) {
+        return {
+          error: "invalid_count",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.invalid_count,
+        };
+      }
+      return { action, deckName, count, requestId };
+    }
+    if (action === "draft_take" || action === "draft_return") {
+      const cardId = typeof body.cardId === "string" ? body.cardId.trim() : "";
+      if (!cardId) {
+        return {
+          error: "missing_card",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.missing_card,
+        };
+      }
+      return { action, cardId, requestId };
+    }
+    const direction = String(body.direction || "").trim().toLowerCase();
+    if (!DRAFT_DIRECTIONS.has(direction)) {
+      return {
+        error: "invalid_direction",
+        status: 400,
+        message: ACTION_ERROR_MESSAGES.invalid_direction,
+      };
+    }
+    return { action, direction, requestId };
   }
   if (HAND_ACTIONS.has(action)) {
     const cardId = typeof body.cardId === "string" ? body.cardId.trim() : "";
@@ -639,6 +692,68 @@ function applyVisualTrickAction(
   };
 }
 
+function applyVisualDraftAction(
+  gameData,
+  { action, deckName, count, cardId, direction, actor, userId, playerNames } = {}
+) {
+  const player = findPlayer(gameData, userId);
+  if (!player) {
+    return {
+      ok: false,
+      status: 403,
+      error: "not_a_player",
+      content: ACTION_ERROR_MESSAGES.not_a_player,
+    };
+  }
+  if (action === "draft_deal") {
+    const deckResult = GameHelper.resolveDeckOption(gameData, deckName);
+    if (deckResult.unspecified) {
+      return {
+        ok: false,
+        status: 409,
+        error: "unspecified_deck",
+        content: GameHelper.SPECIFY_DECK_MESSAGE,
+      };
+    }
+    const deck = deckResult.deck;
+    if (!deck) {
+      return { ok: false, status: 404, error: "unknown_deck", content: "Unknown deck." };
+    }
+    const result = Draft.dealDraft(gameData, { deck, count, actor, playerNames });
+    if (!result.ok) {
+      return { ok: false, status: 409, error: result.error, content: result.content };
+    }
+    return { ok: true, content: result.content };
+  }
+  if (action === "draft_take") {
+    const result = Draft.takeDraftCard(gameData, { player, cardId, actor });
+    if (!result.ok) {
+      const status = result.error === "not_a_player" ? 403 : 409;
+      return { ok: false, status, error: result.error, content: result.content };
+    }
+    const content = result.readyToPass
+      ? `${result.content}\nIt's probably time to pass!`
+      : result.content;
+    return { ok: true, content, revealCard: false };
+  }
+  if (action === "draft_return") {
+    const result = Draft.returnDraftCard(gameData, { player, cardId, actor });
+    if (!result.ok) {
+      const status = result.error === "not_a_player" ? 403 : 409;
+      return { ok: false, status, error: result.error, content: result.content };
+    }
+    return { ok: true, content: result.content, revealCard: false };
+  }
+  if (action === "draft_pass") {
+    const result = Draft.passDraftHands(gameData, { direction, actor, playerNames });
+    if (!result.ok) {
+      return { ok: false, status: 409, error: result.error, content: result.content };
+    }
+    return { ok: true, content: result.content };
+  }
+  return { ok: false, status: 400, error: "invalid_action", content: ACTION_ERROR_MESSAGES.invalid_action };
+}
+
 function applyVisualCardAction(
   gameData,
   {
@@ -646,6 +761,7 @@ function applyVisualCardAction(
     deckName,
     count,
     cardId,
+    direction,
     actor,
     userId,
     destination,
@@ -655,6 +771,18 @@ function applyVisualCardAction(
     playerNames,
   }
 ) {
+  if (DRAFT_ACTIONS.has(action)) {
+    return applyVisualDraftAction(gameData, {
+      action,
+      deckName,
+      count,
+      cardId,
+      direction,
+      actor,
+      userId,
+      playerNames,
+    });
+  }
   if (TRICK_ACTIONS.has(action)) {
     return applyVisualTrickAction(gameData, {
       action,
@@ -663,6 +791,47 @@ function applyVisualCardAction(
       actor,
       playerNames,
     });
+  }
+  if (DRAFT_ACTIONS.has(action)) {
+    if (action === "draft_deal") {
+      const deckName = typeof body.deck === "string" ? body.deck.trim() : "";
+      if (!deckName) {
+        return {
+          error: "missing_deck",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.missing_deck,
+        };
+      }
+      const count = parseActionCount(body.count);
+      if (count == null) {
+        return {
+          error: "invalid_count",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.invalid_count,
+        };
+      }
+      return { action, deckName, count, requestId };
+    }
+    if (action === "draft_take" || action === "draft_return") {
+      const cardId = typeof body.cardId === "string" ? body.cardId.trim() : "";
+      if (!cardId) {
+        return {
+          error: "missing_card",
+          status: 400,
+          message: ACTION_ERROR_MESSAGES.missing_card,
+        };
+      }
+      return { action, cardId, requestId };
+    }
+    const direction = String(body.direction || "").trim().toLowerCase();
+    if (!DRAFT_DIRECTIONS.has(direction)) {
+      return {
+        error: "invalid_direction",
+        status: 400,
+        message: ACTION_ERROR_MESSAGES.invalid_direction,
+      };
+    }
+    return { action, direction, requestId };
   }
   if (HAND_ACTIONS.has(action)) {
     return applyVisualHandAction(gameData, {
@@ -1034,6 +1203,7 @@ async function runVisualCardAction({
   deckName,
   count,
   cardId,
+  direction,
   destination,
   targetUserId,
   winnerUserId,
@@ -1108,6 +1278,7 @@ async function runVisualCardAction({
                   deckName,
                   count,
                   cardId,
+                  direction,
                   destination,
                   targetUserId,
                   winnerUserId,
@@ -1215,6 +1386,12 @@ async function runVisualCardAction({
       detail:
         idempotencyDetail != null
           ? String(idempotencyDetail)
+          : DRAFT_ACTIONS.has(action)
+            ? action === "draft_deal"
+              ? `${action}:${deckName}:${count}`
+              : action === "draft_pass"
+                ? `${action}:${String(direction || "")}`
+                : `${action}:${String(cardId || "")}`
           : TRICK_ACTIONS.has(action)
             ? `${action}:${String(winnerUserId || "")}:${String(source || "")}`
             : cardId
@@ -1235,6 +1412,7 @@ async function runVisualCardActionOnce({
   deckName,
   count,
   cardId,
+  direction,
   destination,
   targetUserId,
   winnerUserId,
@@ -1276,7 +1454,10 @@ async function runVisualCardActionOnce({
     });
   }
   let playerNames;
-  if (TRICK_ACTIONS.has(action) && Array.isArray(gameData?.players)) {
+  if (
+    (TRICK_ACTIONS.has(action) || DRAFT_ACTIONS.has(action)) &&
+    Array.isArray(gameData?.players)
+  ) {
     const userIds = gameData.players
       .map((player) => String(player?.userId || ""))
       .filter(Boolean);
@@ -1298,6 +1479,7 @@ async function runVisualCardActionOnce({
     deckName,
     count,
     cardId,
+    direction,
     destination,
     targetUserId,
     winnerUserId,
@@ -2112,11 +2294,13 @@ module.exports = {
   ACTION_ERROR_MESSAGES,
   ACTION_IDEMPOTENCY_MAX,
   DICEPOOL_ACTIONS,
+  DRAFT_ACTIONS,
   SHOW_COALESCE_TTL_MS,
   TURN_ACTIONS,
   actorFromDiscordUser,
   applyVisualCardAction,
   applyVisualDicePoolAction,
+  applyVisualDraftAction,
   applyVisualScoreAction,
   applyVisualTrickAction,
   applyVisualTurnAction,

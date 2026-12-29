@@ -1,5 +1,6 @@
-import type { StatusPlayer } from "./tableLayout";
+import type { SnapshotDraftPlayer, StatusPlayer } from "./tableLayout";
 import {
+  draftBadgeText,
   statusPlayerScoreLabel,
   statusPlayerSeatName,
   tricksCountLabel,
@@ -174,6 +175,8 @@ export function renderPlayerScoreBlock(
     onNextTurn?: () => void | Promise<void>;
     onEditingChange?: (editing: boolean) => void;
     showTricks?: boolean;
+    draftActive?: boolean;
+    draftPlayers?: SnapshotDraftPlayer[];
   }
 ): PlayerScoreBlock {
   const block = document.createElement("section");
@@ -226,6 +229,14 @@ export function renderPlayerScoreBlock(
   const showTricks =
     Boolean(options.showTricks) ||
     players.some((p) => Number(p?.tricksWon) > 0);
+  const draftActive = Boolean(options.draftActive);
+  const draftByUserId = new Map<string, SnapshotDraftPlayer>();
+  if (draftActive && Array.isArray(options.draftPlayers)) {
+    for (const entry of options.draftPlayers) {
+      const uid = String(entry?.userId || "").trim();
+      if (uid) draftByUserId.set(uid, entry);
+    }
+  }
   const rowsContainer = document.createElement("div");
   rowsContainer.className = "status-players-list";
   block.append(rowsContainer);
@@ -280,6 +291,19 @@ export function renderPlayerScoreBlock(
         badge.className = TURN_BADGE_CLASS;
         badge.textContent = "▶ Turn";
         nameWrap.append(badge);
+      }
+      if (draftActive && userId) {
+        const draftEntry = draftByUserId.get(userId);
+        if (draftEntry) {
+          const picked = draftEntry.status === "picked";
+          const draftBadge = document.createElement("span");
+          draftBadge.className = `status-draft-badge ${picked ? "is-picked" : "is-waiting"}`;
+          draftBadge.textContent = draftBadgeText(draftEntry);
+          draftBadge.title = picked
+            ? `Picked · ${draftEntry.draftCount ?? 0} left in draft pack`
+            : `Waiting · ${draftEntry.draftCount ?? 0} left in draft pack`;
+          nameWrap.append(draftBadge);
+        }
       }
 
       const controls = document.createElement("div");
@@ -451,6 +475,19 @@ export function renderPlayerScoreBlock(
         badge.className = TURN_BADGE_CLASS;
         badge.textContent = "▶ Turn";
         nameWrap.append(badge);
+      }
+      if (draftActive && userId) {
+        const draftEntry = draftByUserId.get(userId);
+        if (draftEntry) {
+          const picked = draftEntry.status === "picked";
+          const draftBadge = document.createElement("span");
+          draftBadge.className = `status-draft-badge ${picked ? "is-picked" : "is-waiting"}`;
+          draftBadge.textContent = draftBadgeText(draftEntry);
+          draftBadge.title = picked
+            ? `Picked · ${draftEntry.draftCount ?? 0} left in draft pack`
+            : `Waiting · ${draftEntry.draftCount ?? 0} left in draft pack`;
+          nameWrap.append(draftBadge);
+        }
       }
 
       const controls = document.createElement("div");

@@ -419,9 +419,11 @@
                 <img id="card-inspect-art" class="card-inspect-art" alt="" hidden draggable="false" />
                 <div id="card-inspect-proxy" class="card-inspect-proxy" hidden></div>
                 <div id="card-inspect-actions" class="card-inspect-actions" hidden>
+                  <button type="button" class="card-inspect-action card-inspect-action-primary" data-card-action="draft_take" title="Draft this card into your hand." hidden>DRAFT</button>
                   <button type="button" class="card-inspect-action" data-card-action="play" title="Play a card from your hand.">PLAY</button>
                   <button type="button" class="card-inspect-action" data-card-action="discard" title="discard a card (not shown to everyone)">DISCARD</button>
                   <button type="button" class="card-inspect-action" data-card-action="show" title="Show a card from your hand to other players. The card stays in your hand.">SHOW</button>
+                  <button type="button" class="card-inspect-action card-inspect-action-subtle" data-card-action="draft_return" title="Return this card from your hand to your draft pack." hidden>RETURN TO DRAFT</button>
                 </div>
                 <div id="card-inspect-meta" class="card-inspect-caption">
                   <p id="card-inspect-title" class="card-inspect-title"></p>
@@ -432,6 +434,35 @@
             </div>
           </dialog>
         </div>
+        <section id="draft-zone" class="zone draft-zone" data-zone="draft" aria-label="Draft Pack" hidden>
+          <div class="draft-zone-header">
+            <div class="draft-zone-title-group">
+              <h2>Draft Pack</h2>
+              <span id="draft-status-pill" class="draft-status-pill" hidden></span>
+            </div>
+            <div class="draft-pass-controls">
+              <button
+                type="button"
+                id="draft-pass-cw"
+                class="draft-pass-btn"
+                data-draft-pass="asc"
+                title="Pass draft packs clockwise"
+              >
+                Pass ↻ (Clockwise)
+              </button>
+              <button
+                type="button"
+                id="draft-pass-ccw"
+                class="draft-pass-btn"
+                data-draft-pass="desc"
+                title="Pass draft packs counter-clockwise"
+              >
+                Pass ↺ (Counter-Clockwise)
+              </button>
+            </div>
+          </div>
+          <div class="cards draft-cards" id="draft-cards"></div>
+        </section>
         <section class="zone hand-zone" data-zone="hand">
           <h2>Hand</h2>
           <div class="cards hand-fan" id="hand-cards"></div>
@@ -855,6 +886,16 @@
         <div class="action-dialog-buttons">
           <button type="submit" id="trick-confirm">Collect</button>
           <button type="button" id="trick-cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="draft-pass-confirm-dialog" aria-labelledby="draft-pass-confirm-title">
+      <form id="draft-pass-confirm-form" method="dialog">
+        <h2 id="draft-pass-confirm-title">Uneven draft packs</h2>
+        <p id="draft-pass-confirm-message" class="draft-pass-confirm-message"></p>
+        <div class="action-dialog-buttons">
+          <button type="submit" id="draft-pass-confirm-submit">Pass anyway</button>
+          <button type="button" id="draft-pass-confirm-cancel">Cancel</button>
         </div>
       </form>
     </dialog>

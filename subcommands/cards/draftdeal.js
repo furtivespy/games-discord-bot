@@ -1,7 +1,7 @@
 const GameHelper = require('../../modules/GlobalGameHelper')
-const GameDB = require('../../db/anygame.js')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
-const Shuffle = require(`./shuffle`)
+const Draft = require('../../modules/gameLogic/draft')
+const { withGameDocumentLock } = require('../../modules/gameDocumentLock')
 
 class Deal {
     async execute(interaction, client) {
@@ -15,85 +15,61 @@ class Deal {
             return
         }
 
-        const [, gameData] = await Promise.all([
-            interaction.deferReply(),
-            GameHelper.getGameData(client, interaction)
-        ])
+        await interaction.deferReply()
 
-        if (gameData.isdeleted) {
-            await interaction.editReply({ content: `There is no game in this channel.`})
-            return
-        }
-
-        const cardCount = interaction.options.getInteger('count')
-        let dealCount = 0
-
-        const deckResult = GameHelper.resolveDeckOption(gameData, interaction.options.getString('deck'))
-        if (await GameHelper.replyIfUnspecifiedDeck(interaction, deckResult)) {
-            return
-        }
-        const deck = deckResult.deck
-        if (!deck || deck.piles.draw.cards.length + deck.piles.discard.cards.length < 1){
-            await interaction.editReply({ content: `No cards to deal.`})
-            return
-        } 
-        
-        dealLoop:
-        for (let i = 0; i < cardCount; i++) {
-            for (let j = 0; j < gameData.players.length; j++) {
-                const player = gameData.players[j]
-                if (deck.piles.draw.cards.length < 1){
-                    await Shuffle.execute(interaction, client, gameData, deck.name, true)
-                } 
-
-                if (deck.piles.draw.cards.length < 1){
-                    break dealLoop
-                }
-                const theCard = deck.piles.draw.cards.shift()
-                if (i==0) { player.hands.draft = [] }
-                player.hands.draft.push(theCard)
-                dealCount++
+        const outcome = await withGameDocumentLock(interaction.guildId, interaction.channelId, async () => {
+            const gameData = await GameHelper.getGameData(client, interaction)
+            if (gameData.isdeleted) {
+                return { kind: 'no_game' }
             }
-        }
 
-        // Record history for draft deal affecting all players
-        try {
-            const actorDisplayName = interaction.member?.displayName || interaction.user.username
-            const playerDrafts = []
-            
-            gameData.players.forEach(player => {
-                const displayName = interaction.guild.members.cache.get(player.userId)?.displayName || player.name || player.userId
-                playerDrafts.push({
-                    userId: player.userId,
-                    displayName: displayName,
-                    draftHandSize: player.hands.draft?.length || 0
-                })
+            const cardCount = interaction.options.getInteger('count')
+            const deckResult = GameHelper.resolveDeckOption(gameData, interaction.options.getString('deck'))
+            if (deckResult.unspecified) {
+                return { kind: 'unspecified_deck', deckResult }
+            }
+
+            const playerNames = {}
+            for (const player of gameData.players || []) {
+                const cached = interaction.guild?.members?.cache?.get?.(player.userId)?.displayName
+                if (cached) playerNames[player.userId] = cached
+            }
+
+            const result = Draft.dealDraft(gameData, {
+                deck: deckResult.deck,
+                count: cardCount,
+                actor: {
+                    id: interaction.user.id,
+                    username: interaction.user.username,
+                    displayName: interaction.member?.displayName || interaction.user.username,
+                },
+                playerNames,
             })
-            
-            GameHelper.recordMove(
-                gameData,
-                interaction.user,
-                GameDB.ACTION_CATEGORIES.CARD,
-                GameDB.ACTION_TYPES.DEAL,
-                `${actorDisplayName} dealt ${dealCount} cards for drafting (${cardCount} per player)`,
-                {
-                    deckName: deck.name,
-                    cardsPerPlayer: cardCount,
-                    totalCardsDealt: dealCount,
-                    playersReceived: gameData.players.length,
-                    playerDrafts: playerDrafts,
-                    action: "draft deal to all players"
-                }
-            )
-        } catch (error) {
-            console.warn('Failed to record draft deal in history:', error)
+
+            if (!result.ok) {
+                return { kind: 'failed', result }
+            }
+
+            await client.setGameDataV2(interaction.guildId, 'game', interaction.channelId, gameData)
+            return { kind: 'ok', gameData, result }
+        })
+
+        if (outcome.kind === 'no_game') {
+            await interaction.editReply({ content: 'There is no game in this channel.' })
+            return
+        }
+        if (outcome.kind === 'unspecified_deck') {
+            await GameHelper.replyIfUnspecifiedDeck(interaction, outcome.deckResult)
+            return
+        }
+        if (outcome.kind === 'failed') {
+            await interaction.editReply({ content: outcome.result.content })
+            return
         }
 
-        await client.setGameDataV2(interaction.guildId, "game", interaction.channelId, gameData)
-
-        await GameStatusHelper.sendGameStatus(interaction, client, gameData,
-          { content: `Dealt out a total of ${dealCount} cards.` }
-        );
+        await GameStatusHelper.sendGameStatus(interaction, client, outcome.gameData, {
+            content: outcome.result.content,
+        })
     }
 }
 

@@ -88,6 +88,7 @@ import {
   newActionRequestId,
   parseActionCount,
   parseDiceMultiplier,
+  readVisualActionResponse,
   readVisualRollResponse,
   sanitizeDiceMultiplierInput,
   shouldUseOpenExternalLink,
@@ -98,6 +99,8 @@ import {
   visualDicePoolMoveBody,
   visualDicePoolResetBody,
   visualDicePoolRollBody,
+  visualDraftCardActionBody,
+  visualDraftPassBody,
   visualNextTurnBody,
   visualRollActionBody,
   visualRollDiceRequests,
@@ -106,13 +109,17 @@ import {
   visualUndoTrickBody,
   type DeckActionKind,
   type DiceRollSource,
+  type DraftDirection,
   type HandActionKind,
+  type InspectCardActionKind,
   type StandardDieSides,
 } from "./visualActions";
 import type { DiceSceneController } from "./diceScene";
 import { renderDicePoolTrayElement } from "./dicePoolTray";
 import {
   applyOptimisticDeckAction,
+  applyOptimisticDraftReturn,
+  applyOptimisticDraftTake,
   applyOptimisticHandAction,
 } from "./optimisticState";
 import { submitHandCardAction as postHandCardAction } from "./submitHandCardAction";
@@ -123,6 +130,7 @@ import {
   type CardOffset,
 } from "./drag";
 import {
+  collectDraftDropZones,
   collectDropZones,
   dropZoneAtPoint,
   hideDropLayer,
@@ -168,8 +176,10 @@ import {
   deckNavDirectionFromDataset,
   deckNavNeeded,
   deckWindowStart,
+  draftBadgeText,
   groupPlayersByTeam,
   handCountLabel,
+  hasUnevenDraftPacks,
   initialsFromName,
   isPileEmpty,
   rotateDeckWindow,
@@ -185,6 +195,8 @@ import {
   type OtherPlayer,
   type SnapshotDeck,
   type SnapshotDicePool,
+  type SnapshotDraft,
+  type SnapshotDraftPlayer,
   type SnapshotTricks,
   type StatusHistory,
   type StatusPile,
@@ -209,7 +221,10 @@ let activeSession: {
 } | null = null;
 let actionDialogBound = false;
 let trickDialogBound = false;
+let draftPassControlsBound = false;
 let lastTricksSnapshot: SnapshotTricks | null = null;
+let lastDraftSnapshot: SnapshotDraft | null = null;
+let pendingDraftPassDirection: DraftDirection | null = null;
 let lastSeatedPlayers: OtherPlayer[] = [];
 let deckNavBound = false;
 let deckActionDismissBound = false;
@@ -282,6 +297,7 @@ type GameSnapshot = {
   decks?: SnapshotDeck[];
   customDice?: CustomDieOption[];
   dicePools?: SnapshotDicePool[];
+  draft?: SnapshotDraft;
   tricks?: SnapshotTricks;
   status?: GameStatus;
   error?: string;
@@ -437,6 +453,12 @@ function setDeckActionsLocked(locked: boolean) {
   if (collectBtn) collectBtn.disabled = locked;
   const undoBtn = document.getElementById("undo-trick-btn") as HTMLButtonElement | null;
   if (undoBtn) undoBtn.disabled = locked;
+  const draftPassCw = document.getElementById("draft-pass-cw") as HTMLButtonElement | null;
+  if (draftPassCw) draftPassCw.disabled = locked;
+  const draftPassCcw = document.getElementById("draft-pass-ccw") as HTMLButtonElement | null;
+  if (draftPassCcw) draftPassCcw.disabled = locked;
+  const draftPassConfirm = document.getElementById("draft-pass-confirm-submit") as HTMLButtonElement | null;
+  if (draftPassConfirm) draftPassConfirm.disabled = locked;
   renderDicePoolTray(lastDicePools);
   const trickConfirm = document.getElementById("trick-confirm") as HTMLButtonElement | null;
   if (trickConfirm) trickConfirm.disabled = locked;
@@ -472,6 +494,9 @@ function setTableVisible(visible: boolean) {
     }
     const others = document.getElementById("other-players");
     if (others) others.hidden = true;
+    const draftZone = document.getElementById("draft-zone");
+    if (draftZone) draftZone.hidden = true;
+    lastDraftSnapshot = null;
     renderGameChannelLink(null, null);
     setActionNotice(null);
   }
@@ -797,7 +822,9 @@ async function submitDeckAction(kind: DeckActionKind, deckName: string, count: n
   closeActionDialog();
   const baseSnapshot = lastAuthoritativeSnapshot;
   const optimistic =
-    baseSnapshot && baseSnapshot.payload.channelId === channelId
+    kind !== "draft_deal" &&
+    baseSnapshot &&
+    baseSnapshot.payload.channelId === channelId
       ? applyOptimisticDeckAction(baseSnapshot.payload, {
           action: kind,
           deckName,
@@ -1102,9 +1129,350 @@ async function submitTurnAction(body: Record<string, string | null>) {
 
 async function submitDroppedHandAction(zone: DropZone, card: SnapshotCard) {
   const action = zone.action;
+  if (action.kind === "draft_return") {
+    await submitDraftCardAction("draft_return", card);
+    return;
+  }
+  if (action.kind === "draft_take") {
+    await submitDraftCardAction("draft_take", card);
+    return;
+  }
   await submitHandCardAction(action.kind, card, {
     destination: action.kind === "play" ? action.destination : undefined,
     targetUserId: action.kind === "pass" ? action.targetUserId : undefined,
+  });
+}
+
+function draftCardDropHooks(card: SnapshotCard): Pick<
+  CardDropHooks,
+  "findDropTarget" | "onDropTarget" | "onDragMove" | "onDragEnd"
+> {
+  let dragZones: DropZone[] = [];
+  const zonesNow = () => (dragZones.length ? dragZones : collectDraftDropZones(document));
+  return {
+    findDropTarget: (ctx) => {
+      const zone = dropZoneAtPoint(zonesNow(), ctx.point);
+      return zone ? { id: zone.id } : null;
+    },
+    onDropTarget: ({ target }) => {
+      if (actionInFlight) {
+        setActionNotice(ACTION_IN_FLIGHT_NOTICE);
+        return false;
+      }
+      const zone = zonesNow().find((item) => item.id === target.id);
+      if (!zone) return false;
+      void submitDraftCardAction("draft_take", card);
+      return true;
+    },
+    onDragMove: (ctx) => {
+      closeDockedBoardInspect();
+      clearOpenDeckActions(document.getElementById("decks"));
+      dragZones = collectDraftDropZones(document);
+      paintDropZones(document, dragZones, dropZoneAtPoint(dragZones, ctx.point)?.id ?? null);
+    },
+    onDragEnd: () => {
+      hideDropLayer(document);
+      dragZones = [];
+    },
+  };
+}
+
+async function submitDraftCardAction(
+  kind: "draft_take" | "draft_return",
+  card: InspectableCard
+) {
+  const session = activeSession;
+  const cardId = typeof card?.id === "string" ? card.id.trim() : "";
+  if (!session || !cardId) {
+    closeInspectAfterFailedAction();
+    setActionNotice("Could not reach the game.");
+    flushDeferredSnapshot();
+    return;
+  }
+  if (actionInFlight) {
+    setActionNotice(ACTION_IN_FLIGHT_NOTICE);
+    return;
+  }
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  const guildId = session.guildId || session.config.guildId;
+  const stillThisGame = () =>
+    shouldApplySnapshot({
+      isCurrent: true,
+      selectedChannelId: liveSelectedChannelId(session.config.channelId),
+      requestedChannelId: channelId,
+    });
+  actionRequestId = newActionRequestId();
+  setDeckActionsLocked(true);
+  setInspectActionError(null);
+  const baseSnapshot = lastAuthoritativeSnapshot;
+  const optimistic =
+    baseSnapshot && baseSnapshot.payload.channelId === channelId
+      ? kind === "draft_take"
+        ? applyOptimisticDraftTake(baseSnapshot.payload, cardId)
+        : applyOptimisticDraftReturn(baseSnapshot.payload, cardId)
+      : null;
+  if (optimistic) {
+    cardPositions.delete(cardId);
+    closeCardInspect();
+    applySnapshot(baseSnapshot!.config, optimistic as GameSnapshot, { optimistic: true });
+  }
+  const rollbackWithError = (message: string) => {
+    closeInspectAfterFailedAction();
+    if (!stillThisGame()) return;
+    if (optimistic && baseSnapshot) {
+      applySnapshot(baseSnapshot.config, baseSnapshot.payload, { force: true });
+    }
+    setDeckActionsLocked(false);
+    setActionNotice(message);
+    flushDeferredSnapshot();
+  };
+  try {
+    const response = await fetch(
+      actionRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          visualDraftCardActionBody({
+            action: kind,
+            cardId,
+            channelId,
+            guildId,
+            requestId: actionRequestId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        ),
+      }
+    );
+    const result = await readVisualActionResponse(response);
+    if (result.kind !== "snapshot") {
+      rollbackWithError(
+        visualActionErrorMessage(
+          result.payload.error,
+          typeof result.payload.message === "string" ? result.payload.message : null
+        )
+      );
+      return;
+    }
+    if (!stillThisGame()) return;
+    closeCardInspect();
+    applySnapshot(session.config, result.payload as GameSnapshot);
+    setActionNotice(
+      result.payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null
+    );
+  } catch {
+    rollbackWithError(visualActionErrorMessage("action_failed"));
+  } finally {
+    actionRequestId = null;
+    setDeckActionsLocked(false);
+  }
+}
+
+async function submitDraftPass(direction: DraftDirection) {
+  const session = activeSession;
+  if (!session) {
+    setActionNotice("Could not reach the game.");
+    return;
+  }
+  if (actionInFlight) {
+    setActionNotice(ACTION_IN_FLIGHT_NOTICE);
+    return;
+  }
+  const channelId = liveSelectedChannelId(session.config.channelId);
+  const guildId = session.guildId || session.config.guildId;
+  actionRequestId = newActionRequestId();
+  setDeckActionsLocked(true);
+  const stillThisGame = () =>
+    shouldApplySnapshot({
+      isCurrent: true,
+      selectedChannelId: liveSelectedChannelId(session.config.channelId),
+      requestedChannelId: channelId,
+    });
+  try {
+    const response = await fetch(
+      actionRequestUrl(session.config.apiHost, window.location.protocol),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          visualDraftPassBody({
+            direction,
+            channelId,
+            guildId,
+            requestId: actionRequestId,
+            fixture: session.config.mock ? readFixture() : undefined,
+          })
+        ),
+      }
+    );
+    const result = await readVisualActionResponse(response);
+    if (result.kind !== "snapshot") {
+      if (stillThisGame()) {
+        setActionNotice(
+          visualActionErrorMessage(
+            result.payload.error,
+            typeof result.payload.message === "string" ? result.payload.message : null
+          )
+        );
+      }
+      return;
+    }
+    if (!stillThisGame()) return;
+    applySnapshot(session.config, result.payload as GameSnapshot);
+    setActionNotice(
+      result.payload.channelPosted === false ? CHANNEL_POST_FAILED_NOTICE : null
+    );
+  } catch {
+    if (stillThisGame()) {
+      setActionNotice(visualActionErrorMessage("action_failed"));
+    }
+  } finally {
+    actionRequestId = null;
+    setDeckActionsLocked(false);
+  }
+}
+
+function openDraftPassConfirmDialog(direction: DraftDirection) {
+  const dialog = document.getElementById(
+    "draft-pass-confirm-dialog"
+  ) as HTMLDialogElement | null;
+  const msg = document.getElementById("draft-pass-confirm-message");
+  if (!dialog || !msg) {
+    void submitDraftPass(direction);
+    return;
+  }
+  pendingDraftPassDirection = direction;
+  const dirLabel = direction === "asc" ? "Clockwise" : "Counter-Clockwise";
+  const nameById = new Map<string, string>();
+  for (const p of lastSeatedPlayers) {
+    if (p.userId) nameById.set(String(p.userId), p.name || String(p.userId));
+  }
+  const summary = (lastDraftSnapshot?.players || [])
+    .map((p) => {
+      const uid = String(p.userId || "");
+      const label = nameById.get(uid) || uid || "Player";
+      return `${label}: ${p.draftCount ?? 0}`;
+    })
+    .join(" · ");
+  msg.textContent = summary
+    ? `Players currently have uneven draft packs (${summary}). Pass ${dirLabel} anyway?`
+    : `Players currently have uneven draft packs. Pass ${dirLabel} anyway?`;
+  if (typeof dialog.showModal === "function") {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function bindDraftPassControls() {
+  if (draftPassControlsBound) return;
+  draftPassControlsBound = true;
+  const onPassClick = (event: Event) => {
+    event.preventDefault();
+    if (actionInFlight) return;
+    const btn = event.currentTarget as HTMLElement | null;
+    const dir = btn?.dataset?.draftPass;
+    if (dir !== "asc" && dir !== "desc") return;
+    if (hasUnevenDraftPacks(lastDraftSnapshot)) {
+      openDraftPassConfirmDialog(dir);
+      return;
+    }
+    void submitDraftPass(dir);
+  };
+  document.getElementById("draft-pass-cw")?.addEventListener("click", onPassClick);
+  document.getElementById("draft-pass-ccw")?.addEventListener("click", onPassClick);
+
+  const confirmDialog = document.getElementById(
+    "draft-pass-confirm-dialog"
+  ) as HTMLDialogElement | null;
+  const confirmForm = document.getElementById("draft-pass-confirm-form");
+  const confirmCancel = document.getElementById("draft-pass-confirm-cancel");
+  confirmCancel?.addEventListener("click", () => {
+    pendingDraftPassDirection = null;
+    confirmDialog?.close?.();
+  });
+  confirmDialog?.addEventListener("close", () => {
+    flushDeferredSnapshot();
+  });
+  confirmForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const dir = pendingDraftPassDirection;
+    pendingDraftPassDirection = null;
+    confirmDialog?.close?.();
+    if (dir) void submitDraftPass(dir);
+  });
+}
+
+function renderDraftZone(
+  config: EmbeddedConfig,
+  draft: SnapshotDraft | undefined,
+  otherPlayers: OtherPlayer[] | undefined
+) {
+  bindDraftPassControls();
+  lastDraftSnapshot = draft ?? null;
+  const zone = document.getElementById("draft-zone");
+  if (!zone) return;
+  if (!draft?.active) {
+    zone.hidden = true;
+    const cardsRoot = document.getElementById("draft-cards");
+    cardsRoot?.replaceChildren();
+    return;
+  }
+  zone.hidden = false;
+  const pill = document.getElementById("draft-status-pill");
+  const seated = asRecordList<OtherPlayer>(otherPlayers);
+  const viewer = seated.find((p) => p.isYou);
+  const viewerId = viewer?.userId ? String(viewer.userId) : "";
+  const draftPlayers = asRecordList<SnapshotDraftPlayer>(draft.players);
+  const viewerDraft = viewerId
+    ? draftPlayers.find((p) => String(p.userId || "") === viewerId)
+    : undefined;
+  const nameById = new Map<string, string>();
+  for (const p of seated) {
+    if (p.userId) nameById.set(String(p.userId), p.name || String(p.userId));
+  }
+  if (pill) {
+    if (draft.readyToPass) {
+      pill.textContent = "All picked — ready to pass";
+      pill.className = "draft-status-pill is-ready";
+      pill.hidden = false;
+    } else if (viewerDraft?.status === "picked") {
+      const waitingNames = draftPlayers
+        .filter((p) => p.status !== "picked" && String(p.userId || "") !== viewerId)
+        .map((p) => nameById.get(String(p.userId || "")) || String(p.userId || ""));
+      pill.textContent =
+        waitingNames.length > 0
+          ? `Waiting on ${waitingNames.join(", ")}`
+          : "Picked — waiting on others";
+      pill.className = "draft-status-pill is-waiting";
+      pill.hidden = false;
+    } else {
+      pill.textContent = "";
+      pill.hidden = true;
+    }
+  }
+  const cwBtn = document.getElementById("draft-pass-cw") as HTMLButtonElement | null;
+  const ccwBtn = document.getElementById("draft-pass-ccw") as HTMLButtonElement | null;
+  const ready = Boolean(draft.readyToPass);
+  if (cwBtn) {
+    cwBtn.disabled = actionInFlight;
+    cwBtn.classList.toggle("is-ready", ready);
+    cwBtn.classList.toggle("is-last-dir", draft.lastDirection === "asc");
+  }
+  if (ccwBtn) {
+    ccwBtn.disabled = actionInFlight;
+    ccwBtn.classList.toggle("is-ready", ready);
+    ccwBtn.classList.toggle("is-last-dir", draft.lastDirection === "desc");
+  }
+  renderCards(config, "draft-cards", draft.cards, cardPositions, true, undefined, {
+    draftActions: true,
+    draftActive: true,
   });
 }
 
@@ -1217,7 +1585,7 @@ function bindActionDialog() {
     const kind = String(els.dialog?.dataset.action || "") as DeckActionKind;
     const deckName = String(els.dialog?.dataset.deckName || "").trim();
     const count = parseActionCount(els.input?.value);
-    if ((kind !== "deal" && kind !== "draw") || !deckName) {
+    if ((kind !== "deal" && kind !== "draw" && kind !== "draft_deal") || !deckName) {
       setActionDialogError("Could not run that action.");
       return;
     }
@@ -1722,7 +2090,8 @@ function renderCards(
   cards: SnapshotCard[] | undefined,
   positions: Map<string, CardOffset>,
   enableInspectNav = false,
-  enteringKeys?: Set<string>
+  enteringKeys?: Set<string>,
+  options?: { draftActions?: boolean; draftActive?: boolean }
 ) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -1771,12 +2140,26 @@ function renderCards(
     tile.append(face);
     enableHoverZoomClamp(tile);
     const handActions = containerId === "hand-cards";
+    const draftActions = Boolean(options?.draftActions) || containerId === "draft-cards";
+    const draftActive = Boolean(options?.draftActive);
     const dockAboveHand = containerId === "board-cards";
-    if (enableInspectNav) sequence.push({ card, imageSrc, tile, handActions, dockAboveHand });
+    if (enableInspectNav) {
+      sequence.push({
+        card,
+        imageSrc,
+        tile,
+        handActions,
+        draftActions,
+        draftActive,
+        dockAboveHand,
+      });
+    }
     if (cardId) {
       const openInspect = () =>
         openCardInspect(card, imageSrc, tile, enableInspectNav ? sequence : undefined, {
           handActions,
+          draftActions,
+          draftActive,
           dockAboveHand,
         });
       const hooks: CardDropHooks = {
@@ -1785,6 +2168,24 @@ function renderCards(
       if (handActions) {
         tile.setAttribute("tabindex", "0");
         Object.assign(hooks, handCardDropHooks(card));
+        tile.addEventListener("keydown", (event) => {
+          if (
+            event.repeat ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          ) {
+            return;
+          }
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openInspect();
+          }
+        });
+      } else if (draftActions) {
+        tile.setAttribute("tabindex", "0");
+        Object.assign(hooks, draftCardDropHooks(card));
         tile.addEventListener("keydown", (event) => {
           if (
             event.repeat ||
@@ -1814,7 +2215,8 @@ function appendPlayerChip(
   config: EmbeddedConfig,
   parent: HTMLElement,
   player: OtherPlayer,
-  showTricks = false
+  showTricks = false,
+  draftByUserId?: Map<string, SnapshotDraftPlayer>
 ) {
   const isActiveTurn = Boolean(player.isActiveTurn);
   const chip = document.createElement("article");
@@ -1856,6 +2258,17 @@ function appendPlayerChip(
   countEl.className = "player-count";
   countEl.textContent = handCountLabel(player.handCount);
   chip.append(nameEl, countEl);
+  const draftEntry = userId ? draftByUserId?.get(userId) : undefined;
+  if (draftEntry) {
+    const picked = draftEntry.status === "picked";
+    const draftBadge = document.createElement("span");
+    draftBadge.className = `player-draft-badge ${picked ? "is-picked" : "is-waiting"}`;
+    draftBadge.textContent = draftBadgeText(draftEntry);
+    draftBadge.title = picked
+      ? `Picked · ${draftEntry.draftCount ?? 0} left in draft pack`
+      : `Waiting · ${draftEntry.draftCount ?? 0} left in draft pack`;
+    chip.append(draftBadge);
+  }
   if (showTricks || Number(player.tricksWon) > 0) {
     const tricksEl = document.createElement("div");
     tricksEl.className = "player-tricks";
@@ -1869,7 +2282,8 @@ function renderOtherPlayers(
   config: EmbeddedConfig,
   players: OtherPlayer[] | undefined,
   teams?: StatusTeam[],
-  showTricks = false
+  showTricks = false,
+  draft?: SnapshotDraft
 ) {
   const row = document.getElementById("other-players");
   const list = document.getElementById("other-players-list");
@@ -1882,11 +2296,19 @@ function renderOtherPlayers(
     row.hidden = true;
     return;
   }
+  let draftByUserId: Map<string, SnapshotDraftPlayer> | undefined;
+  if (draft?.active && Array.isArray(draft.players)) {
+    draftByUserId = new Map();
+    for (const entry of draft.players) {
+      const uid = String(entry?.userId || "").trim();
+      if (uid) draftByUserId.set(uid, entry);
+    }
+  }
   const groups = groupPlayersByTeam(seated, teams);
   if (!groups) {
     list.classList.remove("has-teams");
     for (const player of seated) {
-      appendPlayerChip(config, list, player, showTricks);
+      appendPlayerChip(config, list, player, showTricks, draftByUserId);
     }
   } else {
     list.classList.add("has-teams");
@@ -1902,7 +2324,7 @@ function renderOtherPlayers(
       const members = document.createElement("div");
       members.className = "player-team-members";
       for (const player of group.players) {
-        appendPlayerChip(config, members, player, showTricks);
+        appendPlayerChip(config, members, player, showTricks, draftByUserId);
       }
       block.append(label, members);
       list.append(block);
@@ -2087,7 +2509,8 @@ function renderGameStatus(
   status: GameStatus | undefined,
   fallbackName: string,
   highlightKeys: Set<string> = new Set(),
-  showTricks = false
+  showTricks = false,
+  draft?: SnapshotDraft
 ) {
   const root = document.getElementById("game-status");
   if (!root) return;
@@ -2126,6 +2549,8 @@ function renderGameStatus(
         sidebarController?.setNextTurnDisabled(actionInFlight || editing);
       },
       showTricks,
+      draftActive: Boolean(draft?.active),
+      draftPlayers: draft?.players,
     });
     playerScoreBlock = block;
     if (actionInFlight) block.setSaving(true);
@@ -2395,14 +2820,27 @@ function applySnapshot(
   const statusScroll = captureScrollTop(statusRoot);
   const historyScroll = captureScrollTop(historyList);
   const showTricks = Boolean(payload.tricks?.active);
+  const draftActive = Boolean(payload.draft?.active);
   renderGameChannelLink(payload.guildId || config.guildId, payload.channelId);
-  renderGameStatus(payload.status, payload.gameName || "", highlightKeys, showTricks);
+  renderGameStatus(
+    payload.status,
+    payload.gameName || "",
+    highlightKeys,
+    showTricks,
+    payload.draft
+  );
   sidebarController?.updateRailState({
     players: asRecordList<StatusPlayer>(payload.status?.players),
     otherPlayers: payload.otherPlayers,
     resolveAvatarSrc: (url) => mappedImageSrc(config, url),
   });
-  renderOtherPlayers(config, payload.otherPlayers, payload.status?.teams, showTricks);
+  renderOtherPlayers(
+    config,
+    payload.otherPlayers,
+    payload.status?.teams,
+    showTricks,
+    payload.draft
+  );
   renderTrickControls(payload.tricks);
   renderCustomDiceDropdown(payload.customDice);
   renderDicePoolTray(asRecordList<SnapshotDicePool>(payload.dicePools));
@@ -2423,13 +2861,15 @@ function applySnapshot(
     true,
     enteringCards.playArea
   );
+  renderDraftZone(config, payload.draft, payload.otherPlayers);
   renderCards(
     config,
     "hand-cards",
     payload.hand,
     cardPositions,
     true,
-    enteringCards.hand
+    enteringCards.hand,
+    { draftActive }
   );
   restoreScrollTop(document.getElementById("side-panel"), sideScroll);
   restoreScrollTop(document.getElementById("game-status"), statusScroll);
@@ -3262,10 +3702,15 @@ async function bootstrap() {
   setConnected(true);
   bindActionDialog();
   bindTrickDialog();
+  bindDraftPassControls();
   bindDeckNav();
   bindDiceToolbar();
   enableCardInspectDialog();
-  setInspectCardActionHandler((action, card) => {
+  setInspectCardActionHandler((action: InspectCardActionKind, card) => {
+    if (action === "draft_take" || action === "draft_return") {
+      void submitDraftCardAction(action, card);
+      return;
+    }
     void submitHandCardAction(action, card);
   });
 

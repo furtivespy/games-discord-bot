@@ -230,9 +230,30 @@ describe("mock snapshot fixtures", () => {
     expect(json).not.toContain("Sam Secret");
     expect(json).not.toContain(MOCK_ACCESS_TOKEN);
     expect(snapshot.hand.some((card) => card.id === "draft-1")).toBe(false);
+    expect(snapshot.draft.active).toBe(false);
     expect(snapshot.otherPlayers.some((player) => player.userId === "other-player-2")).toBe(
       true
     );
+  });
+
+  test("draft fixture exposes only the viewer's draft pack and supports draft actions", () => {
+    const result = getMockSnapshot({ fixture: "draft" });
+    expect(result.status).toBe(200);
+    expect(result.body.gameName).toBe("Draft Table");
+    expect(result.body.draft.active).toBe(true);
+    expect(result.body.draft.cards.map((c) => c.id)).toEqual([
+      "draft-1",
+      "draft-2",
+      "draft-3",
+    ]);
+    expect(result.body.draft.players).toEqual([
+      { userId: MOCK_USER.id, draftCount: 3, status: "waiting" },
+      { userId: "other-player-2", draftCount: 2, status: "picked" },
+      { userId: "other-player-3", draftCount: 3, status: "waiting" },
+    ]);
+    const json = JSON.stringify(result.body);
+    expect(json).not.toContain("Riley Draft Secret");
+    expect(json).not.toContain("Sam Draft Secret");
   });
 
   test("no-game and not-a-player are errors with no cards", () => {

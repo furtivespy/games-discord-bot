@@ -143,6 +143,7 @@ export type DeckAction = {
 export const DEFAULT_DECK_ACTIONS: DeckAction[] = [
   { id: "deal", label: "Deal" },
   { id: "draw", label: "Draw" },
+  { id: "draft_deal", label: "Draft" },
 ];
 
 export function deckActionsFor(_deck: SnapshotDeck | undefined | null): DeckAction[] {
@@ -176,6 +177,45 @@ export type StatusPlayer = {
   isActiveTurn?: boolean;
   tokens?: Record<string, number | string>;
 };
+
+export type SnapshotDraftPlayer = {
+  userId?: string;
+  draftCount?: number;
+  status?: "picked" | "waiting";
+};
+
+export type SnapshotDraft = {
+  active?: boolean;
+  cards?: Array<{
+    id?: string;
+    name?: string;
+    description?: string;
+    imageUrl?: string;
+    suit?: string;
+    value?: string;
+    pending?: boolean;
+  }>;
+  readyToPass?: boolean;
+  lastDirection?: "asc" | "desc" | null;
+  players?: SnapshotDraftPlayer[];
+};
+
+export function hasUnevenDraftPacks(draft: SnapshotDraft | null | undefined): boolean {
+  if (!draft?.active || !Array.isArray(draft.players) || draft.players.length < 2) {
+    return false;
+  }
+  const counts = draft.players.map((p) =>
+    Number.isFinite(Number(p?.draftCount)) ? Math.max(0, Math.trunc(Number(p?.draftCount))) : 0
+  );
+  return new Set(counts).size > 1;
+}
+
+export function draftBadgeText(player: SnapshotDraftPlayer | null | undefined): string {
+  const count = Number.isFinite(Number(player?.draftCount))
+    ? Math.max(0, Math.trunc(Number(player?.draftCount)))
+    : 0;
+  return player?.status === "picked" ? `✓ ${count}` : `… ${count}`;
+}
 
 export type TrickPreviewCard = {
   cardId?: string;
