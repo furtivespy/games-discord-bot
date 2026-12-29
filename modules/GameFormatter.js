@@ -24,6 +24,13 @@ const colorConvert = require("color-convert");
 const STATUS_ACCENT_COLOR = 13502711;
 const MAX_ACTION_BANNER_CHARS = 600;
 const MAX_ADDITIONAL_EMBED_TEXT_CHARS = 800;
+const MAX_MULTICARD_PER_EMBED = 24;
+const MAX_EMBED_TITLE_CHARS = 256;
+const MAX_EMBED_DESCRIPTION_CHARS = 4096;
+const MAX_MULTICARD_DESCRIPTION_CHARS = 4000;
+const MAX_MESSAGE_EMBED_CHARS = 6000;
+const MAX_MESSAGE_EMBEDS = 10;
+const MAX_MESSAGE_FILES = DiscordV2.MAX_MESSAGE_FILES;
 const MAX_MEDIA_GALLERY_CARDS = 10;
 const MAX_GALLERY_TOTAL_BYTES = 8 * 1024 * 1024;
 const MAX_SINGLE_CARD_IMAGE_BYTES = MAX_GALLERY_TOTAL_BYTES;
@@ -506,6 +513,13 @@ class GameFormatter {
     return newEmbed;
   }
 
+  static MAX_MULTICARD_PER_EMBED = MAX_MULTICARD_PER_EMBED;
+  static MAX_EMBED_TITLE_CHARS = MAX_EMBED_TITLE_CHARS;
+  static MAX_EMBED_DESCRIPTION_CHARS = MAX_EMBED_DESCRIPTION_CHARS;
+  static MAX_MULTICARD_DESCRIPTION_CHARS = MAX_MULTICARD_DESCRIPTION_CHARS;
+  static MAX_MESSAGE_EMBED_CHARS = MAX_MESSAGE_EMBED_CHARS;
+  static MAX_MESSAGE_EMBEDS = MAX_MESSAGE_EMBEDS;
+  static MAX_MESSAGE_FILES = MAX_MESSAGE_FILES;
   static MAX_MEDIA_GALLERY_CARDS = MAX_MEDIA_GALLERY_CARDS;
   static MAX_GALLERY_TOTAL_BYTES = MAX_GALLERY_TOTAL_BYTES;
   static MAX_SINGLE_CARD_IMAGE_BYTES = MAX_SINGLE_CARD_IMAGE_BYTES;
@@ -1336,19 +1350,20 @@ class GameFormatter {
   }
 
   static cardShortName(cardObj) {
-    let cardStr = cardObj.name;
-    switch (cardObj.format) {
+    let cardStr = cardObj?.name ?? "";
+    const type = typeof cardObj?.type === "string" ? cardObj.type : "";
+    switch (cardObj?.format) {
       case "B":
-        if (cardObj.type.length > 0) {
-          cardStr = `${cardObj.type}: ${cardStr}`;
+        if (type.length > 0) {
+          cardStr = `${type}: ${cardStr}`;
         }
         break;
       case "C":
         cardStr = `${cardObj.value}: ${cardStr}`;
         break;
       default:
-        if (cardObj.type.length > 0) {
-          cardStr += ` of ${cardObj.type}`;
+        if (type.length > 0) {
+          cardStr += ` of ${type}`;
         }
         break;
     }
@@ -1357,7 +1372,7 @@ class GameFormatter {
 
   static cardLongName(cardObj) {
     let cardStr = this.cardShortName(cardObj);
-    if (cardObj.description.length > 0) {
+    if (typeof cardObj?.description === "string" && cardObj.description.length > 0) {
       cardStr += ` (${cardObj.description})`;
     }
     return cardStr;
@@ -1772,42 +1787,99 @@ class GameFormatter {
   }
 
   static async multiCard(cardArry, title) {
+    if (!Array.isArray(cardArry) || cardArry.length === 0) {
+      return [[], []];
+    }
+
     const embeds = [];
     const attachments = [];
+    const prefix = "Cards: \n";
+    const maxDescriptionChars = Math.min(
+      this.MAX_MULTICARD_DESCRIPTION_CHARS,
+      this.MAX_EMBED_DESCRIPTION_CHARS
+    );
+    const maxLineChars = Math.max(1, maxDescriptionChars - prefix.length);
+    const safeTitle = title
+      ? DiscordV2.truncateText(String(title), this.MAX_EMBED_TITLE_CHARS)
+      : null;
+
     let imgList = [];
     let description = "";
+    let chunkCount = 0;
+
+    const flushChunk = async () => {
+      const chunkNumber = embeds.length + 1;
+      const newEmbed = new EmbedBuilder()
+        .setColor(13502711)
+        .setDescription(`${prefix}${description}`);
+      if (safeTitle) {
+        newEmbed.setTitle(safeTitle);
+      }
+      embeds.push(newEmbed);
+
+      if (imgList.length > 0) {
+        const newAttach = new AttachmentBuilder(
+          await this.ImagefromUrlList(imgList),
+          { name: `multiCard-${chunkNumber}.png` }
+        );
+        attachments.push(newAttach);
+        imgList = [];
+      }
+      description = "";
+      chunkCount = 0;
+    };
 
     for (let i = 0; i < cardArry.length; i++) {
       const card = cardArry[i];
-      if (card.url) {
+      const display = this._normalizeCardForDisplay(card);
+      let line =
+        display.description.length > 0
+          ? `• ${this.cardLongName(display)} - ${display.description}\n`
+          : `• ${this.cardLongName(display)}\n`;
+
+      if (line.length > maxLineChars) {
+        line = `${DiscordV2.truncateText(line.trimEnd(), Math.max(1, maxLineChars - 1))}\n`;
+      }
+
+      if (
+        chunkCount > 0 &&
+        (chunkCount >= this.MAX_MULTICARD_PER_EMBED ||
+          prefix.length + description.length + line.length > maxDescriptionChars)
+      ) {
+        await flushChunk();
+      }
+
+      if (card?.url) {
         imgList.push(card.url);
       }
-      if (card.description.length > 0) {
-        description += `• ${this.cardLongName(card)} - ${card.description}\n`;
-      } else {
-        description += `• ${this.cardLongName(card)}\n`;
-      }
+      description += line;
+      chunkCount += 1;
+    }
 
-      if ((i + 1) % 24 === 0 || i === cardArry.length - 1) {
-        const newEmbed = new EmbedBuilder()
-          .setColor(13502711)
-          .setTitle(title)
-          .setDescription(`Cards: \n${description}`);
-        embeds.push(newEmbed);
-        description = "";
-
-        if (imgList.length > 0) {
-          const newAttach = new AttachmentBuilder(
-            await this.ImagefromUrlList(imgList),
-            { name: `multiCard-${Math.floor(i / 24) + 1}.png` }
-          );
-          attachments.push(newAttach);
-          imgList = [];
-        }
-      }
+    if (chunkCount > 0) {
+      await flushChunk();
     }
 
     return [embeds, attachments];
+  }
+
+  static _embedCharCount(embed) {
+    const raw = typeof embed?.toJSON === "function" ? embed.toJSON() : embed;
+    if (!raw || typeof raw !== "object") {
+      return 0;
+    }
+    let total = 0;
+    if (typeof raw.title === "string") total += raw.title.length;
+    if (typeof raw.description === "string") total += raw.description.length;
+    if (typeof raw.footer?.text === "string") total += raw.footer.text.length;
+    if (typeof raw.author?.name === "string") total += raw.author.name.length;
+    if (Array.isArray(raw.fields)) {
+      for (const field of raw.fields) {
+        if (typeof field?.name === "string") total += field.name.length;
+        if (typeof field?.value === "string") total += field.value.length;
+      }
+    }
+    return total;
   }
 
   /**
@@ -1823,12 +1895,162 @@ class GameFormatter {
     return { embeds, files };
   }
 
-  static async followUpCardDisplay(interaction, cardDisplay, extra = {}) {
+  /**
+   * Splits a [embeds, files] card display into Discord-safe message batches
+   * honoring the 6,000 combined embed-character limit, 10 embeds, and 10 files
+   * per message while keeping each chunk's attachment paired with its embed.
+   */
+  static batchCardDisplayMessages(cardDisplay) {
     const display = this.cardDisplayMessage(cardDisplay);
     if (!display) {
+      return [];
+    }
+
+    if (display.embeds.length === 0) {
+      const batches = [];
+      for (let i = 0; i < display.files.length; i += this.MAX_MESSAGE_FILES) {
+        batches.push({
+          embeds: [],
+          files: display.files.slice(i, i + this.MAX_MESSAGE_FILES),
+        });
+      }
+      return batches;
+    }
+
+    const filesByEmbedIndex = new Map();
+    const unpairedFiles = [];
+    const usedFileIndices = new Set();
+
+    // 1. Pair files explicitly referenced via attachment:// in embed image/thumbnail
+    for (let eIdx = 0; eIdx < display.embeds.length; eIdx++) {
+      const raw =
+        typeof display.embeds[eIdx]?.toJSON === "function"
+          ? display.embeds[eIdx].toJSON()
+          : display.embeds[eIdx];
+      const urls = [raw?.image?.url, raw?.thumbnail?.url].filter(
+        (u) => typeof u === "string" && u.startsWith("attachment://")
+      );
+      for (const url of urls) {
+        const fileName = url.slice("attachment://".length);
+        const fIdx = display.files.findIndex(
+          (f, idx) => !usedFileIndices.has(idx) && f?.name === fileName
+        );
+        if (fIdx !== -1) {
+          usedFileIndices.add(fIdx);
+          if (!filesByEmbedIndex.has(eIdx)) filesByEmbedIndex.set(eIdx, []);
+          filesByEmbedIndex.get(eIdx).push(display.files[fIdx]);
+        }
+      }
+    }
+
+    // 2. Pair multiCard-<n>.png files with their 1-based chunk embed
+    for (let fIdx = 0; fIdx < display.files.length; fIdx++) {
+      if (usedFileIndices.has(fIdx)) continue;
+      const file = display.files[fIdx];
+      const match =
+        typeof file?.name === "string"
+          ? file.name.match(/^multiCard-(\d+)\.png$/)
+          : null;
+      if (match) {
+        const eIdx = Number.parseInt(match[1], 10) - 1;
+        if (eIdx >= 0 && eIdx < display.embeds.length) {
+          usedFileIndices.add(fIdx);
+          if (!filesByEmbedIndex.has(eIdx)) filesByEmbedIndex.set(eIdx, []);
+          filesByEmbedIndex.get(eIdx).push(file);
+        }
+      }
+    }
+
+    // 3. Remaining files: pair 1:1 if counts match and nothing was paired yet,
+    // otherwise distribute across batches up to MAX_MESSAGE_FILES
+    const remainingFileIndices = [];
+    for (let fIdx = 0; fIdx < display.files.length; fIdx++) {
+      if (!usedFileIndices.has(fIdx)) remainingFileIndices.push(fIdx);
+    }
+    if (
+      filesByEmbedIndex.size === 0 &&
+      remainingFileIndices.length === display.embeds.length
+    ) {
+      for (let i = 0; i < remainingFileIndices.length; i++) {
+        filesByEmbedIndex.set(i, [display.files[remainingFileIndices[i]]]);
+      }
+    } else {
+      for (const fIdx of remainingFileIndices) {
+        unpairedFiles.push(display.files[fIdx]);
+      }
+    }
+
+    const batches = [];
+    let currentEmbeds = [];
+    let currentFiles = [];
+    let currentChars = 0;
+
+    for (let eIdx = 0; eIdx < display.embeds.length; eIdx++) {
+      const embed = display.embeds[eIdx];
+      const embedChars = this._embedCharCount(embed);
+      const pairedFiles = filesByEmbedIndex.get(eIdx) || [];
+
+      const wouldExceedChars =
+        currentEmbeds.length > 0 &&
+        currentChars + embedChars > this.MAX_MESSAGE_EMBED_CHARS;
+      const wouldExceedEmbeds = currentEmbeds.length >= this.MAX_MESSAGE_EMBEDS;
+      const wouldExceedFiles =
+        currentEmbeds.length > 0 &&
+        currentFiles.length + pairedFiles.length > this.MAX_MESSAGE_FILES;
+
+      if (wouldExceedChars || wouldExceedEmbeds || wouldExceedFiles) {
+        batches.push({ embeds: currentEmbeds, files: currentFiles });
+        currentEmbeds = [];
+        currentFiles = [];
+        currentChars = 0;
+      }
+
+      currentEmbeds.push(embed);
+      currentFiles.push(...pairedFiles);
+      currentChars += embedChars;
+    }
+
+    if (currentEmbeds.length > 0 || currentFiles.length > 0) {
+      batches.push({ embeds: currentEmbeds, files: currentFiles });
+    }
+
+    let unpairedIdx = 0;
+    for (const batch of batches) {
+      while (
+        unpairedIdx < unpairedFiles.length &&
+        batch.files.length < this.MAX_MESSAGE_FILES
+      ) {
+        batch.files.push(unpairedFiles[unpairedIdx++]);
+      }
+    }
+    while (unpairedIdx < unpairedFiles.length) {
+      batches.push({
+        embeds: [],
+        files: unpairedFiles.slice(
+          unpairedIdx,
+          unpairedIdx + this.MAX_MESSAGE_FILES
+        ),
+      });
+      unpairedIdx += this.MAX_MESSAGE_FILES;
+    }
+
+    return batches;
+  }
+
+  static async followUpCardDisplay(interaction, cardDisplay, extra = {}) {
+    const batches = this.batchCardDisplayMessages(cardDisplay);
+    if (batches.length === 0) {
       return false;
     }
-    await interaction.followUp({ ...display, ...extra });
+    for (let i = 0; i < batches.length; i++) {
+      const batchExtra =
+        i === 0
+          ? extra
+          : Object.fromEntries(
+              Object.entries(extra).filter(([key]) => key !== "content")
+            );
+      await interaction.followUp({ ...batches[i], ...batchExtra });
+    }
     return true;
   }
 
