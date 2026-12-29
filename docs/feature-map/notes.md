@@ -101,10 +101,10 @@ Panels render as a single Components V2 container (FUR-400); the legacy embed-up
 
 ## /migrate
 
-Bot Owner migration of the deck catalog.
+Bot Owner migration that adds base-game INIS decks to `deck_catalog.sqlite` (idempotent; skips existing).
 
-- Seed: legacy deck data in the store being migrated; see ADR 0001 before changing what it moves.
-- Reach: covered by the catalog migration tests. Do not run against real data without an approved migration plan.
+- Seed: none required (`deck_catalog.sqlite` is created/opened on demand); see ADR 0001 before changing what it moves.
+- Reach: covered by `test/migrate-inis-decks.test.js` and `test/deck-catalog-seed.test.js`. Do not run against real data without an approved migration plan.
 
 ## /money
 

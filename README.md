@@ -65,7 +65,7 @@ A versatile Discord bot designed to enhance tabletop and card game experiences i
 - Server-based sqlite files for game persistence
 - Separate game state tracking per channel
 - Support for multiple concurrent games
-- Card sets defined in `deck_catalog.sqlite` (not hardcoded JS). New sets are added by publishing from `/catalog`. Fresh installs need a copy of a seeded catalog file (or a production backup); running `/migrate` on an empty catalog will not recreate the built-in sets.
+- Card sets defined in `deck_catalog.sqlite` (not hardcoded JS). New sets are added by publishing from `/catalog`. Fresh installs need a copy of a seeded catalog file (or a production backup) for the full catalog; running `/migrate` only adds the base-game INIS decks (idempotent; skips existing).
 
 ### Development Features
 - Comprehensive logging system

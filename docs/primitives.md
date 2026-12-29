@@ -24,7 +24,7 @@ Command classes under `slashcommands/<group>/`, with subcommand handlers under `
 
 Shared, publishable decks that games can start from.
 
-- Code: `db/deckCatalog.js`, `db/catalogDecks.js`, `db/catalogPublish.js`, `db/seedDeckCatalog.js`, `slashcommands/genericgame/catalog.js`, `slashcommands/util/migrate.js`
+- Code: `db/deckCatalog.js`, `db/catalogDecks.js`, `db/catalogPublish.js`, `db/seedDeckCatalog.js`, `scripts/migrate-inis-decks.js`, `slashcommands/genericgame/catalog.js`, `slashcommands/util/migrate.js`
 - ADRs: [0001](adr/0001-data-scope-changes-need-migration.md)
 
 ## Shared game logic
