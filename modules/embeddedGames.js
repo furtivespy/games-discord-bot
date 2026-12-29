@@ -360,7 +360,7 @@ function deckSummaries(data) {
 }
 
 function compareTextCanonical(a, b) {
-  return String(a || "").localeCompare(String(b || ""), undefined, {
+  return String(a || "").localeCompare(String(b || ""), "en", {
     numeric: true,
     sensitivity: "base",
   });
@@ -423,19 +423,22 @@ function sortDeckReviewCards(cards) {
     });
 }
 
+function deckDisplayName(deck) {
+  return typeof deck?.name === "string" && deck.name.trim()
+    ? deck.name.trim()
+    : "Deck";
+}
+
 function findDeckByName(data, deckName) {
   const wanted = String(deckName || "").trim();
   if (!wanted) return null;
   const decks = Array.isArray(data?.decks) ? data.decks : [];
-  const exact = decks.find(
-    (deck) => typeof deck?.name === "string" && deck.name.trim() === wanted
-  );
+  const exact = decks.find((deck) => deck && deckDisplayName(deck) === wanted);
   if (exact) return exact;
   const lower = wanted.toLowerCase();
   return (
     decks.find(
-      (deck) =>
-        typeof deck?.name === "string" && deck.name.trim().toLowerCase() === lower
+      (deck) => deck && deckDisplayName(deck).toLowerCase() === lower
     ) || null
   );
 }

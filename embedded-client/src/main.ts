@@ -413,9 +413,13 @@ function isEditingSidebarBlock(): boolean {
 function setDeckActionsLocked(locked: boolean) {
   actionInFlight = locked;
   playerScoreBlock?.setSaving(locked);
-  document.querySelectorAll<HTMLButtonElement>("button.deck-action").forEach((button) => {
-    button.disabled = locked;
-  });
+  document
+    .querySelectorAll<HTMLButtonElement>(
+      'button.deck-action:not([data-deck-action="review"])'
+    )
+    .forEach((button) => {
+      button.disabled = locked;
+    });
   document.querySelectorAll<HTMLButtonElement>("button.deck-nav").forEach((button) => {
     button.disabled = locked;
   });
@@ -2424,7 +2428,7 @@ function renderDeckActions(deck: SnapshotDeck): HTMLDivElement {
     button.dataset.deckAction = action.id;
     button.dataset.deckName = deckName;
     button.textContent = action.label;
-    button.disabled = actionInFlight;
+    button.disabled = action.id !== "review" && actionInFlight;
     button.addEventListener("click", onDeckActionButtonClick);
     actions.append(button);
   }
@@ -2839,6 +2843,7 @@ function applySnapshot(
     typeof payload.channelId === "string" ? payload.channelId.trim() : "";
   if (incomingChannelId && incomingChannelId !== appliedChannelId) {
     clearScoreEditLock(document);
+    deckReviewDialog?.close();
   }
   if (!optimistic && !force && isSnapshotPollBlocked(document)) {
     pendingSnapshot = { config, payload };

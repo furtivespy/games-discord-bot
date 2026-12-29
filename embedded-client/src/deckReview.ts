@@ -34,6 +34,7 @@ const CLOSE_ID = "deck-review-close";
 const SEARCH_ROW_ID = "deck-review-search-row";
 const SEARCH_INPUT_ID = "deck-review-search";
 const SEARCH_CLEAR_ID = "deck-review-search-clear";
+const BODY_ID = "deck-review-body";
 const STATUS_ID = "deck-review-status";
 const GRID_ID = "deck-review-grid";
 
@@ -154,6 +155,10 @@ export function bindDeckReviewDialog(
   const searchRow = doc.getElementById(SEARCH_ROW_ID);
   const searchInput = doc.getElementById(SEARCH_INPUT_ID) as HTMLInputElement | null;
   const searchClear = doc.getElementById(SEARCH_CLEAR_ID) as HTMLButtonElement | null;
+  const bodyEl =
+    doc.getElementById(BODY_ID) ??
+    (dialog?.querySelector?.(".deck-review-body") as HTMLElement | null) ??
+    null;
   const statusEl = doc.getElementById(STATUS_ID);
   const gridEl = doc.getElementById(GRID_ID);
 
@@ -178,8 +183,70 @@ export function bindDeckReviewDialog(
     if (searchClear) searchClear.hidden = query.trim().length === 0;
   }
 
+  function resetScroll() {
+    if (bodyEl) bodyEl.scrollTop = 0;
+  }
+
+  function buildReviewCardFace(
+    card: DeckReviewCard,
+    name: string,
+    imageSrc: string | null
+  ): HTMLElement {
+    const face = doc.createElement("div");
+    if (imageSrc) {
+      face.className = "card-face has-art";
+      const img = doc.createElement("img");
+      img.src = imageSrc;
+      img.alt = name;
+      img.loading = "lazy";
+      img.draggable = false;
+      face.append(img);
+      return face;
+    }
+    const glyph = suitGlyph(card.suit);
+    const value = card.value || "";
+    if (glyph || value) {
+      face.className = `card-face standard-card ${suitColorClass(glyph)}`.trim();
+      const buildCorner = (extraClass: string) => {
+        const corner = doc.createElement("span");
+        corner.className = `card-corner ${extraClass}`.trim();
+        if (value) {
+          const rank = doc.createElement("span");
+          rank.className = "card-index";
+          rank.textContent = value;
+          corner.append(rank);
+        }
+        if (glyph) {
+          const cornerPip = doc.createElement("span");
+          cornerPip.className = "card-corner-pip";
+          cornerPip.textContent = glyph;
+          corner.append(cornerPip);
+        }
+        return corner;
+      };
+      const topCorner = buildCorner("card-corner-top");
+      const pip = doc.createElement("span");
+      pip.className = "card-pip";
+      pip.textContent = glyph || "◆";
+      const bottomCorner = buildCorner("card-corner-bottom");
+      bottomCorner.setAttribute("aria-hidden", "true");
+      const label = doc.createElement("span");
+      label.className = "card-name";
+      label.textContent = name;
+      face.append(topCorner, pip, label, bottomCorner);
+      return face;
+    }
+    face.className = "card-face named-card";
+    const label = doc.createElement("span");
+    label.className = "card-name card-name-full";
+    label.textContent = name;
+    face.append(label);
+    return face;
+  }
+
   function renderGrid() {
     if (!gridEl) return;
+    resetScroll();
     const query = searchInput?.value || "";
     const filtered = query.trim().length > 0;
     const matches = filterDeckReviewCards(currentCards, query);
@@ -208,33 +275,7 @@ export function bindDeckReviewDialog(
 
       const media = doc.createElement("div");
       media.className = "deck-review-card-media";
-      if (imageSrc) {
-        media.classList.add("has-art");
-        const img = doc.createElement("img");
-        img.src = imageSrc;
-        img.alt = name;
-        img.loading = "lazy";
-        img.draggable = false;
-        media.append(img);
-      } else {
-        const glyph = suitGlyph(card.suit);
-        const value = card.value || "";
-        if (glyph || value) {
-          media.classList.add("is-standard");
-          const colorClass = suitColorClass(glyph);
-          if (colorClass) media.classList.add(colorClass);
-          const badge = doc.createElement("span");
-          badge.className = "deck-review-standard-pip";
-          badge.textContent = `${value}${glyph ? ` ${glyph}` : ""}`.trim();
-          media.append(badge);
-        } else {
-          media.classList.add("is-text-only");
-          const monogram = doc.createElement("span");
-          monogram.className = "deck-review-monogram";
-          monogram.textContent = name;
-          media.append(monogram);
-        }
-      }
+      media.append(buildReviewCardFace(card, name, imageSrc));
 
       const body = doc.createElement("div");
       body.className = "deck-review-card-body";
@@ -308,7 +349,7 @@ export function bindDeckReviewDialog(
     } else {
       dialog.setAttribute("open", "");
     }
-    if (gridEl) gridEl.scrollTop = 0;
+    resetScroll();
 
     void deps
       .fetchDeckReview(cleanDeck)

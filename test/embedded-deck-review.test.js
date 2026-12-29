@@ -22,6 +22,7 @@ const {
 } = require("../modules/embeddedImageProxy");
 const { deckReviewRequestUrl } = require("../embedded-client/src/handshake.ts");
 const {
+  bindDeckReviewDialog,
   deckReviewCountLabel,
   deckReviewErrorMessage,
   filterDeckReviewCards,
@@ -122,6 +123,17 @@ describe("deck review canonical sorting and data isolation", () => {
       totalCount: 0,
       cards: [],
     });
+
+    // Unnamed deck matches the "Deck" display fallback used by deckSummaries.
+    const unnamedGame = {
+      name: "Legacy",
+      players: [{ userId: "u1" }],
+      decks: [{ name: "  ", allCards: [{ id: "u1", name: "Solo" }] }],
+    };
+    const unnamed = deckReviewFromGameData(unnamedGame, "Deck");
+    expect(unnamed.status).toBe(200);
+    expect(unnamed.body.deckName).toBe("Deck");
+    expect(unnamed.body.totalCount).toBe(1);
 
     // Regular snapshot polling stays lightweight and never includes allCards.
     const snapshot = snapshotFromGameData(gameData, {
@@ -358,5 +370,242 @@ describe("embedded-client deckReview helpers", () => {
       "That deck was not found in this game."
     );
     expect(deckReviewErrorMessage("other", "Custom error")).toBe("Custom error");
+  });
+});
+
+function createFakeElement(tagName, id = "") {
+  const listeners = new Map();
+  const attrs = new Map();
+  const classes = new Set();
+  const el = {
+    tagName: tagName.toUpperCase(),
+    id,
+    type: "",
+    value: "",
+    src: "",
+    alt: "",
+    loading: "",
+    draggable: true,
+    hidden: false,
+    open: false,
+    scrollTop: 0,
+    textContent: "",
+    children: [],
+    focused: false,
+    get className() {
+      return [...classes].join(" ");
+    },
+    set className(val) {
+      classes.clear();
+      for (const token of String(val || "").split(/\s+/).filter(Boolean)) {
+        classes.add(token);
+      }
+    },
+    classList: {
+      add: (...names) => {
+        for (const n of names) classes.add(n);
+      },
+      remove: (...names) => {
+        for (const n of names) classes.delete(n);
+      },
+      contains: (name) => classes.has(name),
+      toggle: (name, force) => {
+        const next = force === undefined ? !classes.has(name) : Boolean(force);
+        if (next) classes.add(name);
+        else classes.delete(name);
+        return next;
+      },
+    },
+    setAttribute(name, val) {
+      attrs.set(name, String(val));
+      if (name === "open") el.open = true;
+    },
+    removeAttribute(name) {
+      attrs.delete(name);
+      if (name === "open") el.open = false;
+    },
+    hasAttribute(name) {
+      return attrs.has(name);
+    },
+    append(...nodes) {
+      el.children.push(...nodes);
+    },
+    replaceChildren(...nodes) {
+      el.children = [...nodes];
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatchEvent(event) {
+      const list = listeners.get(event.type) || [];
+      for (const fn of list) fn(event);
+    },
+    focus() {
+      el.focused = true;
+    },
+    showModal() {
+      el.open = true;
+      attrs.set("open", "");
+    },
+    close() {
+      el.open = false;
+      attrs.delete("open");
+      el.dispatchEvent({ type: "close", target: el });
+    },
+    querySelector(selector) {
+      const matchClass = selector.startsWith(".") ? selector.slice(1) : null;
+      const walk = (nodes) => {
+        for (const node of nodes) {
+          if (matchClass && node?.classList?.contains?.(matchClass)) return node;
+          if (node?.children?.length) {
+            const nested = walk(node.children);
+            if (nested) return nested;
+          }
+        }
+        return null;
+      };
+      return walk(el.children);
+    },
+  };
+  return el;
+}
+
+function createFakeDeckReviewDoc() {
+  const byId = new Map();
+  const register = (tag, id) => {
+    const node = createFakeElement(tag, id);
+    byId.set(id, node);
+    return node;
+  };
+  const dialog = register("dialog", "deck-review-dialog");
+  const title = register("h2", "deck-review-title");
+  const count = register("span", "deck-review-count");
+  const closeBtn = register("button", "deck-review-close");
+  const searchRow = register("div", "deck-review-search-row");
+  const searchInput = register("input", "deck-review-search");
+  const searchClear = register("button", "deck-review-search-clear");
+  const body = register("div", "deck-review-body");
+  body.className = "deck-review-body";
+  const status = register("p", "deck-review-status");
+  const grid = register("div", "deck-review-grid");
+  body.append(status, grid);
+  dialog.append(title, count, closeBtn, searchRow, searchInput, searchClear, body);
+
+  return {
+    dialog,
+    title,
+    count,
+    closeBtn,
+    searchRow,
+    searchInput,
+    searchClear,
+    body,
+    status,
+    grid,
+    doc: {
+      getElementById: (id) => byId.get(id) || null,
+      createElement: (tag) => createFakeElement(tag),
+    },
+  };
+}
+
+describe("bindDeckReviewDialog DOM controller", () => {
+  test("opens with loading state, renders .card-face for all card types, resets body scroll, filters, and closes cleanly", async () => {
+    const dom = createFakeDeckReviewDoc();
+    const inspected = [];
+    let closedCount = 0;
+    let resolveFirst;
+    let resolveSecond;
+    const fetches = [];
+
+    const controller = bindDeckReviewDialog(dom.doc, {
+      fetchDeckReview: (deckName) => {
+        fetches.push(deckName);
+        return new Promise((resolve) => {
+          if (fetches.length === 1) resolveFirst = resolve;
+          else resolveSecond = resolve;
+        });
+      },
+      resolveImageSrc: (url) => (typeof url === "string" ? url : null),
+      onInspectCard: (card, imageSrc, tile, sequence) => {
+        inspected.push({ card, imageSrc, tile, sequence });
+      },
+      onClose: () => {
+        closedCount += 1;
+      },
+    });
+
+    dom.body.scrollTop = 240;
+    controller.open("Main");
+    expect(controller.isOpen()).toBe(true);
+    expect(dom.title.textContent).toBe("Main");
+    expect(dom.status.textContent).toBe("Loading deck…");
+    expect(dom.body.scrollTop).toBe(0);
+
+    // Trigger a second open before the first settles: stale first response must be ignored.
+    controller.open("Epic Tales");
+    resolveFirst({
+      ok: true,
+      payload: { deckName: "Main", totalCount: 1, cards: [{ id: "old", name: "Stale" }] },
+    });
+    await Promise.resolve();
+    expect(dom.grid.children).toHaveLength(0);
+
+    resolveSecond({
+      ok: true,
+      payload: {
+        deckName: "Epic Tales",
+        totalCount: 3,
+        cards: [
+          { id: "c1", name: "Sanctuary", type: "Action", description: "Place 1", imageUrl: "/mock-host-setup.svg" },
+          { id: "c2", name: "Ace of Spades", type: "Spades", suit: "spades", value: "A" },
+          { id: "c3", name: "Geis", type: "Action", description: "Cancel an action." },
+        ],
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(dom.title.textContent).toBe("Epic Tales");
+    expect(dom.count.textContent).toBe("3 cards");
+    expect(dom.searchRow.hidden).toBe(false);
+    expect(dom.grid.children).toHaveLength(3);
+
+    // Every rendered card tile has a `.card-face` so #card-inspect-proxy never opens blank.
+    for (const tile of dom.grid.children) {
+      expect(tile.querySelector(".card-face")).not.toBeNull();
+    }
+    expect(dom.grid.children[0].querySelector(".card-face").classList.contains("has-art")).toBe(true);
+    expect(dom.grid.children[1].querySelector(".card-face").classList.contains("standard-card")).toBe(true);
+    expect(dom.grid.children[2].querySelector(".card-face").classList.contains("named-card")).toBe(true);
+
+    // Clicking a non-art card passes tile + full sequence to onInspectCard.
+    dom.grid.children[2].dispatchEvent({ type: "click", target: dom.grid.children[2] });
+    expect(inspected).toHaveLength(1);
+    expect(inspected[0].card.name).toBe("Geis");
+    expect(inspected[0].imageSrc).toBeNull();
+    expect(inspected[0].tile.querySelector(".card-face")).not.toBeNull();
+    expect(inspected[0].sequence).toHaveLength(3);
+
+    // Filtering resets body scrollTop and updates count; Clear restores all cards and refocuses input.
+    dom.body.scrollTop = 180;
+    dom.searchInput.value = "spades";
+    dom.searchInput.dispatchEvent({ type: "input", target: dom.searchInput });
+    expect(dom.body.scrollTop).toBe(0);
+    expect(dom.count.textContent).toBe("1 of 3 cards");
+    expect(dom.searchClear.hidden).toBe(false);
+    expect(dom.grid.children).toHaveLength(1);
+
+    dom.searchClear.dispatchEvent({ type: "click", target: dom.searchClear });
+    expect(dom.searchInput.value).toBe("");
+    expect(dom.searchInput.focused).toBe(true);
+    expect(dom.count.textContent).toBe("3 cards");
+    expect(dom.grid.children).toHaveLength(3);
+
+    // Backdrop click closes dialog and triggers onClose.
+    dom.dialog.dispatchEvent({ type: "click", target: dom.dialog });
+    expect(controller.isOpen()).toBe(false);
+    expect(closedCount).toBe(1);
   });
 });

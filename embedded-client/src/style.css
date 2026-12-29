@@ -4369,6 +4369,7 @@ body::before {
 
 .deck-review-dialog::backdrop {
   background: var(--surface-backdrop);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
 
@@ -4576,44 +4577,71 @@ body::before {
   justify-content: center;
   overflow: hidden;
   border-bottom: 1px solid var(--border-subtle);
+  padding: 0.45rem;
+  box-sizing: border-box;
 }
 
-.deck-review-card-media.has-art img {
+.deck-review-card-media .card-face {
+  width: 100%;
+  height: 100%;
+  border-radius: 0.5rem;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.deck-review-card-media .card-face.has-art {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.deck-review-card-media .card-face.has-art img {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
 }
 
-.deck-review-card-media.is-standard {
-  background: linear-gradient(155deg, #f8f5ec, #ebe3d0);
-  color: #1c2224;
+.deck-review-card-media .card-face.standard-card {
+  background: linear-gradient(
+    155deg,
+    var(--card-surface-top),
+    var(--card-surface-bottom)
+  );
+  color: var(--card-ink);
+  border-color: var(--card-border);
+  padding: 0.25rem;
 }
 
-.deck-review-card-media.is-standard.suit-red {
-  color: #b52b27;
+.deck-review-card-media .card-face.standard-card.suit-red {
+  color: var(--card-suit-red);
 }
 
-.deck-review-standard-pip {
-  font-family: var(--font-display);
-  font-size: 1.55rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+.deck-review-card-media .card-face.standard-card .card-corner {
+  font-size: 0.68rem;
 }
 
-.deck-review-card-media.is-text-only {
+.deck-review-card-media .card-face.standard-card .card-pip {
+  font-size: 1.45rem;
+}
+
+.deck-review-card-media .card-face.standard-card .card-name {
+  display: none;
+}
+
+.deck-review-card-media .card-face.named-card {
   background: linear-gradient(
     145deg,
     var(--surface-felt-highlight),
     var(--surface-felt-deep)
   );
-  padding: 0.65rem;
-  box-sizing: border-box;
+  border-color: var(--border-hairline);
+  padding: 0.5rem;
 }
 
-.deck-review-monogram {
+.deck-review-card-media .card-face.named-card .card-name-full {
   font-family: var(--font-display);
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 700;
   color: var(--accent-brass-soft);
   text-align: center;
