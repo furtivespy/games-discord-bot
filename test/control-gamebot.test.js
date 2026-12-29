@@ -1,13 +1,14 @@
-const { describe, expect, test } = require("bun:test");
+const { describe, expect, spyOn, test } = require("bun:test");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const featureMap = require("../scripts/control/featureMap");
 const { allText, runFixtureFile } = require("../scripts/control/execute");
 const { checkBunVersion, checkDependencies } = require("../scripts/control/doctor");
-const { findChrome } = require("../scripts/control/dev");
+const dev = require("../scripts/control/dev");
+const { findChrome } = dev;
 const { checkHealth, healthUrl } = require("../scripts/control/health");
-const { main } = require("../scripts/control-gamebot");
+const { main, parseViewport } = require("../scripts/control-gamebot");
 
 const FIXTURES = path.join(__dirname, "..", "scripts", "control-fixtures");
 
@@ -303,4 +304,49 @@ describe("control-gamebot CLI", () => {
     expect(code).toBe(1);
     expect(output).toContain('No slash command "nope"');
   }, SLOW);
+
+  test("parseViewport parses WxH values and rejects invalid input", () => {
+    expect(parseViewport(undefined)).toEqual({});
+    expect(parseViewport("1024x768")).toEqual({ width: 1024, height: 768 });
+    expect(parseViewport(" 800X600 ")).toEqual({ width: 800, height: 600 });
+    for (const bad of ["", "1024", "abc", "0x768", "1024x0", "-100x200", "1024x768x2"]) {
+      expect(() => parseViewport(bad)).toThrow(/Invalid --viewport/);
+    }
+  });
+
+  test("browse rejects an invalid --viewport with exit code 2", async () => {
+    const { code, output } = await run(["browse", "--viewport", "not-a-size"]);
+    expect(code).toBe(2);
+    expect(output).toContain('Invalid --viewport "not-a-size"');
+  });
+
+  test("browse forwards --viewport width and height to dev.browse", async () => {
+    const spy = spyOn(dev, "browse").mockResolvedValue({
+      ok: true,
+      url: "http://127.0.0.1:3000/?fixture=several-games",
+      screenshot: "tmp/control-gamebot/tablet.png",
+    });
+    try {
+      const { code, output } = await run([
+        "browse",
+        "--path",
+        "/?fixture=several-games",
+        "--viewport",
+        "1024x768",
+        "--out",
+        "tmp/control-gamebot/tablet.png",
+      ]);
+      expect(code).toBe(0);
+      expect(output).toContain("tmp/control-gamebot/tablet.png");
+      expect(spy).toHaveBeenCalledWith({
+        pathAndQuery: "/?fixture=several-games",
+        out: "tmp/control-gamebot/tablet.png",
+        port: undefined,
+        width: 1024,
+        height: 768,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
