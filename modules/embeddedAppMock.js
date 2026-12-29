@@ -764,12 +764,6 @@ function createMockGameSession() {
               actor: mockActor(),
               userId: MOCK_USER.id,
             })
-          : DRAFT_ACTIONS.has(action)
-          ? action === "draft_deal"
-            ? `${action}:${deckName}:${count}`
-            : action === "draft_pass"
-              ? `${action}:${String(direction || "")}`
-              : `${action}:${String(cardId || "")}`
           : action === "scores"
           ? applyVisualScoreAction(gameData, {
               scores,

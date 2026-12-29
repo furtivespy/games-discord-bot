@@ -165,7 +165,7 @@ function dealDraft(gameData, { deck, count, actor, playerNames } = {}) {
   }
 
   const cardCount = Number(count);
-  if (!Number.isInteger(cardCount) || cardCount < 1) {
+  if (!Number.isInteger(cardCount) || cardCount < 1 || cardCount > 1000) {
     return {
       ok: false,
       error: "invalid_count",
@@ -497,7 +497,10 @@ function summarizeDraft(gameData, viewerUserId) {
   const active = counts.some((c) => c > 0);
   const maxCount = counts.length > 0 ? Math.max(...counts) : 0;
   const allEqual = counts.length > 0 && counts.every((c) => c === counts[0]);
-  const anyPicked = Object.values(meta.picksThisRound).some((n) => n > 0);
+  const anyPicked = players.some((player) => {
+    const playerId = String(player?.userId || "");
+    return playerId && (meta.picksThisRound[playerId] || 0) > 0;
+  });
   const readyToPass = active && allEqual && anyPicked;
 
   const viewer = uid ? findPlayerByUserId(gameData, uid) : null;

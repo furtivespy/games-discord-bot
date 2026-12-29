@@ -792,47 +792,6 @@ function applyVisualCardAction(
       playerNames,
     });
   }
-  if (DRAFT_ACTIONS.has(action)) {
-    if (action === "draft_deal") {
-      const deckName = typeof body.deck === "string" ? body.deck.trim() : "";
-      if (!deckName) {
-        return {
-          error: "missing_deck",
-          status: 400,
-          message: ACTION_ERROR_MESSAGES.missing_deck,
-        };
-      }
-      const count = parseActionCount(body.count);
-      if (count == null) {
-        return {
-          error: "invalid_count",
-          status: 400,
-          message: ACTION_ERROR_MESSAGES.invalid_count,
-        };
-      }
-      return { action, deckName, count, requestId };
-    }
-    if (action === "draft_take" || action === "draft_return") {
-      const cardId = typeof body.cardId === "string" ? body.cardId.trim() : "";
-      if (!cardId) {
-        return {
-          error: "missing_card",
-          status: 400,
-          message: ACTION_ERROR_MESSAGES.missing_card,
-        };
-      }
-      return { action, cardId, requestId };
-    }
-    const direction = String(body.direction || "").trim().toLowerCase();
-    if (!DRAFT_DIRECTIONS.has(direction)) {
-      return {
-        error: "invalid_direction",
-        status: 400,
-        message: ACTION_ERROR_MESSAGES.invalid_direction,
-      };
-    }
-    return { action, direction, requestId };
-  }
   if (HAND_ACTIONS.has(action)) {
     return applyVisualHandAction(gameData, {
       action,

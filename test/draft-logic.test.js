@@ -281,6 +281,15 @@ describe("modules/gameLogic/draft", () => {
     p2.hands.draft[0] = createCard({ id: "mutated-secret", name: "Ultra Secret", origin: "Main" });
     const verAfter = snapshotVersion(game, { channelId: "ch", guildId: "g", userId: "p1" });
     expect(verAfter).toBe(verBefore);
+
+    // Count > 1000 rejected in dealDraft; removed player's stale pick doesn't trigger readyToPass
+    const { game: g2, deck: d2 } = makeDraftGame();
+    expect(Draft.dealDraft(g2, { deck: d2, count: 1001, actor: { id: "p1", username: "a" } }).error).toBe(
+      "invalid_count"
+    );
+    Draft.dealDraft(g2, { deck: d2, count: 2, actor: { id: "p1", username: "a" } });
+    g2.draft.picksThisRound["removed-player"] = 1;
+    expect(Draft.summarizeDraft(g2, "p1").readyToPass).toBe(false);
   });
 });
 
