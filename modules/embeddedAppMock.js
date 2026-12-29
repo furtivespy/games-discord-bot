@@ -1,4 +1,9 @@
-const { snapshotFromGameData, snapshotVersion, userIsPlayer } = require("./embeddedGames");
+const {
+  deckReviewFromGameData,
+  snapshotFromGameData,
+  snapshotVersion,
+  userIsPlayer,
+} = require("./embeddedGames");
 const {
   DICEPOOL_ACTIONS,
   DRAFT_ACTIONS,
@@ -127,7 +132,7 @@ function allowEmbeddedAppMock(explicitMock, env = process.env) {
 }
 
 function fixtureCard(id, name, extra = {}) {
-  return {
+  const card = {
     id,
     name,
     description: extra.description || "",
@@ -138,6 +143,10 @@ function fixtureCard(id, name, extra = {}) {
     origin: extra.origin || "Main",
     format: extra.format || "A",
   };
+  if (typeof extra.imageUrl === "string" && extra.imageUrl.trim()) {
+    card.imageUrl = extra.imageUrl.trim();
+  }
+  return card;
 }
 
 function otherPlayerHand() {
@@ -247,9 +256,54 @@ function populatedSeed() {
       {
         name: "Main",
         hiddenInfo: "visible",
-        allCards: Array.from({ length: 42 }, (_, i) =>
-          fixtureCard(`main-all-${i + 1}`, `Main ${i + 1}`)
-        ),
+        allCards: [
+          fixtureCard("main-all-1", "Sanctuary", {
+            type: "Action",
+            description: "Place a sanctuary in a territory where you have at least one clan.",
+            imageUrl: "/mock-host-setup.svg",
+          }),
+          fixtureCard("main-all-2", "Geis", {
+            type: "Action",
+            description: "Ignore the effect of an Action card just played by another player.",
+          }),
+          fixtureCard("main-all-3", "New Alliance", {
+            type: "Action",
+            description: "Place 1 clan in a territory where you are present, or replace an opponent's clan.",
+          }),
+          fixtureCard("main-all-4", "Conquest", {
+            type: "Action",
+            description: "Move any number of your clans from adjacent territories into one territory.",
+          }),
+          fixtureCard("main-all-5", "Druid", {
+            type: "Advantage",
+            description: "Look at the discarded Action cards and take one into your hand.",
+            imageUrl: "/mock-host-reference.svg",
+          }),
+          fixtureCard("main-all-6", "Bard", {
+            type: "Advantage",
+            description: "Gain 1 deed token when you play this card.",
+          }),
+          fixtureCard("main-all-7", "Ace of Spades", {
+            suit: "spades",
+            value: "A",
+            type: "Spades",
+            description: "High trump card.",
+          }),
+          fixtureCard("main-all-8", "King of Hearts", {
+            suit: "hearts",
+            value: "K",
+            type: "Hearts",
+          }),
+          ...Array.from({ length: 34 }, (_, i) =>
+            fixtureCard(`main-all-${i + 9}`, `Main ${i + 9}`, {
+              type: i % 3 === 0 ? "Epic Tale" : i % 3 === 1 ? "Action" : "Advantage",
+              description:
+                i % 2 === 0
+                  ? `Fixture deck card #${i + 9} for scrollable review testing.`
+                  : "",
+            })
+          ),
+        ],
         piles: {
           draw: { cards: drawCards },
           discard: {
@@ -624,6 +678,23 @@ function createMockGameSession() {
     };
   }
 
+  function getDeckReview({ fixture, channelId, guildId, deckName } = {}) {
+    const name = sanitizeFixtureName(fixture);
+    if (!name) {
+      return { status: 400, body: { error: "unknown_fixture" } };
+    }
+    if (name === "no-game") {
+      return { status: 404, body: { error: "no_game" } };
+    }
+    if (name === "not-a-player") {
+      return { status: 403, body: { error: "not_a_player" } };
+    }
+    const cid = channelId || DEFAULT_MOCK_CHANNEL_ID;
+    const gid = guildId || DEFAULT_MOCK_GUILD_ID;
+    const seed = getGame(name, cid, gid);
+    return deckReviewFromGameData(seed, deckName);
+  }
+
   function applyAction({
     fixture,
     channelId,
@@ -910,6 +981,7 @@ function createMockGameSession() {
   return {
     getSnapshot,
     getVersion,
+    getDeckReview,
     applyAction,
     addSuggestion,
     getSuggestions,

@@ -64,6 +64,24 @@ export function versionRequestUrl(
   return gameRequestUrl(apiHost, protocol, "/api/game/version", query);
 }
 
+export function deckReviewRequestUrl(
+  apiHost: string,
+  protocol: string,
+  query: GameQuery & { deck?: string | null } = {}
+): string {
+  const params = new URLSearchParams();
+  const deck = String(query.deck || "").trim();
+  const fixture = String(query.fixture || "").trim();
+  const channelId = String(query.channelId || "").trim();
+  const guildId = String(query.guildId || "").trim();
+  if (deck) params.set("deck", deck);
+  if (fixture) params.set("fixture", fixture);
+  if (channelId) params.set("channelId", channelId);
+  if (guildId) params.set("guildId", guildId);
+  const qs = params.toString();
+  return apiUrl(apiHost, protocol, `/api/game/deck-review${qs ? `?${qs}` : ""}`);
+}
+
 export const CARD_IMAGE_PATH = "/api/card-image";
 
 /** Only bot-signed proxy paths; raw external URLs are blocked by Discord's CSP. */

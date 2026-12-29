@@ -100,6 +100,15 @@ function withProxiedUrlField(items, sourceKey, destKey, key) {
 }
 
 /** Replaces each card's raw `url` with a signed `imageUrl` proxy path. */
+function proxyDeckReviewImages(payload, key) {
+  if (!payload || typeof payload !== "object") return payload;
+  return {
+    ...payload,
+    cards: withProxiedImages(payload.cards, key),
+  };
+}
+
+/** Replaces each card's raw `url` with a signed `imageUrl` proxy path. */
 function proxySnapshotImages(snapshot, key) {
   if (!snapshot || typeof snapshot !== "object") return snapshot;
   return {
@@ -333,6 +342,7 @@ module.exports = {
   fetchCardImage,
   isBlockedAddress,
   normalizeSourceUrl,
+  proxyDeckReviewImages,
   proxySnapshotImages,
   signSourceUrl,
   verifySourceSignature,

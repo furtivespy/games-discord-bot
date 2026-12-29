@@ -1475,11 +1475,12 @@ describe("card inspect sequence navigation", () => {
 });
 
 describe("deck hover Deal and Draw", () => {
-  test("every deck gets Deal, Draw, and Draft so later tickets can specialize per deck", () => {
+  test("every deck gets Deal, Draw, Draft, and Review so later tickets can specialize per deck", () => {
     expect(DEFAULT_DECK_ACTIONS).toEqual([
       { id: "deal", label: "Deal" },
       { id: "draw", label: "Draw" },
       { id: "draft_deal", label: "Draft" },
+      { id: "review", label: "Review" },
     ]);
     expect(deckActionsFor({ name: "Main" })).toEqual(DEFAULT_DECK_ACTIONS);
     expect(deckActionsFor({ name: "Events" })).toEqual(DEFAULT_DECK_ACTIONS);

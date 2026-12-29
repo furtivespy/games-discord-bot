@@ -899,6 +899,57 @@
         </div>
       </form>
     </dialog>
+    <dialog id="deck-review-dialog" class="deck-review-dialog" aria-labelledby="deck-review-title">
+      <div class="deck-review-shell">
+        <header class="deck-review-header">
+          <div class="deck-review-title-group">
+            <h2 id="deck-review-title" class="deck-review-title">Deck Review</h2>
+            <span id="deck-review-count" class="deck-review-count" hidden></span>
+          </div>
+          <button
+            type="button"
+            id="deck-review-close"
+            class="deck-review-close"
+            aria-label="Close"
+            title="Close (Esc)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path
+                d="M6 6l12 12M18 6L6 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.25"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+        <div id="deck-review-search-row" class="deck-review-search-row" hidden>
+          <input
+            id="deck-review-search"
+            class="deck-review-search"
+            type="search"
+            placeholder="Filter cards by name, type, or text…"
+            aria-label="Filter deck cards"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button
+            type="button"
+            id="deck-review-search-clear"
+            class="deck-review-search-clear"
+            aria-label="Clear filter"
+            hidden
+          >
+            Clear
+          </button>
+        </div>
+        <div class="deck-review-body">
+          <p id="deck-review-status" class="deck-review-status" role="status" aria-live="polite" hidden></p>
+          <div id="deck-review-grid" class="deck-review-grid"></div>
+        </div>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

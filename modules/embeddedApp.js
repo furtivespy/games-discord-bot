@@ -30,6 +30,7 @@ const {
 const {
   channelNameFromDiscordClient,
   createDiscordLookupCache,
+  deckReviewForUser,
   listActiveGamesForUser,
   etagMatches,
   formatEtag,
@@ -43,6 +44,7 @@ const {
   CARD_IMAGE_PATH,
   createCardImageHandler,
   deriveImageProxyKey,
+  proxyDeckReviewImages,
   proxySnapshotImages,
 } = require("./embeddedImageProxy");
 const {
@@ -671,6 +673,40 @@ function createEmbeddedApp({
   }
 
   app.get(["/api/game/version", "/.proxy/api/game/version"], sendGameVersion);
+
+  async function sendDeckReview(req, res) {
+    const auth = await authenticateEmbeddedGameRead(req);
+    if (!auth.ok) {
+      res.status(auth.status).json(auth.body);
+      return;
+    }
+    const deckName = firstQueryValue(req.query?.deck);
+    res.set("Cache-Control", "no-store");
+    const result = auth.mock
+      ? mockSession.getDeckReview({
+          fixture: auth.fixture,
+          channelId: auth.requestedChannelId,
+          guildId: auth.requestedGuildId,
+          deckName,
+        })
+      : await deckReviewForUser({
+          getGameData,
+          discordClient,
+          gameStore,
+          guildId: auth.requestedGuildId,
+          channelId: auth.requestedChannelId,
+          userId: auth.user.id,
+          deckName,
+          logger,
+        });
+    const body =
+      result.status === 200
+        ? proxyDeckReviewImages(result.body, cardImageKey)
+        : result.body;
+    res.status(result.status).json(body);
+  }
+
+  app.get(["/api/game/deck-review", "/.proxy/api/game/deck-review"], sendDeckReview);
 
   async function sendGameAction(req, res) {
     const accessToken = bearerTokenFromHeader(req.get("authorization"));
