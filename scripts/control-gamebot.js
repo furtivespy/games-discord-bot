@@ -7,7 +7,7 @@
 //   bun run control map [command] [--check | --write]
 //   bun run control execute <fixture.js> [--contains text]
 //   bun run control dev [--stop] [--port 3000]
-//   bun run control browse [--path "/?fixture=no-games"] [--out file.png]
+//   bun run control browse [--path "/?fixture=no-games"] [--out file.png] [--viewport 1024x768]
 //   bun run control health [--origin url] [--sha commit] [--wait]
 //
 // Add --json to any command for machine-readable output. Exit code 0 means the
@@ -28,6 +28,7 @@ Commands:
   browse                      Screenshot the mock Activity with headless Chrome/Edge
       --path <p>              Default "/?fixture=several-games&game=newest-thread"
       --out <file>            Default tmp/control-gamebot/<path>.png
+      --viewport <WxH>        Default 1280x800
   health                      Which commit is the bot serving?
       --origin <url>          Default https://gamebot.willsullivan.dev
       --sha <commit>          Exit 1 unless that commit is running (or contained in it)
@@ -35,6 +36,20 @@ Commands:
 `;
 
 class UsageError extends Error {}
+
+function parseViewport(raw) {
+  if (raw === undefined) return {};
+  const match = /^(\d+)[xX](\d+)$/.exec(String(raw).trim());
+  if (!match) {
+    throw new UsageError(`Invalid --viewport "${raw}". Expected <width>x<height>, e.g. 1024x768`);
+  }
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+    throw new UsageError(`Invalid --viewport "${raw}". Width and height must be positive integers`);
+  }
+  return { width, height };
+}
 
 function parse(argv) {
   return parseArgs({
@@ -50,6 +65,7 @@ function parse(argv) {
       port: { type: "string" },
       path: { type: "string" },
       out: { type: "string" },
+      viewport: { type: "string" },
       origin: { type: "string" },
       sha: { type: "string" },
       wait: { type: "boolean" },
@@ -138,11 +154,14 @@ const handlers = {
   },
 
   async browse({ values }) {
+    const { width, height } = parseViewport(values.viewport);
     const { browse } = require("./control/dev");
     const result = await browse({
       pathAndQuery: values.path,
       out: values.out,
       port: values.port ? Number(values.port) : undefined,
+      width,
+      height,
     });
     return { ok: result.ok, data: result, text: result.ok ? `Screenshot of ${result.url}\n${result.screenshot}` : result.error };
   },
@@ -206,4 +225,4 @@ if (require.main === module) {
   main().then((code) => process.exit(code));
 }
 
-module.exports = { main };
+module.exports = { main, parseViewport };

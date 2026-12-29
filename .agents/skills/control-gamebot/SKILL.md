@@ -21,7 +21,7 @@ Start with `bun run control doctor`. If it fails, fix that first: a stale
 | --- | --- |
 | Find what a command does, what it needs, and what already tests it | `bun run control map <command>` |
 | See what a slash command replies and saves | `bun run control execute <fixture.js>` |
-| Look at the embedded Activity | `bun run control browse [--path "/?fixture=no-games"]` |
+| Look at the embedded Activity | `bun run control browse [--path "/?fixture=no-games"] [--viewport 1024x768]` |
 | Keep the mock Activity running while you work | `bun run control dev` (`--stop` to end) |
 | Check which commit production is serving | `bun run control health [--sha <commit>] [--wait]` |
 | Check the Feature Map is current | `bun run control map --check` |
