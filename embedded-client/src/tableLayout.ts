@@ -144,6 +144,7 @@ export const DEFAULT_DECK_ACTIONS: DeckAction[] = [
   { id: "deal", label: "Deal" },
   { id: "draw", label: "Draw" },
   { id: "draft_deal", label: "Draft" },
+  { id: "review", label: "Review" },
 ];
 
 export function deckActionsFor(_deck: SnapshotDeck | undefined | null): DeckAction[] {

@@ -6,6 +6,7 @@ import {
 import {
   actionRequestUrl,
   chatRequestUrl,
+  deckReviewRequestUrl,
   resolveCardImageUrl,
   firstNonEmptyName,
   GAMES_EMPTY_MESSAGE,
@@ -151,6 +152,13 @@ import {
   type InspectSequenceItem,
 } from "./cardInspect";
 import {
+  bindDeckReviewDialog,
+  isDeckReviewAction,
+  parseDeckReviewPayload,
+  type DeckReviewController,
+  type DeckReviewFetchResult,
+} from "./deckReview";
+import {
   clearOrderEditLock,
   clearScoreEditLock,
   renderPlayerScoreBlock,
@@ -220,6 +228,7 @@ let activeSession: {
   };
 } | null = null;
 let actionDialogBound = false;
+let deckReviewDialog: DeckReviewController | null = null;
 let trickDialogBound = false;
 let draftPassControlsBound = false;
 let lastTricksSnapshot: SnapshotTricks | null = null;
@@ -404,9 +413,13 @@ function isEditingSidebarBlock(): boolean {
 function setDeckActionsLocked(locked: boolean) {
   actionInFlight = locked;
   playerScoreBlock?.setSaving(locked);
-  document.querySelectorAll<HTMLButtonElement>("button.deck-action").forEach((button) => {
-    button.disabled = locked;
-  });
+  document
+    .querySelectorAll<HTMLButtonElement>(
+      'button.deck-action:not([data-deck-action="review"])'
+    )
+    .forEach((button) => {
+      button.disabled = locked;
+    });
   document.querySelectorAll<HTMLButtonElement>("button.deck-nav").forEach((button) => {
     button.disabled = locked;
   });
@@ -468,6 +481,7 @@ function setTableVisible(visible: boolean) {
   if (visible) {
     renderLobby(document, "hidden");
   } else {
+    deckReviewDialog?.close();
     closeCardInspect();
     hideDropLayer(document);
   }
@@ -1597,10 +1611,76 @@ function bindActionDialog() {
   });
 }
 
+function ensureDeckReviewBound() {
+  if (deckReviewDialog) return;
+  deckReviewDialog = bindDeckReviewDialog(document, {
+    fetchDeckReview: async (deckName: string): Promise<DeckReviewFetchResult> => {
+      const session = activeSession;
+      if (!session) {
+        return { ok: false, message: "Could not reach the game." };
+      }
+      const channelId = liveSelectedChannelId(session.config.channelId);
+      const guildId = session.guildId || session.config.guildId;
+      const response = await fetch(
+        deckReviewRequestUrl(session.config.apiHost, window.location.protocol, {
+          deck: deckName,
+          channelId,
+          guildId,
+          fixture: session.config.mock ? readFixture() : undefined,
+        }),
+        {
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        }
+      );
+      let raw: Record<string, unknown> = {};
+      try {
+        raw = (await response.json()) as Record<string, unknown>;
+      } catch {
+        raw = {};
+      }
+      if (!response.ok) {
+        return {
+          ok: false,
+          error: typeof raw.error === "string" ? raw.error : undefined,
+          message: typeof raw.message === "string" ? raw.message : undefined,
+        };
+      }
+      const parsed = parseDeckReviewPayload(raw);
+      if (!parsed) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      return { ok: true, payload: parsed };
+    },
+    resolveImageSrc: (imageUrl: unknown) => {
+      const session = activeSession;
+      if (!session) return null;
+      return mappedImageSrc(session.config, imageUrl);
+    },
+    onInspectCard: (card, imageSrc, tile, sequence) => {
+      openCardInspect(card, imageSrc, tile, sequence, {
+        handActions: false,
+        draftActions: false,
+        dockAboveHand: false,
+      });
+    },
+    onClose: () => {
+      flushDeferredSnapshot();
+    },
+  });
+}
+
 function onDeckActionButtonClick(event: Event) {
   event.preventDefault();
-  if (actionInFlight) return;
   const target = event.currentTarget as HTMLElement | null;
+  const review = isDeckReviewAction(target?.dataset);
+  if (review) {
+    target?.blur?.();
+    clearOpenDeckActions(document.getElementById("decks"));
+    ensureDeckReviewBound();
+    deckReviewDialog?.open(review.deckName);
+    return;
+  }
+  if (actionInFlight) return;
   const parsed = deckActionFromDataset(target?.dataset);
   target?.blur?.();
   clearOpenDeckActions(document.getElementById("decks"));
@@ -2348,7 +2428,7 @@ function renderDeckActions(deck: SnapshotDeck): HTMLDivElement {
     button.dataset.deckAction = action.id;
     button.dataset.deckName = deckName;
     button.textContent = action.label;
-    button.disabled = actionInFlight;
+    button.disabled = action.id !== "review" && actionInFlight;
     button.addEventListener("click", onDeckActionButtonClick);
     actions.append(button);
   }
@@ -2763,6 +2843,7 @@ function applySnapshot(
     typeof payload.channelId === "string" ? payload.channelId.trim() : "";
   if (incomingChannelId && incomingChannelId !== appliedChannelId) {
     clearScoreEditLock(document);
+    deckReviewDialog?.close();
   }
   if (!optimistic && !force && isSnapshotPollBlocked(document)) {
     pendingSnapshot = { config, payload };
@@ -3701,6 +3782,7 @@ async function bootstrap() {
   ensureSidebarAndUtilityBound();
   setConnected(true);
   bindActionDialog();
+  ensureDeckReviewBound();
   bindTrickDialog();
   bindDraftPassControls();
   bindDeckNav();

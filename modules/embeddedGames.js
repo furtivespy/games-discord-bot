@@ -359,6 +359,112 @@ function deckSummaries(data) {
   });
 }
 
+function compareTextCanonical(a, b) {
+  return String(a || "").localeCompare(String(b || ""), "en", {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+function compareOptionalTextCanonical(a, b) {
+  const left = String(a || "").trim();
+  const right = String(b || "").trim();
+  if (left && !right) return -1;
+  if (!left && right) return 1;
+  return compareTextCanonical(left, right);
+}
+
+function isSafeLocalMockImagePath(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("//") &&
+    !trimmed.startsWith("/api/")
+  );
+}
+
+function sanitizeDeckReviewCard(card) {
+  const out = {
+    id: card?.id == null ? "" : String(card.id).trim(),
+    name: typeof card?.name === "string" ? card.name.trim() : "",
+    type: typeof card?.type === "string" ? card.type.trim() : "",
+    suit: typeof card?.suit === "string" ? card.suit.trim() : "",
+    value: card?.value == null ? "" : String(card.value).trim(),
+    description:
+      typeof card?.description === "string" ? card.description.trim() : "",
+    url: typeof card?.url === "string" && card.url.trim() ? card.url.trim() : null,
+  };
+  if (!out.url && isSafeLocalMockImagePath(card?.imageUrl)) {
+    out.imageUrl = card.imageUrl.trim();
+  }
+  return out;
+}
+
+/**
+ * Deterministic canonical sort for Deck Review so live draw-pile order never
+ * leaks. Groups typed cards by type (untyped last), then sorts alphabetically
+ * by name (numeric-aware), suit, value, description, and id.
+ */
+function sortDeckReviewCards(cards) {
+  if (!Array.isArray(cards)) return [];
+  return cards
+    .filter((card) => card && typeof card === "object" && !Array.isArray(card))
+    .map(sanitizeDeckReviewCard)
+    .sort((a, b) => {
+      return (
+        compareOptionalTextCanonical(a.type, b.type) ||
+        compareTextCanonical(a.name, b.name) ||
+        compareOptionalTextCanonical(a.suit, b.suit) ||
+        compareOptionalTextCanonical(a.value, b.value) ||
+        compareTextCanonical(a.description, b.description) ||
+        compareTextCanonical(a.id, b.id)
+      );
+    });
+}
+
+function deckDisplayName(deck) {
+  return typeof deck?.name === "string" && deck.name.trim()
+    ? deck.name.trim()
+    : "Deck";
+}
+
+function findDeckByName(data, deckName) {
+  const wanted = String(deckName || "").trim();
+  if (!wanted) return null;
+  const decks = Array.isArray(data?.decks) ? data.decks : [];
+  const exact = decks.find((deck) => deck && deckDisplayName(deck) === wanted);
+  if (exact) return exact;
+  const lower = wanted.toLowerCase();
+  return (
+    decks.find(
+      (deck) => deck && deckDisplayName(deck).toLowerCase() === lower
+    ) || null
+  );
+}
+
+function deckReviewFromGameData(data, deckName) {
+  const wanted = String(deckName || "").trim();
+  if (!wanted) {
+    return { status: 400, body: { error: "missing_deck" } };
+  }
+  const deck = findDeckByName(data, wanted);
+  if (!deck) {
+    return { status: 404, body: { error: "unknown_deck" } };
+  }
+  const resolvedName =
+    typeof deck.name === "string" && deck.name.trim() ? deck.name.trim() : wanted;
+  const cards = sortDeckReviewCards(deck.allCards);
+  return {
+    status: 200,
+    body: {
+      deckName: resolvedName,
+      totalCount: cards.length,
+      cards,
+    },
+  };
+}
+
 function tokenValueForPlayer(token, player, viewerId) {
   const count = Number(player?.tokens?.[token.id]) || 0;
   if (token?.isSecret && String(player?.userId) !== String(viewerId)) return "?";
@@ -1345,6 +1451,14 @@ async function versionGameForUser({ ifNoneMatch, ...opts } = {}) {
   };
 }
 
+async function deckReviewForUser({ deckName, ...opts } = {}) {
+  const loaded = await loadViewerGame(opts);
+  if (loaded.status !== 200) {
+    return { status: loaded.status, body: loaded.body };
+  }
+  return deckReviewFromGameData(loaded.data, deckName);
+}
+
 async function snapshotGameForUser({ ifNoneMatch, ...opts } = {}) {
   const loaded = await loadViewerGame(opts);
   if (loaded.status !== 200) {
@@ -1403,6 +1517,8 @@ module.exports = {
   copyCards,
   createdAtMs,
   createDiscordLookupCache,
+  deckReviewForUser,
+  deckReviewFromGameData,
   deckSummaries,
   discordSnowflakeMs,
   filterAndSortActiveGames,
@@ -1422,6 +1538,7 @@ module.exports = {
   snapshotFromGameData,
   snapshotGameForUser,
   snapshotVersion,
+  sortDeckReviewCards,
   etagMatches,
   formatEtag,
   userIsPlayer,
