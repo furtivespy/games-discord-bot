@@ -375,7 +375,10 @@ function snapshotSeed(userId = "will") {
       },
       {
         userId: "other-player",
-        hands: { main: [{ id: "other-secret-1", name: "Other Player Secret" }] },
+        hands: {
+          main: [{ id: "other-secret-1", name: "Other Player Secret" }],
+          draft: [{ id: "other-draft-1", name: "Other Draft Secret" }],
+        },
         playArea: [{ id: "other-play-1", name: "Other Play Area" }],
       },
     ],
@@ -449,6 +452,16 @@ describe("snapshotGameForUser", () => {
         decks: [{ name: "Main", remaining: 1, total: 1, discard: 0 }],
         customDice: [],
         dicePools: [],
+        draft: {
+          active: true,
+          cards: [{ id: "draft-1", name: "Draft Only" }],
+          readyToPass: false,
+          lastDirection: null,
+          players: [
+            { userId: "will", draftCount: 1, status: "waiting" },
+            { userId: "other-player", draftCount: 1, status: "waiting" },
+          ],
+        },
         tricks: {
           active: false,
           round: 1,
@@ -509,8 +522,11 @@ describe("snapshotGameForUser", () => {
       const json = JSON.stringify(result.body);
       expect(json).not.toContain("Other Player Secret");
       expect(json).not.toContain("other-secret-1");
+      expect(json).not.toContain("Other Draft Secret");
+      expect(json).not.toContain("other-draft-1");
       expect(json).not.toContain("Other Play Area");
-      expect(json).not.toContain("Draft Only");
+      expect(result.body.hand.some((c) => c.id === "draft-1")).toBe(false);
+      expect(result.body.draft.cards.map((c) => c.id)).toEqual(["draft-1"]);
       expect(json).not.toContain("Simultaneous Only");
       expect(json).not.toContain("Hidden Draw");
       expect(result.body.players).toBeUndefined();

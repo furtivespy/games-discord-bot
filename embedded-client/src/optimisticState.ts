@@ -3,6 +3,8 @@ import type {
   GameStatus,
   OtherPlayer,
   SnapshotDeck,
+  SnapshotDraft,
+  SnapshotDraftPlayer,
   StatusPlayer,
 } from "./tableLayout";
 
@@ -28,6 +30,7 @@ export type OptimisticSnapshot = {
   gameBoard?: OptimisticCard[];
   otherPlayers?: OtherPlayer[];
   decks?: SnapshotDeck[];
+  draft?: SnapshotDraft;
   status?: GameStatus;
   [key: string]: unknown;
 };
@@ -272,5 +275,142 @@ export function applyOptimisticDeckAction(
     hand: nextHand,
     otherPlayers: nextOtherPlayers,
     status: nextStatus,
+  };
+}
+
+function viewerUserIdFromSnapshot(base: OptimisticSnapshot): string {
+  const fromOther = Array.isArray(base.otherPlayers)
+    ? base.otherPlayers.find((p) => p?.isYou)?.userId
+    : undefined;
+  if (typeof fromOther === "string" && fromOther.trim()) return fromOther.trim();
+  const fromStatus = Array.isArray(base.status?.players)
+    ? base.status.players.find((p) => p?.isYou)?.userId
+    : undefined;
+  return typeof fromStatus === "string" ? fromStatus.trim() : "";
+}
+
+function updateDraftPlayersForViewer(
+  players: SnapshotDraftPlayer[] | undefined,
+  viewerId: string,
+  delta: number,
+  nextStatus: "picked" | "waiting"
+): SnapshotDraftPlayer[] {
+  if (!Array.isArray(players)) return [];
+  return players.map((player) => {
+    if (!player || typeof player !== "object") return player;
+    if (String(player.userId || "").trim() !== viewerId) return { ...player };
+    const prevCount = Number.isFinite(Number(player.draftCount))
+      ? Math.max(0, Math.trunc(Number(player.draftCount)))
+      : 0;
+    return {
+      ...player,
+      draftCount: Math.max(0, prevCount + delta),
+      status: nextStatus,
+    };
+  });
+}
+
+/**
+ * Pure optimistic projection for `draft_take`: moves `cardId` from
+ * `draft.cards` to `hand`, updates hand/draft counts and viewer ready badge.
+ */
+export function applyOptimisticDraftTake(
+  base: OptimisticSnapshot | null | undefined,
+  cardId: string
+): OptimisticSnapshot | null {
+  if (!base || typeof base !== "object") return null;
+  const id = String(cardId || "").trim();
+  const draftCards = Array.isArray(base.draft?.cards) ? base.draft.cards : null;
+  if (!id || !draftCards) return null;
+
+  const index = draftCards.findIndex(
+    (card) => typeof card?.id === "string" && card.id.trim() === id
+  );
+  if (index === -1) return null;
+
+  const movedCard = draftCards[index];
+  const nextDraftCards = [
+    ...draftCards.slice(0, index),
+    ...draftCards.slice(index + 1),
+  ];
+  const existingHand = Array.isArray(base.hand) ? base.hand : [];
+  const nextHand = [...existingHand, movedCard];
+
+  const viewerId = viewerUserIdFromSnapshot(base);
+  const nextDraftPlayers = updateDraftPlayersForViewer(
+    base.draft?.players,
+    viewerId,
+    -1,
+    "picked"
+  );
+  const counts = nextDraftPlayers.map((p) => Number(p.draftCount) || 0);
+  const active =
+    counts.length > 0 ? counts.some((c) => c > 0) : nextDraftCards.length > 0;
+  const readyToPass =
+    active &&
+    counts.length > 0 &&
+    counts[0] > 0 &&
+    counts.every((c) => c === counts[0]);
+
+  return {
+    ...base,
+    hand: nextHand,
+    draft: {
+      ...base.draft,
+      active,
+      cards: nextDraftCards,
+      readyToPass,
+      players: nextDraftPlayers,
+    },
+    otherPlayers: updatePlayersHandCounts(base.otherPlayers, { selfDelta: 1 }),
+    status: updateStatusPlayers(base.status, { selfHandDelta: 1 }),
+  };
+}
+
+/**
+ * Pure optimistic projection for `draft_return`: moves `cardId` from `hand`
+ * back to `draft.cards`, updates hand/draft counts.
+ */
+export function applyOptimisticDraftReturn(
+  base: OptimisticSnapshot | null | undefined,
+  cardId: string
+): OptimisticSnapshot | null {
+  if (!base || typeof base !== "object") return null;
+  const id = String(cardId || "").trim();
+  if (!id || !Array.isArray(base.hand)) return null;
+
+  const index = base.hand.findIndex(
+    (card) => typeof card?.id === "string" && card.id.trim() === id
+  );
+  if (index === -1) return null;
+
+  const movedCard = base.hand[index];
+  const nextHand = [...base.hand.slice(0, index), ...base.hand.slice(index + 1)];
+  const existingDraftCards = Array.isArray(base.draft?.cards) ? base.draft.cards : [];
+  const nextDraftCards = [...existingDraftCards, movedCard];
+
+  const viewerId = viewerUserIdFromSnapshot(base);
+  const nextDraftPlayers = updateDraftPlayersForViewer(
+    base.draft?.players,
+    viewerId,
+    1,
+    "waiting"
+  );
+  const counts = nextDraftPlayers.map((p) => Number(p.draftCount) || 0);
+  const allEqual = counts.length > 0 && counts.every((c) => c === counts[0]);
+  const readyToPass = Boolean(base.draft?.readyToPass) && allEqual;
+
+  return {
+    ...base,
+    hand: nextHand,
+    draft: {
+      ...base.draft,
+      active: true,
+      cards: nextDraftCards,
+      readyToPass,
+      players: nextDraftPlayers,
+    },
+    otherPlayers: updatePlayersHandCounts(base.otherPlayers, { selfDelta: -1 }),
+    status: updateStatusPlayers(base.status, { selfHandDelta: -1 }),
   };
 }

@@ -1010,7 +1010,10 @@ describe("GET /api/game/snapshot", () => {
         },
         {
           userId: "other-player",
-          hands: { main: [{ id: "secret", name: "Other Player Secret" }] },
+          hands: {
+            main: [{ id: "secret", name: "Other Player Secret" }],
+            draft: [{ id: "other-draft", name: "Other Draft Secret" }],
+          },
           playArea: [{ id: "other-play", name: "Other Play Area" }],
         },
       ],
@@ -1114,7 +1117,9 @@ describe("GET /api/game/snapshot", () => {
         expect(body.status.players[0].isYou).toBe(true);
         expect(body.status.players[1].handCount).toBe(1);
         expect(JSON.stringify(body)).not.toContain("Other Player Secret");
-        expect(JSON.stringify(body)).not.toContain("Draft Only");
+        expect(JSON.stringify(body)).not.toContain("Other Draft Secret");
+        expect(body.hand.some((c) => c.id === "draft-1")).toBe(false);
+        expect(body.draft.cards.map((c) => c.id)).toEqual(["draft-1"]);
         expect(JSON.stringify(body)).not.toContain('"url"');
         expect(loads).toEqual([
           {

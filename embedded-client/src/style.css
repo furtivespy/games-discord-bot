@@ -1088,6 +1088,223 @@ body::before {
   flex: 0 0 auto;
 }
 
+/* Draft Pack tray: distinct brushed-brass-bordered zone above .hand-zone */
+.draft-zone {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 25;
+  margin-bottom: 0.45rem;
+  border: 1.5px solid var(--accent-brass);
+  background:
+    linear-gradient(180deg, rgba(194, 163, 107, 0.12), rgba(9, 20, 20, 0.56)),
+    var(--surface-zone);
+  box-shadow:
+    inset 0 1px 0 rgba(237, 217, 173, 0.24),
+    0 8px 20px rgba(3, 9, 9, 0.34);
+  overflow: visible;
+}
+
+.draft-zone[hidden] {
+  display: none;
+}
+
+.draft-zone-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.55rem;
+  padding-right: 3.25rem;
+}
+
+.draft-zone-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.draft-zone-title-group h2 {
+  margin: 0;
+  color: var(--accent-brass-bright);
+}
+
+.draft-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--border-control);
+  background: var(--surface-control-elevated);
+  color: var(--text-secondary);
+}
+
+.draft-status-pill[hidden] {
+  display: none;
+}
+
+.draft-status-pill.is-ready {
+  border-color: var(--accent-brass-bright);
+  background: var(--accent-brass-tint-strong);
+  color: var(--accent-brass-highlight);
+}
+
+.draft-status-pill.is-waiting {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-ink);
+}
+
+.draft-pass-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.draft-pass-btn {
+  appearance: none;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  background: var(--surface-control-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.32rem 0.65rem;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    color 140ms ease;
+}
+
+.draft-pass-btn:hover:not(:disabled) {
+  background: var(--surface-control-hover);
+  border-color: var(--accent-brass-bright);
+  color: var(--accent-brass-highlight);
+}
+
+.draft-pass-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.draft-pass-btn.is-ready {
+  border-color: var(--action-primary-border);
+  background: var(--action-primary-bg);
+  color: var(--action-primary-ink);
+  box-shadow: 0 0 12px var(--accent-brass-glow);
+}
+
+.draft-pass-btn.is-ready:hover:not(:disabled) {
+  background: var(--action-primary-bg-hover);
+  color: var(--action-primary-ink-hover);
+}
+
+.draft-cards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  min-height: 2.2rem;
+}
+
+.draft-cards:empty::after {
+  content: "Your draft pack is empty — waiting for the next pass.";
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-style: italic;
+  padding: 0.35rem 0.15rem;
+}
+
+.player-draft-badge,
+.status-draft-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.player-draft-badge {
+  margin-top: 0.18rem;
+}
+
+.player-draft-badge.is-picked,
+.status-draft-badge.is-picked {
+  background: rgba(54, 128, 86, 0.32);
+  border: 1px solid var(--status-kept-border);
+  color: var(--status-success-ink);
+}
+
+.player-draft-badge.is-waiting,
+.status-draft-badge.is-waiting {
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+  color: var(--status-warning-ink);
+}
+
+.card-inspect-action-primary {
+  background: var(--action-primary-bg);
+  border-color: var(--action-primary-border);
+  color: var(--action-primary-ink);
+}
+
+.card-inspect-action-primary:hover:not(:disabled) {
+  background: var(--action-primary-bg-hover);
+  color: var(--action-primary-ink-hover);
+}
+
+.card-inspect-action-subtle {
+  background: transparent;
+  border-color: var(--border-muted);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.card-inspect-action-subtle:hover:not(:disabled) {
+  border-color: var(--accent-brass);
+  color: var(--accent-brass-soft);
+}
+
+#draft-pass-confirm-dialog {
+  max-width: 24rem;
+  border: 1px solid var(--accent-brass);
+  border-radius: 10px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-panel);
+  padding: 1.15rem 1.25rem;
+}
+
+#draft-pass-confirm-dialog::backdrop {
+  background: var(--surface-backdrop);
+}
+
+#draft-pass-confirm-dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  color: var(--accent-brass-bright);
+}
+
+.draft-pass-confirm-message {
+  margin: 0 0 1rem;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
 /* Tuck resting hand cards partly below #table's bottom edge (clipped by
    #table overflow: hidden with no scrollbar); hover-zoom clamps them back
    fully onto the screen. */

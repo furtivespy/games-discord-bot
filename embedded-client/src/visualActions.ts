@@ -8,8 +8,10 @@ export const CHANNEL_POST_FAILED_NOTICE =
   "The table updated, but Discord didn't get the channel message.";
 export const ACTION_IN_FLIGHT_NOTICE = "Wait for that action to finish.";
 
-export type DeckActionKind = "deal" | "draw";
+export type DeckActionKind = "deal" | "draw" | "draft_deal";
+export type DraftDirection = "asc" | "desc";
 export type InspectHandActionKind = "play" | "discard" | "show";
+export type InspectCardActionKind = InspectHandActionKind | "draft_take" | "draft_return";
 export type HandActionKind = InspectHandActionKind | "pass" | "return";
 export type PlayDestination = "gameboard" | "playarea";
 
@@ -35,6 +37,23 @@ export const HAND_CARD_ACTIONS: ReadonlyArray<{
     id: "show",
     label: "SHOW",
     tooltip: "Show a card from your hand to other players. The card stays in your hand.",
+  },
+];
+
+export const DRAFT_CARD_ACTIONS: ReadonlyArray<{
+  id: "draft_take" | "draft_return";
+  label: string;
+  tooltip: string;
+}> = [
+  {
+    id: "draft_take",
+    label: "DRAFT",
+    tooltip: "Draft this card into your hand.",
+  },
+  {
+    id: "draft_return",
+    label: "RETURN TO DRAFT",
+    tooltip: "Return this card from your hand to your draft pack.",
   },
 ];
 
@@ -119,6 +138,13 @@ export function actionDialogCopy(kind: DeckActionKind): {
       confirm: "Deal",
     };
   }
+  if (kind === "draft_deal") {
+    return {
+      title: "Deal draft packs",
+      label: "Cards to deal each player",
+      confirm: "Deal Draft",
+    };
+  }
   return {
     title: "Draw cards",
     label: "Cards to draw",
@@ -131,7 +157,9 @@ export function deckActionFromDataset(
 ): { action: DeckActionKind; deckName: string } | null {
   const action = String(dataset?.deckAction || "").trim();
   const deckName = String(dataset?.deckName || "").trim();
-  if ((action !== "deal" && action !== "draw") || !deckName) return null;
+  if ((action !== "deal" && action !== "draw" && action !== "draft_deal") || !deckName) {
+    return null;
+  }
   return { action, deckName };
 }
 
@@ -160,8 +188,55 @@ export function visualActionBody(opts: {
 
 export function handCardActionFromDataset(
   value: string | null | undefined
-): InspectHandActionKind | null {
-  return value === "play" || value === "discard" || value === "show" ? value : null;
+): InspectCardActionKind | null {
+  return value === "play" ||
+    value === "discard" ||
+    value === "show" ||
+    value === "draft_take" ||
+    value === "draft_return"
+    ? value
+    : null;
+}
+
+export function visualDraftCardActionBody(opts: {
+  action: "draft_take" | "draft_return";
+  cardId: string;
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: opts.action,
+    cardId: opts.cardId,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
+}
+
+export function visualDraftPassBody(opts: {
+  direction: DraftDirection;
+  channelId: string;
+  guildId: string;
+  requestId?: string | null;
+  fixture?: string | null;
+}): Record<string, string> {
+  const body: Record<string, string> = {
+    action: "draft_pass",
+    direction: opts.direction,
+    channelId: opts.channelId,
+    guildId: opts.guildId,
+  };
+  const requestId = String(opts.requestId || "").trim();
+  if (requestId) body.requestId = requestId;
+  const fixture = String(opts.fixture || "").trim();
+  if (fixture) body.fixture = fixture;
+  return body;
 }
 
 export function visualHandActionBody(opts: {

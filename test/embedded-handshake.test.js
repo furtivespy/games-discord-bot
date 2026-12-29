@@ -1453,8 +1453,8 @@ describe("card inspect sequence navigation", () => {
       main.indexOf("function appendPlayerChip")
     );
     expect(renderCards).toContain("enableInspectNav = false");
-    expect(renderCards).toContain(
-      "if (enableInspectNav) sequence.push({ card, imageSrc, tile, handActions, dockAboveHand })"
+    expect(renderCards).toMatch(
+      /if \(enableInspectNav\) \{\s*sequence\.push\(\{\s*card,\s*imageSrc,\s*tile,\s*handActions,\s*draftActions,\s*draftActive,\s*dockAboveHand,\s*\}\);/
     );
     expect(renderCards).toContain(
       "openCardInspect(card, imageSrc, tile, enableInspectNav ? sequence : undefined, {"
@@ -1469,16 +1469,17 @@ describe("card inspect sequence navigation", () => {
       /renderCards\(\s*config,\s*"play-area-cards",\s*payload\.playArea,\s*cardPositions,\s*true,\s*enteringCards\.playArea\s*\)/
     );
     expect(main).toMatch(
-      /renderCards\(\s*config,\s*"hand-cards",\s*payload\.hand,\s*cardPositions,\s*true,\s*enteringCards\.hand\s*\)/
+      /renderCards\(\s*config,\s*"hand-cards",\s*payload\.hand,\s*cardPositions,\s*true,\s*enteringCards\.hand,\s*\{\s*draftActive\s*\}\s*\)/
     );
   });
 });
 
 describe("deck hover Deal and Draw", () => {
-  test("every deck gets Deal and Draw so later tickets can specialize per deck", () => {
+  test("every deck gets Deal, Draw, and Draft so later tickets can specialize per deck", () => {
     expect(DEFAULT_DECK_ACTIONS).toEqual([
       { id: "deal", label: "Deal" },
       { id: "draw", label: "Draw" },
+      { id: "draft_deal", label: "Draft" },
     ]);
     expect(deckActionsFor({ name: "Main" })).toEqual(DEFAULT_DECK_ACTIONS);
     expect(deckActionsFor({ name: "Events" })).toEqual(DEFAULT_DECK_ACTIONS);

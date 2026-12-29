@@ -1,81 +1,55 @@
 const GameHelper = require('../../modules/GlobalGameHelper')
-const GameDB = require('../../db/anygame.js')
-const { cloneDeep, orderBy } = require('lodash')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
+const Draft = require('../../modules/gameLogic/draft')
+const { withGameDocumentLock } = require('../../modules/gameDocumentLock')
 
 class Pass {
     async execute(interaction, client) {
-        const [, gameData] = await Promise.all([
-            interaction.deferReply(),
-            GameHelper.getGameData(client, interaction)
-        ])
+        await interaction.deferReply()
 
-        if (gameData.isdeleted) {
-            await interaction.editReply({ content: `There is no game in this channel.`})
-            return
-        }
-
-        const inputDir = interaction.options.getString('direction')
-        if (inputDir != 'asc' && inputDir != 'desc') {
-            await interaction.editReply({ content: `I don't know how to pass in that direction`})
-            return
-        }
-
-        //Do Stuff
-        let playerOne = null
-        let PrevHand = null
-        orderBy(gameData.players, ['order'], [inputDir]).forEach(play => {
-            if (playerOne == null) {
-                playerOne = play
-                PrevHand = play.hands.draft
-                return
+        const outcome = await withGameDocumentLock(interaction.guildId, interaction.channelId, async () => {
+            const gameData = await GameHelper.getGameData(client, interaction)
+            if (gameData.isdeleted) {
+                return { kind: 'no_game' }
             }
-            const currentHand = play.hands.draft
-            play.hands.draft = PrevHand
-            PrevHand = currentHand
-        })
-        playerOne.hands.draft = PrevHand
 
-        // Record history for draft pass affecting all players
-        try {
-            const actorDisplayName = interaction.member?.displayName || interaction.user.username
-            const direction = inputDir === 'asc' ? 'clockwise' : 'counter-clockwise'
-            const playerInfo = []
-            
-            gameData.players.forEach(player => {
-                const displayName = interaction.guild.members.cache.get(player.userId)?.displayName || player.name || player.userId
-                playerInfo.push({
-                    userId: player.userId,
-                    displayName: displayName,
-                    draftHandSize: player.hands.draft?.length || 0
-                })
+            const inputDir = interaction.options.getString('direction')
+            const playerNames = {}
+            for (const player of gameData.players || []) {
+                const cached = interaction.guild?.members?.cache?.get?.(player.userId)?.displayName
+                if (cached) playerNames[player.userId] = cached
+            }
+
+            const result = Draft.passDraftHands(gameData, {
+                direction: inputDir,
+                actor: {
+                    id: interaction.user.id,
+                    username: interaction.user.username,
+                    displayName: interaction.member?.displayName || interaction.user.username,
+                },
+                playerNames,
             })
-            
-            GameHelper.recordMove(
-                gameData,
-                interaction.user,
-                GameDB.ACTION_CATEGORIES.CARD,
-                GameDB.ACTION_TYPES.PASS,
-                `${actorDisplayName} passed draft hands ${direction} to all players`,
-                {
-                    direction: direction,
-                    directionCode: inputDir,
-                    playersAffected: gameData.players.length,
-                    playerInfo: playerInfo,
-                    action: "draft hand rotation"
-                }
-            )
-        } catch (error) {
-            console.warn('Failed to record draft pass in history:', error)
+
+            if (!result.ok) {
+                return { kind: 'failed', result }
+            }
+
+            await client.setGameDataV2(interaction.guildId, 'game', interaction.channelId, gameData)
+            return { kind: 'ok', gameData, result }
+        })
+
+        if (outcome.kind === 'no_game') {
+            await interaction.editReply({ content: 'There is no game in this channel.' })
+            return
+        }
+        if (outcome.kind === 'failed') {
+            await interaction.editReply({ content: outcome.result.content })
+            return
         }
 
-        await client.setGameDataV2(interaction.guildId, "game", interaction.channelId, gameData)
-        let content = `New Draft Round Has Started! Draft Round Passed ${inputDir == 'asc' ? 'Clockwise' : 'Counter-Clockwise'}\n`
-        gameData.players.forEach(play => { content += `<@${play.userId}> ` })
-        
-        await GameStatusHelper.sendGameStatus(interaction, client, gameData,
-          { content: content }
-        );
+        await GameStatusHelper.sendGameStatus(interaction, client, outcome.gameData, {
+            content: outcome.result.content,
+        })
     }
 }
 

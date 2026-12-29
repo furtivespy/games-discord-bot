@@ -1,6 +1,7 @@
 const { snapshotFromGameData, snapshotVersion, userIsPlayer } = require("./embeddedGames");
 const {
   DICEPOOL_ACTIONS,
+  DRAFT_ACTIONS,
   TURN_ACTIONS,
   applyVisualCardAction,
   applyVisualDicePoolAction,
@@ -37,6 +38,7 @@ const MOCK_FIXTURE_NAMES = Object.freeze([
   "host-images",
   "hidden-decks",
   "dice-pool",
+  "draft",
   "no-game",
   "not-a-player",
 ]);
@@ -198,7 +200,7 @@ function populatedSeed() {
               type: "Spades",
             }),
           ],
-          draft: [fixtureCard("draft-1", "Draft Only")],
+          draft: [],
           simultaneous: [fixtureCard("sim-1", "Simultaneous Only")],
         },
         playArea: [
@@ -437,6 +439,43 @@ function dicePoolSeed() {
   return seed;
 }
 
+function draftSeed() {
+  const seed = populatedSeed();
+  seed.name = "Draft Table";
+  seed.players[0].hands.main = seed.players[0].hands.main.slice(0, 2);
+  seed.players[0].hands.draft = [
+    fixtureCard("draft-1", "Sanctuary", {
+      suit: "spades",
+      value: "A",
+      description: "Place a sanctuary in a territory you control.",
+    }),
+    fixtureCard("draft-2", "Festival", {
+      suit: "hearts",
+      value: "K",
+      description: "Place a festival token in a territory with a sanctuary.",
+    }),
+    fixtureCard("draft-3", "Conquest", {
+      suit: "diamonds",
+      value: "Q",
+      description: "Move any number of clans into one adjacent territory.",
+    }),
+  ];
+  seed.players[1].hands.draft = [
+    fixtureCard("riley-draft-1", "Riley Draft Secret 1"),
+    fixtureCard("riley-draft-2", "Riley Draft Secret 2"),
+  ];
+  seed.players[2].hands.draft = [
+    fixtureCard("sam-draft-1", "Sam Draft Secret 1"),
+    fixtureCard("sam-draft-2", "Sam Draft Secret 2"),
+    fixtureCard("sam-draft-3", "Sam Draft Secret 3"),
+  ];
+  seed.draft = {
+    lastDirection: "asc",
+    picksThisRound: { "other-player-2": 1 },
+  };
+  return seed;
+}
+
 function mockGuildData() {
   return {
     customDice: MOCK_SERVER_CUSTOM_DICE.map((die) => ({
@@ -525,6 +564,7 @@ function createMockGameSession() {
     if (name === "host-images") return hostImagesSeed();
     if (name === "hidden-decks") return hiddenDecksSeed();
     if (name === "dice-pool") return dicePoolSeed();
+    if (name === "draft") return draftSeed();
     return populatedSeed();
   }
 
@@ -592,6 +632,7 @@ function createMockGameSession() {
     deckName,
     count,
     cardId,
+    direction,
     destination,
     targetUserId,
     orderedUserIds,
@@ -733,6 +774,7 @@ function createMockGameSession() {
               deckName,
               count,
               cardId,
+              direction,
               destination,
               targetUserId,
               winnerUserId,
@@ -789,6 +831,12 @@ function createMockGameSession() {
             : expression !== undefined && expression !== null
               ? `expr:${parseRollExpression(expression) ?? String(expression).trim()}`
               : `d${sides}`
+          : DRAFT_ACTIONS.has(action)
+          ? action === "draft_deal"
+            ? `${action}:${deckName}:${count}`
+            : action === "draft_pass"
+              ? `${action}:${String(direction || "")}`
+              : `${action}:${String(cardId || "")}`
           : action === "scores"
             ? scoresIdempotencyKey(scores)
             : action === "collect_trick" || action === "undo_trick"
@@ -928,6 +976,7 @@ module.exports = {
   TEAM_GAME_FIXTURE,
   allowEmbeddedAppMock,
   createMockGameSession,
+  draftSeed,
   getMockGames,
   getMockSnapshot,
   handleMockTokenExchange,

@@ -9,7 +9,9 @@ export type DropAction =
   | { kind: "pass"; targetUserId: string }
   | { kind: "play"; destination?: PlayDestination }
   | { kind: "return" }
-  | { kind: "discard" };
+  | { kind: "discard" }
+  | { kind: "draft_take" }
+  | { kind: "draft_return" };
 
 export type ClientRect = {
   left: number;
@@ -218,6 +220,15 @@ export function collectDropZones(root: ZoneRoot): DropZone[] {
     label: "Discard",
     action: { kind: "discard" },
   });
+  const draftZoneEl = asElement(queryOne(root, '[data-zone="draft"]'));
+  if (draftZoneEl && draftZoneEl.hidden !== true) {
+    pushZone(zones, draftZoneEl, {
+      id: "draft:return",
+      label: "Return",
+      detail: "Draft Pack",
+      action: { kind: "draft_return" },
+    });
+  }
   const defaultRect = centralPlayRect(root);
   if (defaultRect) {
     zones.push({
@@ -260,6 +271,21 @@ export function collectDropZones(root: ZoneRoot): DropZone[] {
       action: { kind: "play", destination: surface.destination },
     });
   }
+  return zones;
+}
+
+/**
+ * Drop zones when dragging a card out of the Draft Pack tray: dropping onto
+ * `.hand-zone` drafts the card into the player's main hand.
+ */
+export function collectDraftDropZones(root: ZoneRoot): DropZone[] {
+  const zones: DropZone[] = [];
+  pushZone(zones, queryOne(root, '[data-zone="hand"]'), {
+    id: "draft:take",
+    label: "Draft",
+    detail: "Add to Hand",
+    action: { kind: "draft_take" },
+  });
   return zones;
 }
 

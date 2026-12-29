@@ -20,6 +20,7 @@ const {
   TEAM_GAME_CHANNEL_ID,
   TEAM_GAME_CHANNEL_NAME,
   TEAM_GAME_FIXTURE,
+  createMockGameSession,
   getMockGames,
   getMockSnapshot,
   hiddenDecksSeed,
@@ -230,9 +231,83 @@ describe("mock snapshot fixtures", () => {
     expect(json).not.toContain("Sam Secret");
     expect(json).not.toContain(MOCK_ACCESS_TOKEN);
     expect(snapshot.hand.some((card) => card.id === "draft-1")).toBe(false);
+    expect(snapshot.draft.active).toBe(false);
     expect(snapshot.otherPlayers.some((player) => player.userId === "other-player-2")).toBe(
       true
     );
+  });
+
+  test("draft fixture exposes only the viewer's draft pack and supports draft actions", async () => {
+    const result = getMockSnapshot({ fixture: "draft" });
+    expect(result.status).toBe(200);
+    expect(result.body.gameName).toBe("Draft Table");
+    expect(result.body.draft.active).toBe(true);
+    expect(result.body.draft.cards.map((c) => c.id)).toEqual([
+      "draft-1",
+      "draft-2",
+      "draft-3",
+    ]);
+    expect(result.body.draft.players).toEqual([
+      { userId: MOCK_USER.id, draftCount: 3, status: "waiting" },
+      { userId: "other-player-2", draftCount: 2, status: "picked" },
+      { userId: "other-player-3", draftCount: 3, status: "waiting" },
+    ]);
+    const json = JSON.stringify(result.body);
+    expect(json).not.toContain("Riley Draft Secret");
+    expect(json).not.toContain("Sam Draft Secret");
+
+    const session = createMockGameSession();
+    const took = await session.applyAction({
+      fixture: "draft",
+      action: "draft_take",
+      cardId: "draft-1",
+      requestId: "req-mock-draft-take-1",
+    });
+    expect(took.status).toBe(200);
+    expect(took.body.draft.cards.map((c) => c.id)).toEqual(["draft-2", "draft-3"]);
+    expect(took.body.hand.some((c) => c.id === "draft-1")).toBe(true);
+    expect(took.body.draft.players[0]).toEqual({
+      userId: MOCK_USER.id,
+      draftCount: 2,
+      status: "picked",
+    });
+
+    const returned = await session.applyAction({
+      fixture: "draft",
+      action: "draft_return",
+      cardId: "draft-1",
+      requestId: "req-mock-draft-return-1",
+    });
+    expect(returned.status).toBe(200);
+    expect(returned.body.draft.cards.map((c) => c.id)).toContain("draft-1");
+    expect(returned.body.hand.some((c) => c.id === "draft-1")).toBe(false);
+    expect(returned.body.message).toBe("QA Tester returned a card to the draft pack");
+
+    const passed = await session.applyAction({
+      fixture: "draft",
+      action: "draft_pass",
+      direction: "asc",
+      requestId: "req-mock-draft-pass-1",
+    });
+    expect(passed.status).toBe(200);
+    expect(passed.body.draft.lastDirection).toBe("asc");
+    expect(passed.body.draft.cards.map((c) => c.id)).toEqual([
+      "sam-draft-1",
+      "sam-draft-2",
+      "sam-draft-3",
+    ]);
+
+    const dealt = await session.applyAction({
+      fixture: "populated",
+      action: "draft_deal",
+      deckName: "Main",
+      count: 2,
+      requestId: "req-mock-draft-deal-1",
+    });
+    expect(dealt.status).toBe(200);
+    expect(dealt.body.draft.active).toBe(true);
+    expect(dealt.body.draft.cards).toHaveLength(2);
+    expect(dealt.body.draft.players.every((p) => p.draftCount === 2)).toBe(true);
   });
 
   test("no-game and not-a-player are errors with no cards", () => {

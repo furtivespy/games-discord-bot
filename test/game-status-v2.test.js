@@ -636,10 +636,12 @@ describe("GameStatusHelper V2 lifecycle & legacy coexistence", () => {
 
   test("draft take does not convert an already-edited legacy reply into V2 when shouldPass is true", async () => {
     const cardA = createCard({ id: "c1", name: "Ace" });
+    const cardB = createCard({ id: "c2", name: "King" });
+    const cardC = createCard({ id: "c3", name: "Queen" });
     const p1 = createPlayer({ userId: "user-1", name: "Alice", order: 0 });
-    p1.hands.draft = [cardA];
+    p1.hands.draft = [cardA, cardB];
     const p2 = createPlayer({ userId: "user-2", name: "Bob", order: 1 });
-    p2.hands.draft = [];
+    p2.hands.draft = [cardC];
 
     const harness = createHarness({
       gameData: createActiveGame({ players: [p1, p2] }),
