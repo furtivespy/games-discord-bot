@@ -103,7 +103,7 @@ Open a Who's interested? panel for a BGG title or custom playtest.
 
 ## /migrate
 
-Check deck_catalog.sqlite (idempotent; does not insert card sets from code)
+Add base-game INIS decks to deck_catalog.sqlite (idempotent; skips existing)
 
 - Source: `slashcommands/util/migrate.js`
 - Permission: Bot Owner

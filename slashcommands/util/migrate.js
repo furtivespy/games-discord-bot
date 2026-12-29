@@ -1,7 +1,7 @@
 const SlashCommand = require("../../base/SlashCommand.js");
 const { InteractionContextType, SlashCommandBuilder, MessageFlags } = require("discord.js");
 const { formatNameNocaseIndexSkip } = require("../../db/deckCatalog.js");
-const { seedDeckCatalog } = require("../../db/seedDeckCatalog.js");
+const { migrateInisDecks } = require("../../scripts/migrate-inis-decks.js");
 
 // /migrate is intentionally single-purpose: one Bot Owner job at a time.
 // Do not add a job picker or unrelated migrations here unless explicitly
@@ -12,7 +12,7 @@ class Migrate extends SlashCommand {
     super(client, {
       name: "migrate",
       description:
-        "Check deck_catalog.sqlite (idempotent; does not insert card sets from code)",
+        "Add base-game INIS decks to deck_catalog.sqlite (idempotent; skips existing)",
       permLevel: "Bot Owner",
     });
     this.data = new SlashCommandBuilder()
@@ -40,19 +40,13 @@ class Migrate extends SlashCommand {
     this.client._deckCatalogMigrationRunning = true;
 
     try {
-      const result = seedDeckCatalog();
+      const result = migrateInisDecks();
       const lines = [
-        "Deck catalog check complete.",
-        "This command does not insert card sets from code.",
-        `Templates inserted: ${result.inserted}`,
-        `Templates skipped (already present): ${result.skipped}`,
+        "INIS base decks migration complete.",
+        `Templates inserted (${result.inserted.length}): ${result.inserted.join(", ") || "none"}`,
+        `Templates skipped (already present) (${result.skipped.length}): ${result.skipped.join(", ") || "none"}`,
         `Total rows: ${result.total}`,
       ];
-      if (result.total === 0) {
-        lines.push(
-          "If this database should have built-in sets, restore a seeded catalog file or a production backup."
-        );
-      }
       if (result.nameIndex?.status === "skipped") {
         lines.push(formatNameNocaseIndexSkip(result.nameIndex.collisions));
       }

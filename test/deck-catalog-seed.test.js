@@ -173,7 +173,7 @@ describe("seedDeckCatalog", () => {
 });
 
 describe("/migrate", () => {
-  test("reports inserted, skipped, and total rows without recreating sets from code", async () => {
+  test("inserts INIS base decks once and skips them on re-run without clobbering existing rows", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "deck-catalog-migrate-"));
     const previousDataDir = process.env.GAMEBOT_DATA_DIR;
     process.env.GAMEBOT_DATA_DIR = dataDir;
@@ -193,17 +193,14 @@ describe("/migrate", () => {
     try {
       await command.execute(interaction);
 
-      expect(replies[0].content).toContain("Deck catalog check complete.");
-      expect(replies[0].content).toContain(
-        "This command does not insert card sets from code."
-      );
-      expect(replies[0].content).toContain("Templates inserted: 0");
-      expect(replies[0].content).toContain(
-        "Templates skipped (already present): 0"
-      );
-      expect(replies[0].content).toContain("Total rows: 0");
-      expect(replies[0].content).toMatch(/restore a seeded catalog/i);
-      expect(replies[0].content).not.toContain("Deck catalog seed complete.");
+      expect(replies[0].content).toContain("INIS base decks migration complete.");
+      expect(replies[0].content).toContain("Templates inserted (4):");
+      expect(replies[0].content).toContain("inis-action-2-3");
+      expect(replies[0].content).toContain("inis-action-4");
+      expect(replies[0].content).toContain("inis-epic");
+      expect(replies[0].content).toContain("inis-advantage");
+      expect(replies[0].content).toContain("Templates skipped (already present) (0): none");
+      expect(replies[0].content).toContain("Total rows: 4");
       expect(fs.existsSync(path.join(dataDir, "game_documents.sqlite"))).toBe(
         false
       );
@@ -212,7 +209,7 @@ describe("/migrate", () => {
       try {
         insertSeededCatalogFixtures({ catalog });
         const existingCount = catalog.count();
-        expect(existingCount).toBeGreaterThan(0);
+        expect(existingCount).toBeGreaterThan(4);
         catalog.db
           .query(`UPDATE deck_templates SET cards = ? WHERE id = ?`)
           .run("[]", "standard");
@@ -222,17 +219,14 @@ describe("/migrate", () => {
 
       replies.length = 0;
       await command.execute(interaction);
-      expect(replies[0].content).toContain("Deck catalog check complete.");
-      expect(replies[0].content).toContain("Templates inserted: 0");
-      expect(replies[0].content).toMatch(
-        /Templates skipped \(already present\): \d+/
-      );
-      expect(replies[0].content).not.toContain("Templates skipped (already present): 0");
-      expect(replies[0].content).not.toMatch(/restore a seeded catalog/i);
+      expect(replies[0].content).toContain("INIS base decks migration complete.");
+      expect(replies[0].content).toContain("Templates inserted (0): none");
+      expect(replies[0].content).toContain("Templates skipped (already present) (4):");
 
       const after = new DeckCatalog({ dataDir });
       try {
         expect(after.getTemplate("standard").cards).toEqual([]);
+        expect(after.getTemplate("inis-epic").cards).toHaveLength(30);
       } finally {
         after.close();
       }
@@ -297,7 +291,7 @@ describe("/migrate", () => {
       await command.execute(interaction);
       expect(replies[0].content).toMatch(/all rows kept/i);
       expect(replies[0].content).toMatch(/Foo|foo/);
-      expect(replies[0].content).toContain("Templates inserted: 0");
+      expect(replies[0].content).toContain("Templates inserted (4):");
 
       const after = new DeckCatalog({ dataDir });
       try {
