@@ -4,6 +4,15 @@ const MAX_FILE_BYTES = 512 * 1024;
 const MAX_CARDS = 500;
 const FETCH_TIMEOUT_MS = 10_000;
 
+const FIELD_MAX = {
+  name: 100,
+  description: 1000,
+  type: 100,
+  suit: 100,
+  value: 100,
+  url: 2048,
+};
+
 const ALLOWED_CDN_HOSTS = new Set([
   "cdn.discordapp.com",
   "media.discordapp.net",
@@ -259,6 +268,27 @@ function parseDeckCsv(rawText, options = {}) {
 
       let rowHasError = false;
 
+      if (name.length > FIELD_MAX.name) {
+        errors.push(`Row ${rowNumber}: card name exceeds maximum length of ${FIELD_MAX.name} characters.`);
+        rowHasError = true;
+      }
+      if (description.length > FIELD_MAX.description) {
+        errors.push(`Row ${rowNumber}: description exceeds maximum length of ${FIELD_MAX.description} characters.`);
+        rowHasError = true;
+      }
+      if (type.length > FIELD_MAX.type) {
+        errors.push(`Row ${rowNumber}: type exceeds maximum length of ${FIELD_MAX.type} characters.`);
+        rowHasError = true;
+      }
+      if (suit.length > FIELD_MAX.suit) {
+        errors.push(`Row ${rowNumber}: suit exceeds maximum length of ${FIELD_MAX.suit} characters.`);
+        rowHasError = true;
+      }
+      if (value.length > FIELD_MAX.value) {
+        errors.push(`Row ${rowNumber}: value exceeds maximum length of ${FIELD_MAX.value} characters.`);
+        rowHasError = true;
+      }
+
       let url = null;
       if (rawUrl) {
         if (!DeckRecipeHelper.isEmbedImageUrl(rawUrl)) {
@@ -337,10 +367,14 @@ function parseDeckCsv(rawText, options = {}) {
     !DeckRecipeHelper.isEmbedImageUrl(rows[0].cells[3]);
 
   if (isSingleRowNameList) {
-    const { cells } = rows[0];
+    const { rowNumber, cells } = rows[0];
     for (const rawCell of cells) {
       const name = rawCell.trim();
       if (!name) continue;
+      if (name.length > FIELD_MAX.name) {
+        errors.push(`Row ${rowNumber}: card name exceeds maximum length of ${FIELD_MAX.name} characters.`);
+        continue;
+      }
       if (cards.length + 1 > maxCards) {
         errors.push(`Import exceeds maximum of ${maxCards} cards.`);
         break;
@@ -367,13 +401,32 @@ function parseDeckCsv(rawText, options = {}) {
       const type = String(cells[2] ?? "").trim();
       const rawUrl = String(cells[3] ?? "").trim();
 
+      let rowHasError = false;
+      if (name.length > FIELD_MAX.name) {
+        errors.push(`Row ${rowNumber}: card name exceeds maximum length of ${FIELD_MAX.name} characters.`);
+        rowHasError = true;
+      }
+      if (description.length > FIELD_MAX.description) {
+        errors.push(`Row ${rowNumber}: description exceeds maximum length of ${FIELD_MAX.description} characters.`);
+        rowHasError = true;
+      }
+      if (type.length > FIELD_MAX.type) {
+        errors.push(`Row ${rowNumber}: type exceeds maximum length of ${FIELD_MAX.type} characters.`);
+        rowHasError = true;
+      }
+
       let url = null;
       if (rawUrl) {
         if (!DeckRecipeHelper.isEmbedImageUrl(rawUrl)) {
           errors.push(`Row ${rowNumber}: invalid image URL.`);
-          continue;
+          rowHasError = true;
+        } else {
+          url = rawUrl;
         }
-        url = rawUrl;
+      }
+
+      if (rowHasError) {
+        continue;
       }
 
       if (cards.length + 1 > maxCards) {
@@ -477,7 +530,7 @@ function validateCsvAttachment(attachment, options = {}) {
     return { ok: false, error: "Uploaded file URL must use https." };
   }
 
-  if (!ALLOWED_CDN_HOSTS.has(parsedUrl.hostname.toLowerCase())) {
+  if (!ALLOWED_CDN_HOSTS.has(parsedUrl.hostname.toLowerCase()) || parsedUrl.port) {
     return {
       ok: false,
       error: "Uploaded file must be hosted on Discord CDN.",
@@ -583,7 +636,22 @@ async function downloadCsvAttachment(attachment, options = {}) {
       return { ok: false, error: "Uploaded CSV file is empty." };
     }
 
-    const text = new TextDecoder("utf-8").decode(readResult.bytes);
+    if (readResult.bytes.includes(0)) {
+      return {
+        ok: false,
+        error: "Uploaded file appears to be binary rather than plain-text CSV.",
+      };
+    }
+
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(readResult.bytes);
+    } catch {
+      return {
+        ok: false,
+        error: "Uploaded file is not valid UTF-8 text.",
+      };
+    }
     return { ok: true, text };
   } catch (error) {
     if (error?.name === "AbortError") {
@@ -605,6 +673,7 @@ module.exports = {
   MAX_FILE_BYTES,
   MAX_CARDS,
   FETCH_TIMEOUT_MS,
+  FIELD_MAX,
   ALLOWED_CDN_HOSTS,
   parseCsvRows,
   parseDeckCsv,

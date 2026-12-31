@@ -181,6 +181,31 @@ describe("DeckCsvImport.parseDeckCsv", () => {
     expect(DeckCsvImport.parseDeckCsv("   \n\n").ok).toBe(false);
     expect(DeckCsvImport.parseDeckCsv("name,description\n\n").ok).toBe(false);
   });
+
+  test("enforces per-field character limits in both header and simple modes (blocking count amplification)", () => {
+    const longName = "N".repeat(DeckCsvImport.FIELD_MAX.name + 1);
+    const longDesc = "D".repeat(DeckCsvImport.FIELD_MAX.description + 1);
+    const longType = "T".repeat(DeckCsvImport.FIELD_MAX.type + 1);
+
+    const headerRes = DeckCsvImport.parseDeckCsv(
+      `name,description,type,count\n${longName},${longDesc},${longType},500\n`
+    );
+    expect(headerRes.ok).toBe(false);
+    expect(headerRes.cards).toEqual([]);
+    expect(headerRes.errors).toEqual([
+      `Row 2: card name exceeds maximum length of ${DeckCsvImport.FIELD_MAX.name} characters.`,
+      `Row 2: description exceeds maximum length of ${DeckCsvImport.FIELD_MAX.description} characters.`,
+      `Row 2: type exceeds maximum length of ${DeckCsvImport.FIELD_MAX.type} characters.`,
+    ]);
+
+    const simpleRes = DeckCsvImport.parseDeckCsv(`${longName},${longDesc},${longType}\nOk,Desc,Type\n`);
+    expect(simpleRes.ok).toBe(false);
+    expect(simpleRes.errors).toHaveLength(3);
+
+    const singleRowRes = DeckCsvImport.parseDeckCsv(`Ace, ${longName}, King`);
+    expect(singleRowRes.ok).toBe(false);
+    expect(singleRowRes.errors[0]).toContain("Row 1: card name exceeds maximum length");
+  });
 });
 
 describe("DeckCsvImport attachment validation & download", () => {
@@ -257,6 +282,93 @@ describe("DeckCsvImport attachment validation & download", () => {
     });
     expect(timeoutFail.ok).toBe(false);
     expect(timeoutFail.error.toLowerCase()).toContain("timed out");
+  });
+
+  test("downloadCsvAttachment streams ReadableStream chunks, enforces mid-stream/Content-Length limits, passes redirect:error, and rejects binary/invalid UTF-8", async () => {
+    let seenInit = null;
+    const streamOk = await DeckCsvImport.downloadCsvAttachment(makeAttachment(), {
+      fetchImpl: async (_url, init) => {
+        seenInit = init;
+        const chunks = [
+          new TextEncoder().encode("name,type\n"),
+          new TextEncoder().encode("Fireball,Spell\n"),
+        ];
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          body: new ReadableStream({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(chunk);
+              controller.close();
+            },
+          }),
+        };
+      },
+    });
+    expect(streamOk).toEqual({ ok: true, text: "name,type\nFireball,Spell\n" });
+    expect(seenInit?.redirect).toBe("error");
+
+    let cancelled = false;
+    const streamTooBig = await DeckCsvImport.downloadCsvAttachment(
+      makeAttachment({ size: undefined }),
+      {
+        maxBytes: 10,
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          body: new ReadableStream({
+            pull(controller) {
+              controller.enqueue(new Uint8Array([65, 66, 67, 68, 69, 70]));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+        }),
+      }
+    );
+    expect(streamTooBig.ok).toBe(false);
+    expect(streamTooBig.error).toContain("exceeds maximum size");
+    expect(cancelled).toBe(true);
+
+    const contentLengthTooBig = await DeckCsvImport.downloadCsvAttachment(
+      makeAttachment({ size: undefined }),
+      {
+        maxBytes: 10,
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          headers: { get: (k) => (k.toLowerCase() === "content-length" ? "999" : null) },
+          arrayBuffer: async () => new ArrayBuffer(0),
+        }),
+      }
+    );
+    expect(contentLengthTooBig.ok).toBe(false);
+    expect(contentLengthTooBig.error).toContain("too large");
+
+    const nulBinary = await DeckCsvImport.downloadCsvAttachment(makeAttachment(), {
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        arrayBuffer: async () => new Uint8Array([65, 0, 66]).buffer,
+      }),
+    });
+    expect(nulBinary.ok).toBe(false);
+    expect(nulBinary.error.toLowerCase()).toContain("binary");
+
+    const badUtf8 = await DeckCsvImport.downloadCsvAttachment(makeAttachment(), {
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        arrayBuffer: async () => new Uint8Array([0xff, 0xfe, 0x80]).buffer,
+      }),
+    });
+    expect(badUtf8.ok).toBe(false);
+    expect(badUtf8.error).toContain("UTF-8");
   });
 });
 
