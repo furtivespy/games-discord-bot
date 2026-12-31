@@ -95,14 +95,22 @@ describe("game host", () => {
   });
 });
 
-describe("empty game board", () => {
-  test("treats missing, empty, and null-only boards as unused", () => {
+describe("empty game board and host image eligibility", () => {
+  test("treats missing, empty, and null-only boards as unused; resolves host images whenever a host exists", () => {
     expect(gameBoardHasCards({})).toBe(false);
     expect(gameBoardHasCards({ gameBoard: [] })).toBe(false);
     expect(gameBoardHasCards({ gameBoard: [null, "x"] })).toBe(false);
-    expect(shouldUseHostBoardImages({ gameBoard: [] })).toBe(true);
     expect(gameBoardHasCards({ gameBoard: [{ id: "b1" }] })).toBe(true);
-    expect(shouldUseHostBoardImages({ gameBoard: [{ id: "b1" }] })).toBe(false);
+    expect(shouldUseHostBoardImages({ gameBoard: [] })).toBe(false);
+    expect(
+      shouldUseHostBoardImages({ gameBoard: [], history: [createEntry()] })
+    ).toBe(true);
+    expect(
+      shouldUseHostBoardImages({
+        gameBoard: [{ id: "b1" }],
+        history: [createEntry()],
+      })
+    ).toBe(true);
   });
 });
 
@@ -274,7 +282,7 @@ describe("loadHostBoardImages", () => {
     history: [createEntry({ userId: "host-1" })],
   };
 
-  test("does not list messages when the card board is in use", async () => {
+  test("still lists messages and returns host images when the card board has cards", async () => {
     let listed = false;
     const cards = await loadHostBoardImages({
       data: { gameBoard: [{ id: "b1" }], history: [createEntry()] },
@@ -283,8 +291,14 @@ describe("loadHostBoardImages", () => {
         return [message({ id: "m1", authorId: "host-1", attachments: [attachment("x")] })];
       },
     });
-    expect(cards).toEqual([]);
-    expect(listed).toBe(false);
+    expect(listed).toBe(true);
+    expect(cards).toEqual([
+      {
+        id: "host-image:m1:x",
+        name: "x",
+        url: "https://cdn.discordapp.com/attachments/1/2/x.png",
+      },
+    ]);
   });
 
   test("returns host images from listed messages when the board is empty", async () => {

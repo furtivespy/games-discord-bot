@@ -116,6 +116,9 @@ function proxySnapshotImages(snapshot, key) {
     hand: withProxiedImages(snapshot.hand, key),
     playArea: withProxiedImages(snapshot.playArea, key),
     gameBoard: withProxiedImages(snapshot.gameBoard, key),
+    ...(snapshot.hostBoardImages !== undefined
+      ? { hostBoardImages: withProxiedImages(snapshot.hostBoardImages, key) }
+      : {}),
     ...(snapshot.draft && typeof snapshot.draft === "object"
       ? {
           draft: {

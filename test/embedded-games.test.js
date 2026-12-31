@@ -423,6 +423,7 @@ describe("snapshotGameForUser", () => {
         ],
         playArea: [{ id: "play-1", name: "Village", url: null }],
         gameBoard: [{ id: "board-1", name: "Province", url: null }],
+        hostBoardImages: [],
         otherPlayers: [
           {
             userId: "will",
@@ -888,7 +889,8 @@ describe("versionGameForUser", () => {
 
     const snapshot = await snapshotGameForUser(opts);
     expect(snapshot.status).toBe(200);
-    expect(snapshot.body.gameBoard).toEqual(hostBoardImages);
+    expect(snapshot.body.gameBoard).toEqual([]);
+    expect(snapshot.body.hostBoardImages).toEqual(hostBoardImages);
     expect(urls).toHaveLength(1);
   });
 
@@ -1123,7 +1125,7 @@ describe("versionGameForUser", () => {
     }
   });
 
-  test("does not fetch channel messages when the card board is in use", async () => {
+  test("does not fetch channel messages when no game host is recorded", async () => {
     let fetched = false;
     const result = await versionGameForUser({
       discordClient: {
@@ -1140,6 +1142,78 @@ describe("versionGameForUser", () => {
     });
     expect(result.status).toBe(200);
     expect(fetched).toBe(false);
+  });
+
+  test("fetches host board images and updates version even when gameBoard has cards", async () => {
+    const game = {
+      ...snapshotSeed(),
+      history: [
+        {
+          timestamp: "2026-11-17T12:00:00.000Z",
+          actor: { userId: "host-1" },
+          action: {
+            category: GameDB.ACTION_CATEGORIES.GAME,
+            type: GameDB.ACTION_TYPES.CREATE,
+          },
+        },
+      ],
+    };
+    const cache = createDiscordLookupCache({ ttlMs: 10_000 });
+    const urls = [];
+    const fetchImpl = async (url) => {
+      urls.push(url);
+      return {
+        status: 200,
+        json: async () => [
+          {
+            id: "m-host",
+            author: { id: "host-1" },
+            attachments: [
+              {
+                id: "a1",
+                filename: "map.png",
+                content_type: "image/png",
+                url: "https://cdn.discordapp.com/attachments/1/2/map.png",
+              },
+            ],
+          },
+        ],
+      };
+    };
+    const ids = {
+      channelId: "thread-game",
+      guildId: "guild-a",
+      userId: "will",
+    };
+    const opts = {
+      discordClient: { getGameDataV2: async () => game, token: "bot-token" },
+      fetchImpl,
+      hostImageCache: cache,
+      ...ids,
+    };
+    const version = await versionGameForUser(opts);
+    expect(version.status).toBe(200);
+    expect(urls).toEqual([
+      `${DISCORD_API_BASE}/channels/thread-game/messages?limit=100`,
+    ]);
+    const expectedHostImages = [
+      {
+        id: "host-image:m-host:a1",
+        name: "map",
+        url: "https://cdn.discordapp.com/attachments/1/2/map.png",
+      },
+    ];
+    expect(version.body.version).toBe(
+      snapshotVersion(game, { ...ids, hostBoardImages: expectedHostImages })
+    );
+    expect(version.body.version).not.toBe(snapshotVersion(game, ids));
+
+    const snapshot = await snapshotGameForUser(opts);
+    expect(snapshot.status).toBe(200);
+    expect(snapshot.body.gameBoard).toEqual([
+      { id: "board-1", name: "Province", url: null },
+    ]);
+    expect(snapshot.body.hostBoardImages).toEqual(expectedHostImages);
   });
 });
 
@@ -1731,7 +1805,7 @@ describe("snapshotFromGameData", () => {
     ]);
   });
 
-  test("fills an empty board from hostBoardImages and ignores them when cards exist", () => {
+  test("exposes hostBoardImages alongside gameBoard both when empty and when cards exist", () => {
     const hostBoardImages = [
       {
         id: "host-image:m1:a1",
@@ -1747,17 +1821,36 @@ describe("snapshotFromGameData", () => {
       },
       { channelId: "ch", guildId: "g", userId: "will", hostBoardImages }
     );
-    expect(empty.gameBoard).toEqual(hostBoardImages);
+    expect(empty.gameBoard).toEqual([]);
+    expect(empty.hostBoardImages).toEqual(hostBoardImages);
 
-    const occupied = snapshotFromGameData(
-      {
-        name: "Board in use",
-        players: [{ userId: "will", hands: { main: [] } }],
-        gameBoard: [{ id: "b1", name: "Province", url: null }],
-      },
-      { channelId: "ch", guildId: "g", userId: "will", hostBoardImages }
-    );
+    const occupiedGame = {
+      name: "Board in use",
+      players: [{ userId: "will", hands: { main: [] } }],
+      gameBoard: [{ id: "b1", name: "Province", url: null }],
+    };
+    const occupied = snapshotFromGameData(occupiedGame, {
+      channelId: "ch",
+      guildId: "g",
+      userId: "will",
+      hostBoardImages,
+    });
     expect(occupied.gameBoard).toEqual([{ id: "b1", name: "Province", url: null }]);
+    expect(occupied.hostBoardImages).toEqual(hostBoardImages);
+
+    const versionWithoutPhotos = snapshotVersion(occupiedGame, {
+      channelId: "ch",
+      guildId: "g",
+      userId: "will",
+      hostBoardImages: [],
+    });
+    const versionWithPhotos = snapshotVersion(occupiedGame, {
+      channelId: "ch",
+      guildId: "g",
+      userId: "will",
+      hostBoardImages,
+    });
+    expect(versionWithPhotos).not.toBe(versionWithoutPhotos);
   });
 
   test("matches player teamId to roster id after stringifying", () => {

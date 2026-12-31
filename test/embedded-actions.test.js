@@ -1058,7 +1058,86 @@ describe("runVisualCardAction", () => {
 
     // Action completed immediately using the stale host-image cache without awaiting refreshGate.
     expect(result.status).toBe(200);
-    expect(result.body.gameBoard.map((c) => c.id)).toEqual(["host-image:m1:a1"]);
+    expect(result.body.hostBoardImages.map((c) => c.id)).toEqual(["host-image:m1:a1"]);
+    expect(result.body.gameBoard.map((c) => c.id)).toEqual([]);
+    expect(refreshStarted).toBe(true);
+
+    releaseRefresh();
+    await drainLockedVisualActions();
+  });
+
+  test("stale host-image cache stays fast and preserves both gameBoard cards and hostBoardImages on gameboard play", async () => {
+    const { createDiscordLookupCache } = require("../modules/embeddedGames");
+    const game = gameWithDeck();
+    game.gameBoard = [{ id: "board-existing", name: "Province" }];
+    game.history = [
+      {
+        timestamp: "2026-11-17T12:00:00.000Z",
+        actor: { userId: "snowflake-user" },
+        action: {
+          category: GameDB.ACTION_CATEGORIES.GAME,
+          type: GameDB.ACTION_TYPES.CREATE,
+        },
+      },
+    ];
+    const { discordClient } = clientForGame(game);
+    discordClient.token = "bot-token";
+
+    let nowMs = 1_000_000;
+    const hostImageCache = createDiscordLookupCache({
+      ttlMs: 10_000,
+      now: () => nowMs,
+    });
+    hostImageCache.set("/channels/thread-game/messages?limit=100", {
+      status: 200,
+      body: [
+        {
+          id: "m1",
+          author: { id: "snowflake-user" },
+          attachments: [
+            {
+              id: "a1",
+              filename: "map.png",
+              content_type: "image/png",
+              url: "https://cdn.discordapp.com/attachments/1/2/map.png",
+            },
+          ],
+        },
+      ],
+    });
+    nowMs += 20_000;
+
+    let refreshStarted = false;
+    let releaseRefresh;
+    const refreshGate = new Promise((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const fetchImpl = async () => {
+      refreshStarted = true;
+      await refreshGate;
+      return { status: 200, json: async () => [] };
+    };
+
+    const result = await runVisualCardAction({
+      action: "play",
+      cardId: "hand-1",
+      destination: "gameboard",
+      user: { id: "snowflake-user", username: "willsullivan", global_name: "Will" },
+      guildId: "guild-1",
+      channelId: "thread-game",
+      discordClient,
+      hostImageCache,
+      fetchImpl,
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body.gameBoard.map((c) => c.id)).toEqual([
+      "board-existing",
+      "hand-1",
+    ]);
+    expect(result.body.hostBoardImages.map((c) => c.id)).toEqual([
+      "host-image:m1:a1",
+    ]);
     expect(refreshStarted).toBe(true);
 
     releaseRefresh();

@@ -97,6 +97,7 @@ const {
 } = require("../embedded-client/src/mockFixtures.ts");
 const {
   applyPileBackImage,
+  boardZoneDisplayState,
   DEFAULT_CARD_BACK,
   UNASSIGNED_TEAM_LABEL,
   autoSelectGameId,
@@ -344,10 +345,12 @@ describe("embedded client handshake URLs", () => {
     expect(isPickerFixture("no-game")).toBe(false);
     expect(isPickerFixture("not-a-player")).toBe(false);
     expect(isPickerFixture("host-images")).toBe(false);
+    expect(isPickerFixture("board-and-photos")).toBe(false);
     expect(isPickerFixture("hidden-decks")).toBe(false);
     expect(isSnapshotFixture("no-game")).toBe(true);
     expect(isSnapshotFixture("not-a-player")).toBe(true);
     expect(isSnapshotFixture("host-images")).toBe(true);
+    expect(isSnapshotFixture("board-and-photos")).toBe(true);
     expect(isSnapshotFixture("hidden-decks")).toBe(true);
     expect(isSnapshotFixture("populated")).toBe(true);
     expect(isSnapshotFixture("team-game")).toBe(true);
@@ -1471,6 +1474,31 @@ describe("card inspect sequence navigation", () => {
     expect(main).toMatch(
       /renderCards\(\s*config,\s*"hand-cards",\s*payload\.hand,\s*cardPositions,\s*true,\s*enteringCards\.hand,\s*\{\s*draftActive\s*\}\s*\)/
     );
+  });
+
+  test("boardZoneDisplayState toggles photos-only, cards-only, empty, and combined board layouts", () => {
+    const card = { id: "b1", name: "Province" };
+    const photo = { id: "host-image:m1:a1", name: "Board Map" };
+    expect(boardZoneDisplayState([], [])).toEqual({
+      showPhotosSection: false,
+      compactPhotos: false,
+      showBoardCards: true,
+    });
+    expect(boardZoneDisplayState([card], [])).toEqual({
+      showPhotosSection: false,
+      compactPhotos: false,
+      showBoardCards: true,
+    });
+    expect(boardZoneDisplayState([], [photo])).toEqual({
+      showPhotosSection: true,
+      compactPhotos: false,
+      showBoardCards: false,
+    });
+    expect(boardZoneDisplayState([card], [photo])).toEqual({
+      showPhotosSection: true,
+      compactPhotos: true,
+      showBoardCards: true,
+    });
   });
 });
 

@@ -110,6 +110,38 @@ describe("card image signing", () => {
     expect(snapshot.gameName).toBe("ARCS");
   });
 
+  test("proxies hostBoardImages alongside gameBoard without leaking source URLs", () => {
+    const hostPhotoUrl = "https://cdn.discordapp.com/attachments/1/2/board-map.png";
+    const snapshot = proxySnapshotImages(
+      {
+        gameName: "Inis",
+        hand: [],
+        playArea: [],
+        gameBoard: [{ id: "b1", name: "Sanctuary", url: CARD_URL }],
+        hostBoardImages: [
+          { id: "host-image:m1:a1", name: "Board Map", url: hostPhotoUrl },
+        ],
+      },
+      KEY
+    );
+    expect(snapshot.gameBoard).toEqual([
+      {
+        id: "b1",
+        name: "Sanctuary",
+        imageUrl: cardImagePath(CARD_URL, KEY),
+      },
+    ]);
+    expect(snapshot.hostBoardImages).toEqual([
+      {
+        id: "host-image:m1:a1",
+        name: "Board Map",
+        imageUrl: cardImagePath(hostPhotoUrl, KEY),
+      },
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain(hostPhotoUrl);
+    expect(JSON.stringify(snapshot)).not.toContain('"url"');
+  });
+
   test("proxies other-player avatars and deck backs without leaking source URLs", () => {
     const avatar = "https://cdn.discordapp.com/avatars/riley/a.png?size=128";
     const back = "https://furtivespy.com/backs/main.png";

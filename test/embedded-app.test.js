@@ -1292,7 +1292,8 @@ describe("GET /api/game/snapshot", () => {
         expect(snapshot.status).toBe(200);
         const body = await snapshot.json();
         const key = deriveImageProxyKey("server-secret");
-        expect(body.gameBoard).toEqual([
+        expect(body.gameBoard).toEqual([]);
+        expect(body.hostBoardImages).toEqual([
           {
             id: "host-image:m-host:a1",
             name: "map",
