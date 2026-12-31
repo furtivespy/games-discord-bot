@@ -415,6 +415,35 @@ describe("/game ref slash command", () => {
     }
   });
 
+  test("keeps /game ref add confirmation within Discord's 2,000-char limit at max title and URL lengths", async () => {
+    const GameCommand = require("../slashcommands/genericgame/game");
+    const maxTitle = "T".repeat(ReferenceSheets.MAX_REFERENCE_SHEET_TITLE_LENGTH);
+    const prefix = "https://example.com/";
+    const maxUrl = `${prefix}${"a".repeat(
+      ReferenceSheets.MAX_REFERENCE_SHEET_URL_LENGTH - prefix.length
+    )}`;
+    expect(maxUrl.length).toBe(ReferenceSheets.MAX_REFERENCE_SHEET_URL_LENGTH);
+
+    const hAdd = createHarness({
+      gameData: createActiveGame(),
+      options: {
+        subcommandGroup: "ref",
+        subcommand: "add",
+        strings: { title: maxTitle, url: maxUrl },
+      },
+    });
+    try {
+      const cmd = new GameCommand(hAdd.client);
+      await cmd.execute(hAdd.interaction);
+      const reply = hAdd.calls.editReply[0].content;
+      expect(reply.length).toBeLessThanOrEqual(2000);
+      expect(reply).toContain(maxTitle);
+      expect((await hAdd.getSavedGame()).referenceSheets).toHaveLength(1);
+    } finally {
+      hAdd.cleanup();
+    }
+  });
+
   test("caps not-found replies below Discord's 2,000-char limit", async () => {
     const GameCommand = require("../slashcommands/genericgame/game");
     const gameData = createActiveGame();

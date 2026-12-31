@@ -305,8 +305,14 @@ class Ref {
       return;
     }
 
+    const withLink = `Added reference sheet **${outcome.sheet.title}** ([image](<${outcome.sheet.url}>)). View it privately anytime with \`/game ref view\`.`;
+    const confirmation =
+      withLink.length <= 2000
+        ? withLink
+        : `Added reference sheet **${outcome.sheet.title}**. View it privately anytime with \`/game ref view\`.`;
+
     await interaction.editReply({
-      content: `Added reference sheet **${outcome.sheet.title}** ([image](<${outcome.sheet.url}>)). View it privately anytime with \`/game ref view\`.`,
+      content: confirmation,
       allowedMentions: { parse: [] },
     });
   }
