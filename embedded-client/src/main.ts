@@ -140,6 +140,7 @@ import {
 } from "./dropZones";
 import { enableHoverZoomClamp } from "./hoverZoom";
 import {
+  REFERENCE_SHEET_ID_PREFIX,
   closeCardInspect,
   closeDockedBoardInspect,
   closeInspectAfterFailedAction,
@@ -206,6 +207,7 @@ import {
   type SnapshotDicePool,
   type SnapshotDraft,
   type SnapshotDraftPlayer,
+  type SnapshotReferenceSheet,
   type SnapshotTricks,
   type StatusHistory,
   type StatusPile,
@@ -304,6 +306,7 @@ type GameSnapshot = {
   playArea?: SnapshotCard[];
   gameBoard?: SnapshotCard[];
   hostBoardImages?: SnapshotCard[];
+  referenceSheets?: SnapshotReferenceSheet[];
   otherPlayers?: OtherPlayer[];
   decks?: SnapshotDeck[];
   customDice?: CustomDieOption[];
@@ -362,6 +365,8 @@ function setConnected(connected: boolean) {
     sidebarController?.setSwitcherVisible(false);
     utilityDrawer?.setGameActive(false);
     utilityDrawer?.setDicePoolBadge(false);
+    utilityDrawer?.setReferenceCount(0);
+    lastReferenceSheetsSignature = "";
     renderLobby(document, "hidden");
   }
   updateFeedbackContext();
@@ -495,6 +500,12 @@ function setTableVisible(visible: boolean) {
     chatDrawer?.reset();
     clearRecentDiceRolls();
     utilityDrawer?.setDicePoolBadge(false);
+    utilityDrawer?.setReferenceCount(0);
+    lastReferenceSheetsSignature = "";
+    const refList = document.getElementById("reference-list");
+    if (refList) refList.replaceChildren();
+    const refEmpty = document.getElementById("reference-empty");
+    if (refEmpty) refEmpty.hidden = false;
     stopSnapshotPolling();
     pendingSnapshot = null;
     resetHistoryHighlightState();
@@ -2974,6 +2985,10 @@ function applySnapshot(
   renderTrickControls(payload.tricks);
   renderCustomDiceDropdown(payload.customDice);
   renderDicePoolTray(asRecordList<SnapshotDicePool>(payload.dicePools));
+  renderReferenceSheets(
+    config,
+    asRecordList<SnapshotReferenceSheet>(payload.referenceSheets)
+  );
   renderDecks(config, payload.decks);
   renderBoardPhotos(
     config,
@@ -3035,6 +3050,104 @@ function applySnapshot(
 }
 
 let lastCustomDiceSignature = "";
+let lastReferenceSheetsSignature = "";
+
+function renderReferenceSheets(
+  config: EmbeddedConfig,
+  rawSheets: SnapshotReferenceSheet[] | undefined
+) {
+  const listEl = document.getElementById("reference-list");
+  const emptyEl = document.getElementById("reference-empty");
+  const sheets = Array.isArray(rawSheets) ? rawSheets : [];
+
+  const normalized: Array<{ id: string; title: string; imageSrc: string }> = [];
+  for (let i = 0; i < sheets.length; i += 1) {
+    const sheet = sheets[i];
+    const title = typeof sheet?.title === "string" ? sheet.title.trim() : "";
+    const rawImg =
+      typeof sheet?.imageUrl === "string" && sheet.imageUrl.trim()
+        ? sheet.imageUrl.trim()
+        : "";
+    if (!title || !rawImg) continue;
+    const imageSrc = cardImageSrc(config, rawImg);
+    if (!imageSrc) continue;
+    const id =
+      typeof sheet?.id === "string" && sheet.id.trim()
+        ? sheet.id.trim()
+        : `sheet-${i}`;
+    normalized.push({ id, title, imageSrc });
+  }
+
+  utilityDrawer?.setReferenceCount(normalized.length);
+
+  if (!listEl) return;
+
+  const signature = JSON.stringify(
+    normalized.map((sheet) => [sheet.id, sheet.title, sheet.imageSrc])
+  );
+  if (signature === lastReferenceSheetsSignature) {
+    if (emptyEl) emptyEl.hidden = normalized.length > 0;
+    return;
+  }
+  lastReferenceSheetsSignature = signature;
+
+  listEl.replaceChildren();
+
+  if (normalized.length === 0) {
+    if (emptyEl) emptyEl.hidden = false;
+    return;
+  }
+
+  if (emptyEl) emptyEl.hidden = true;
+
+  const sequence: InspectSequenceItem[] = [];
+  const fragment = document.createDocumentFragment();
+
+  for (const sheet of normalized) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "reference-item";
+    button.dataset.refSheetId = sheet.id;
+    button.setAttribute("aria-label", `Expand reference sheet: ${sheet.title}`);
+
+    const thumbWrap = document.createElement("span");
+    thumbWrap.className = "reference-thumb-wrap";
+
+    const img = document.createElement("img");
+    img.className = "reference-thumb";
+    img.src = sheet.imageSrc;
+    img.alt = sheet.title;
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.draggable = false;
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "reference-title";
+    titleEl.textContent = sheet.title;
+
+    thumbWrap.appendChild(img);
+    button.append(thumbWrap, titleEl);
+
+    const card: InspectableCard = {
+      id: `${REFERENCE_SHEET_ID_PREFIX}${sheet.id}`,
+      name: sheet.title,
+    };
+    const item: InspectSequenceItem = {
+      card,
+      imageSrc: sheet.imageSrc,
+      tile: button,
+    };
+    sequence.push(item);
+
+    button.addEventListener("click", () => {
+      openCardInspect(item.card, item.imageSrc, item.tile, sequence);
+    });
+
+    fragment.appendChild(button);
+  }
+
+  listEl.appendChild(fragment);
+}
 
 function clearDicePoolRollAnimation() {
   if (rollingDicePoolTimer != null) {

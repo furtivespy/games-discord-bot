@@ -1,8 +1,9 @@
-export type UtilityTabId = "dice" | "chat" | "bug" | "settings";
+export type UtilityTabId = "dice" | "chat" | "reference" | "bug" | "settings";
 
 export const UTILITY_TAB_IDS: readonly UtilityTabId[] = [
   "dice",
   "chat",
+  "reference",
   "bug",
   "settings",
 ];
@@ -10,6 +11,7 @@ export const UTILITY_TAB_IDS: readonly UtilityTabId[] = [
 export const UTILITY_TAB_TITLES: Record<UtilityTabId, string> = {
   dice: "Dice",
   chat: "Game Chat",
+  reference: "Reference",
   bug: "Bug or Suggestion",
   settings: "Settings",
 };
@@ -18,6 +20,7 @@ export type UtilityDrawerController = {
   setVisible: (visible: boolean) => void;
   setGameActive: (active: boolean) => void;
   setDicePoolBadge: (hasActivePools: boolean) => void;
+  setReferenceCount: (count: number) => void;
   openTab: (tab: UtilityTabId) => void;
   toggleTab: (tab: UtilityTabId) => void;
   close: (options?: { restoreFocus?: boolean }) => void;
@@ -67,10 +70,14 @@ export function bindUtilityDrawer(
     "utility-drawer-close"
   ) as HTMLButtonElement | null;
   const dicePoolBadge = doc.getElementById("utility-dice-pool-badge");
+  const referenceBadge = doc.getElementById("utility-reference-badge");
 
   const tabButtons: Record<UtilityTabId, HTMLButtonElement | null> = {
     dice: doc.getElementById("utility-tab-dice") as HTMLButtonElement | null,
     chat: doc.getElementById("utility-tab-chat") as HTMLButtonElement | null,
+    reference: doc.getElementById(
+      "utility-tab-reference"
+    ) as HTMLButtonElement | null,
     bug: doc.getElementById("utility-tab-bug") as HTMLButtonElement | null,
     settings: doc.getElementById(
       "utility-tab-settings"
@@ -80,6 +87,7 @@ export function bindUtilityDrawer(
   const panels: Record<UtilityTabId, HTMLElement | null> = {
     dice: doc.getElementById("utility-panel-dice"),
     chat: doc.getElementById("utility-panel-chat"),
+    reference: doc.getElementById("utility-panel-reference"),
     bug: doc.getElementById("utility-panel-bug"),
     settings: doc.getElementById("utility-panel-settings"),
   };
@@ -89,9 +97,13 @@ export function bindUtilityDrawer(
   let currentTab: UtilityTabId | null = null;
   let lastOpenedTab: UtilityTabId = "dice";
 
+  function isGameOnlyTab(tab: UtilityTabId): boolean {
+    return tab === "dice" || tab === "chat" || tab === "reference";
+  }
+
   function isTabAvailable(tab: UtilityTabId): boolean {
     if (!visible) return false;
-    if ((tab === "dice" || tab === "chat") && !gameActive) return false;
+    if (isGameOnlyTab(tab) && !gameActive) return false;
     return true;
   }
 
@@ -117,7 +129,7 @@ export function bindUtilityDrawer(
       if (btn) {
         btn.setAttribute("aria-selected", selected ? "true" : "false");
         btn.classList.toggle("is-active", selected);
-        const gameOnly = tab === "dice" || tab === "chat";
+        const gameOnly = isGameOnlyTab(tab);
         if (gameOnly) {
           btn.hidden = !gameActive;
           btn.disabled = !gameActive;
@@ -174,7 +186,7 @@ export function bindUtilityDrawer(
 
   function setGameActive(active: boolean) {
     gameActive = active;
-    if (!active && (currentTab === "dice" || currentTab === "chat")) {
+    if (!active && currentTab !== null && isGameOnlyTab(currentTab)) {
       close({ restoreFocus: false });
       return;
     }
@@ -184,6 +196,13 @@ export function bindUtilityDrawer(
   function setDicePoolBadge(hasActivePools: boolean) {
     if (!dicePoolBadge) return;
     dicePoolBadge.hidden = !hasActivePools;
+  }
+
+  function setReferenceCount(count: number) {
+    if (!referenceBadge) return;
+    const total = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+    referenceBadge.textContent = total > 0 ? String(total) : "";
+    referenceBadge.hidden = total === 0;
   }
 
   for (const tab of UTILITY_TAB_IDS) {
@@ -223,6 +242,9 @@ export function bindUtilityDrawer(
     } else if (key === "c" && isTabAvailable("chat")) {
       event.preventDefault();
       toggleTab("chat");
+    } else if (key === "r" && isTabAvailable("reference")) {
+      event.preventDefault();
+      toggleTab("reference");
     }
   });
 
@@ -257,6 +279,7 @@ export function bindUtilityDrawer(
     setVisible,
     setGameActive,
     setDicePoolBadge,
+    setReferenceCount,
     openTab,
     toggleTab,
     close,

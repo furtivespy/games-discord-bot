@@ -119,6 +119,9 @@ function proxySnapshotImages(snapshot, key) {
     ...(snapshot.hostBoardImages !== undefined
       ? { hostBoardImages: withProxiedImages(snapshot.hostBoardImages, key) }
       : {}),
+    ...(snapshot.referenceSheets !== undefined
+      ? { referenceSheets: withProxiedImages(snapshot.referenceSheets, key) }
+      : {}),
     ...(snapshot.draft && typeof snapshot.draft === "object"
       ? {
           draft: {

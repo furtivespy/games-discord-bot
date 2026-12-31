@@ -127,7 +127,7 @@ const AREA_META = {
 
 const COMMAND_BLURBS = {
   help: "Discover commands and how-tos",
-  game: "Start a table, turns, status, pin, history",
+  game: "Start a table, turns, status, pin, history, reference sheets",
   lfg: "Gather Interest panel; host can Start game into a thread",
   visual: "Open visual mode in this channel",
   players: "Add/remove seats, turn order, first player, score, color",

@@ -3649,6 +3649,29 @@ body::before {
   display: none;
 }
 
+.utility-rail-count {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.1rem;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.22rem;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--accent-brass);
+  color: var(--surface-canvas);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1rem;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--surface-panel);
+  pointer-events: none;
+}
+
+.utility-rail-count[hidden] {
+  display: none;
+}
+
 .utility-drawer {
   position: fixed;
   top: 0.65rem;
@@ -3758,6 +3781,94 @@ body::before {
 
 .utility-panel[hidden] {
   display: none;
+}
+
+.reference-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.reference-empty {
+  margin: 0;
+  padding: 0.85rem 0.9rem;
+  border-radius: 10px;
+  border: 1px dashed var(--border-subtle);
+  background: var(--surface-control-subtle);
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.reference-empty[hidden] {
+  display: none;
+}
+
+.reference-empty code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--accent-brass-highlight);
+}
+
+.reference-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.reference-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.5rem;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-control-subtle);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 120ms ease,
+    box-shadow 140ms ease;
+}
+
+.reference-item:hover,
+.reference-item:focus-visible {
+  border-color: var(--border-focus);
+  background: var(--accent-brass-tint);
+  box-shadow: var(--ring-focus);
+  outline: 2px solid transparent;
+  transform: translateY(-1px);
+}
+
+.reference-thumb-wrap {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-hairline);
+}
+
+.reference-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.reference-title {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+  word-break: break-word;
 }
 
 .utility-dice-slot:empty {

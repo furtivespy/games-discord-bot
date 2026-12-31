@@ -338,6 +338,18 @@ function populatedSeed() {
       },
     ],
     globalPiles: [{ name: "Market Row", cards: [{ name: "Copper" }], isSecret: false }],
+    referenceSheets: [
+      {
+        id: "mock-ref-1",
+        title: "Turn Sequence & Actions",
+        imageUrl: "/mock-host-reference.svg",
+      },
+      {
+        id: "mock-ref-2",
+        title: "Table Setup Guide",
+        imageUrl: "/mock-host-setup.svg",
+      },
+    ],
     customDice: [
       { name: "Combat", sides: ["⚔️", "🛡️", "💀", "✨", "🏹", "🔥"] },
       { name: "Fate", sides: ["+", "0", "-"] },

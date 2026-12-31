@@ -60,6 +60,7 @@ export type InspectSession = {
 };
 
 export const HOST_IMAGE_ID_PREFIX = "host-image:";
+export const REFERENCE_SHEET_ID_PREFIX = "ref-sheet:";
 export const INSPECT_PHOTO_CLASS = "is-photo";
 export const INSPECT_BOARD_DOCKED_CLASS = "is-board-docked";
 export const INSPECT_PHOTO_LABEL = "Enlarged photo";
@@ -103,6 +104,11 @@ export function isHostThreadImage(card: InspectableCard | null | undefined): boo
   return id.startsWith(HOST_IMAGE_ID_PREFIX);
 }
 
+export function isReferenceSheetImage(card: InspectableCard | null | undefined): boolean {
+  const id = typeof card?.id === "string" ? card.id.trim() : "";
+  return id.startsWith(REFERENCE_SHEET_ID_PREFIX);
+}
+
 export function inspectCardTitle(card: InspectableCard | null | undefined): string {
   const name = typeof card?.name === "string" ? card.name.trim() : "";
   return name || "Card";
@@ -118,9 +124,10 @@ export function inspectView(
 ): InspectView {
   const artSrc = typeof imageSrc === "string" && imageSrc.trim() ? imageSrc.trim() : "";
   const showArt = Boolean(artSrc);
-  if (isHostThreadImage(card)) {
+  if (isHostThreadImage(card) || isReferenceSheetImage(card)) {
+    const title = isReferenceSheetImage(card) ? inspectCardTitle(card) : "";
     return {
-      title: "",
+      title,
       caption: "",
       showTitle: false,
       showArt,
@@ -808,7 +815,7 @@ function applyInspectLayout(dialog: HTMLElement, view: InspectView, docked: bool
   syncTableMainInert(docked);
   if (view.layout === "photo") {
     dialog.removeAttribute("aria-labelledby");
-    dialog.setAttribute("aria-label", INSPECT_PHOTO_LABEL);
+    dialog.setAttribute("aria-label", view.title || INSPECT_PHOTO_LABEL);
     return;
   }
   dialog.removeAttribute("aria-label");

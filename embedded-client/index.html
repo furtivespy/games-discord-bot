@@ -562,6 +562,34 @@
         </button>
         <button
           type="button"
+          id="utility-tab-reference"
+          class="utility-rail-btn"
+          role="tab"
+          data-utility-tab="reference"
+          aria-selected="false"
+          aria-controls="utility-panel-reference"
+          aria-label="Reference sheets (R)"
+          title="Reference sheets (R)"
+          hidden
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path
+              d="M4.5 5.25A2.25 2.25 0 0 1 6.75 3H12v16.5H6.75A2.25 2.25 0 0 0 4.5 21V5.25zM19.5 5.25A2.25 2.25 0 0 0 17.25 3H12v16.5h5.25A2.25 2.25 0 0 1 19.5 21V5.25z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.85"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span
+            id="utility-reference-badge"
+            class="utility-rail-count"
+            aria-hidden="true"
+            hidden
+          ></span>
+        </button>
+        <button
+          type="button"
           id="utility-tab-bug"
           class="utility-rail-btn"
           role="tab"
@@ -790,6 +818,21 @@
                   <button type="submit" id="chat-submit" class="chat-submit">Send message to chat</button>
                 </div>
               </form>
+            </div>
+          </section>
+          <section
+            id="utility-panel-reference"
+            class="utility-panel"
+            role="tabpanel"
+            data-utility-panel="reference"
+            aria-labelledby="utility-tab-reference"
+            hidden
+          >
+            <div id="reference-drawer" class="reference-panel">
+              <p id="reference-empty" class="reference-empty" hidden>
+                No reference sheets attached to this game yet. Add one in Discord with <code>/game ref add</code>.
+              </p>
+              <div id="reference-list" class="reference-list"></div>
             </div>
           </section>
           <section

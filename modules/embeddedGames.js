@@ -14,6 +14,7 @@ const DeckBack = require("./DeckBack");
 const DicePools = require("./gameLogic/dicePools");
 const DiceRolls = require("./gameLogic/diceRolls");
 const Draft = require("./gameLogic/draft");
+const ReferenceSheets = require("./gameLogic/referenceSheets");
 const Tricks = require("./gameLogic/tricks");
 const Turns = require("./gameLogic/turns");
 
@@ -676,6 +677,27 @@ function tricksSummary(data, displays) {
   };
 }
 
+function referenceSheetSummaries(data) {
+  const fromLogic = ReferenceSheets.listReferenceSheets(data).map((sheet) => ({
+    id: sheet.id,
+    title: sheet.title,
+    url: sheet.url,
+  }));
+  const seenIds = new Set(fromLogic.map((s) => s.id));
+  const raw = Array.isArray(data?.referenceSheets) ? data.referenceSheets : [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    if (!id || !title || seenIds.has(id)) continue;
+    if (isSafeLocalMockImagePath(item.imageUrl)) {
+      fromLogic.push({ id, title, imageUrl: item.imageUrl.trim() });
+      seenIds.add(id);
+    }
+  }
+  return fromLogic;
+}
+
 function snapshotFromGameData(
   data,
   { channelId, guildId, userId, playerDisplays, hostBoardImages, guildData, customDice } = {}
@@ -697,6 +719,7 @@ function snapshotFromGameData(
     playArea: copyCards(player?.playArea),
     gameBoard: copyCards(data?.gameBoard),
     hostBoardImages: copyCards(hostBoardImages),
+    referenceSheets: referenceSheetSummaries(data),
     otherPlayers: tablePlayersSummary(data, uid, displays),
     decks: deckSummaries(data),
     customDice: resolvedCustomDice,

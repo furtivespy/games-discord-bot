@@ -73,6 +73,7 @@ class GameDatabase {
         gameBoard: [], // Added for game board feature - shared play area for all players
         globalPiles: [], // Added for global piles feature - configurable card piles
         dicePools: [], // Added for stateful dice pool feature
+        referenceSheets: [], // Added for game reference sheets feature
     }
 
     defaultBGGGameData = {
