@@ -369,6 +369,7 @@ module.exports = {
     addCardsFromNameList,
     parseNameList,
     isEmbedImageUrl,
+    clipContent,
     formatAddCardContent,
     formatAddListContent,
     formatEditCardContent,

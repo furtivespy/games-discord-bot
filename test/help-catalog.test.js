@@ -144,10 +144,10 @@ describe("help catalog (FUR-95 / FUR-399)", () => {
     expect(helpContainsStaleCopy(decks)).toBe(false);
   });
 
-  test("addlist how-to mentions CSV as coming soon", () => {
+  test("addlist how-to documents CSV file upload", () => {
     const addlist = viewText("addlist");
     expect(addlist).toContain("/cards deck addlist");
-    expect(addlist.toLowerCase()).toContain("coming soon");
+    expect(addlist.toLowerCase()).toContain(".csv");
     expect(HOWTO_ADDLIST.toLowerCase()).toContain("csv");
   });
 

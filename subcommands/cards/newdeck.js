@@ -1,9 +1,11 @@
+const { MessageFlags } = require('discord.js')
 const GameHelper = require('../../modules/GlobalGameHelper')
 const { find, cloneDeep, shuffle } = require('lodash')
 const GameStatusHelper = require('../../modules/GameStatusHelper')
 const GameDB = require("../../db/anygame.js")
 const { materializeDeck, UNKNOWN_OR_DISABLED_CARD_SET } = require("../../db/catalogDecks.js")
 const DeckBack = require("../../modules/DeckBack")
+const DeckCsvUploadModal = require("../../modules/DeckCsvUploadModal")
 
 class NewDeck {
     async execute(interaction, client) {
@@ -18,6 +20,41 @@ class NewDeck {
             return
         }
 
+        const inputName = interaction.options.getString("name");
+        const inputSet = interaction.options.getString("cardset");
+        const inputCustom = interaction.options.getString("customlist");
+        const backInput = DeckBack.parseBackUrlInput(interaction.options.getString("backurl"));
+
+        if (inputSet === "custom-csv" && (!inputCustom || inputCustom.trim().length === 0)) {
+            const gameData = await GameHelper.getGameData(client, interaction);
+            if (gameData.isdeleted) {
+                await interaction.reply({
+                    content: `Please use "/game newgame" command to create a game. I need a game in this channel to attach the deck to.`,
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
+            if (backInput.error) {
+                await interaction.reply({
+                    content: backInput.error,
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
+            if (find(gameData.decks, { name: inputName })) {
+                await interaction.reply({
+                    content: `There is already a deck with that name...`,
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
+            await DeckCsvUploadModal.openNewDeckModal(interaction, {
+                deckName: inputName,
+                backUrl: backInput.present ? backInput.backUrl : null,
+            });
+            return;
+        }
+
         const [, gameData] = await Promise.all([
             interaction.deferReply(),
             GameHelper.getGameData(client, interaction)
@@ -29,10 +66,6 @@ class NewDeck {
             return
         }
 
-        const inputName = interaction.options.getString("name");
-        const inputSet = interaction.options.getString("cardset");
-        const inputCustom = interaction.options.getString("customlist");
-        const backInput = DeckBack.parseBackUrlInput(interaction.options.getString("backurl"));
         if (backInput.error) {
             await interaction.editReply({ content: backInput.error });
             return;
@@ -41,11 +74,6 @@ class NewDeck {
         if (find(gameData.decks, { name: inputName })) {
             await interaction.editReply({
                 content: `There is already a deck with that name...`});
-            return;
-        }
-        if (inputSet == "custom-csv" && (!inputCustom || inputCustom.length == 0)) {
-            await interaction.editReply({
-                content: `When choosing a custom deck, please include the "customlist" of cards`});
             return;
         }
 

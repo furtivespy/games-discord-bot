@@ -100,7 +100,7 @@ class Cards extends SlashCommand {
                     .setDescription("Add a new deck of cards to the channel")
                     .addStringOption(option => option.setName('name').setDescription('Name of the deck').setRequired(true))
                     .addStringOption(option => option.setName('cardset').setDescription('What set of cards to use. Choose empty to start from scratch.').setRequired(true).setAutocomplete(true))
-                    .addStringOption(option => option.setName('customlist').setDescription('list of cards for the new custom deck. separate with commas'))
+                    .addStringOption(option => option.setName('customlist').setDescription('Comma-separated card names (omit with custom-csv to upload a .csv file)'))
                     .addStringOption(option => option.setName('backurl').setDescription('https image for the deck back. Leave empty for the default.').setMaxLength(DeckBack.IMAGE_URL_MAX))
                 ) 
             .addSubcommand(subcommand =>
@@ -235,8 +235,8 @@ class Cards extends SlashCommand {
             .addSubcommand(subcommand =>
                 subcommand
                     .setName("addlist")
-                    .setDescription("Bulk-add name-only cards to an in-game deck recipe (goes to discard, not draw)")
-                    .addStringOption(option => option.setName('customlist').setDescription('Comma-separated card names').setRequired(true))
+                    .setDescription("Bulk-add cards from a comma list or uploaded .csv file (goes to discard)")
+                    .addStringOption(option => option.setName('customlist').setDescription('Comma-separated card names (omit to upload a .csv file)'))
                     .addStringOption(option => option.setName('deck').setDescription('Deck to add to').setAutocomplete(true))
             )
             .addSubcommand(subcommand =>
