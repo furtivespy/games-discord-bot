@@ -424,6 +424,7 @@ describe("snapshotGameForUser", () => {
         playArea: [{ id: "play-1", name: "Village", url: null }],
         gameBoard: [{ id: "board-1", name: "Province", url: null }],
         hostBoardImages: [],
+        referenceSheets: [],
         otherPlayers: [
           {
             userId: "will",

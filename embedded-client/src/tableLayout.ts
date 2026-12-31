@@ -36,6 +36,13 @@ export type SnapshotDeck = {
   backImageUrl?: string;
 };
 
+export type SnapshotReferenceSheet = {
+  id?: string;
+  title?: string;
+  imageUrl?: string;
+  url?: string;
+};
+
 export type CustomDieOption = {
   name: string;
   sides: string[];

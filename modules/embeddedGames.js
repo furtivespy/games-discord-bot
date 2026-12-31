@@ -676,6 +676,24 @@ function tricksSummary(data, displays) {
   };
 }
 
+function referenceSheetSummaries(data) {
+  const raw = Array.isArray(data?.referenceSheets) ? data.referenceSheets : [];
+  const sheets = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    const url = typeof item.url === "string" ? item.url.trim() : "";
+    if (!id || !title) continue;
+    if (url) {
+      sheets.push({ id, title, url });
+    } else if (isSafeLocalMockImagePath(item.imageUrl)) {
+      sheets.push({ id, title, imageUrl: item.imageUrl.trim() });
+    }
+  }
+  return sheets;
+}
+
 function snapshotFromGameData(
   data,
   { channelId, guildId, userId, playerDisplays, hostBoardImages, guildData, customDice } = {}
@@ -697,6 +715,7 @@ function snapshotFromGameData(
     playArea: copyCards(player?.playArea),
     gameBoard: copyCards(data?.gameBoard),
     hostBoardImages: copyCards(hostBoardImages),
+    referenceSheets: referenceSheetSummaries(data),
     otherPlayers: tablePlayersSummary(data, uid, displays),
     decks: deckSummaries(data),
     customDice: resolvedCustomDice,

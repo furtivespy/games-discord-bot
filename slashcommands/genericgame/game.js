@@ -18,6 +18,7 @@ const History = require('../../subcommands/genericgame/history.js')
 const HistoryAdd = require('../../subcommands/genericgame/historyadd.js')
 const PlayArea = require('../../subcommands/genericgame/playarea.js') // Restoring playarea toggle
 const PinnedStatus = require('../../subcommands/genericgame/pinnedstatus.js')
+const Ref = require('../../subcommands/genericgame/ref.js')
 
 class Game extends SlashCommand {
     constructor(client){
@@ -230,11 +231,63 @@ class Game extends SlashCommand {
                 
             .addSubcommand(PlayArea.data) // Restoring playarea toggle
             .addSubcommand(PinnedStatus.data)
+            .addSubcommandGroup(group =>
+                group
+                    .setName("ref")
+                    .setDescription("View, add, or remove game reference sheets")
+                    .addSubcommand(subcommand =>
+                        subcommand
+                            .setName("view")
+                            .setDescription("Privately view a reference sheet for this game")
+                            .addStringOption(option =>
+                                option
+                                    .setName("sheet")
+                                    .setDescription("Reference sheet to view (defaults to the first sheet)")
+                                    .setAutocomplete(true)
+                                    .setRequired(false)
+                            )
+                    )
+                    .addSubcommand(subcommand =>
+                        subcommand
+                            .setName("add")
+                            .setDescription("Attach a reference sheet image URL to this game")
+                            .addStringOption(option =>
+                                option
+                                    .setName("title")
+                                    .setDescription("Short name for this reference sheet")
+                                    .setRequired(true)
+                                    .setMaxLength(100)
+                            )
+                            .addStringOption(option =>
+                                option
+                                    .setName("url")
+                                    .setDescription("Direct http:// or https:// image URL")
+                                    .setRequired(true)
+                            )
+                    )
+                    .addSubcommand(subcommand =>
+                        subcommand
+                            .setName("remove")
+                            .setDescription("Remove a reference sheet from this game")
+                            .addStringOption(option =>
+                                option
+                                    .setName("sheet")
+                                    .setDescription("Reference sheet to remove")
+                                    .setAutocomplete(true)
+                                    .setRequired(true)
+                            )
+                    )
+            )
                 
     }
 
     async execute(interaction) {
         try {
+            const subcommandGroup = interaction.options.getSubcommandGroup(false);
+            if (subcommandGroup === "ref") {
+                await Ref.execute(interaction, this.client);
+                return;
+            }
             switch (interaction.options.getSubcommand()) {
                 case "newgame":
                     await NewGamePlus.execute(interaction, this.client)
