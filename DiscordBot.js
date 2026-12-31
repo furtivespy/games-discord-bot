@@ -802,6 +802,11 @@ client.on("interactionCreate", async (interaction) => {
       await modalSubmission.execute(interaction);
     } catch (error) {
       console.error(error);
+      if (interaction.deferred || interaction.replied) {
+        return interaction.editReply({
+          content: "There was an error while processing this modal!",
+        });
+      }
       return interaction.reply({
         content: "There was an error while processing this modal!",
         flags: MessageFlags.Ephemeral,

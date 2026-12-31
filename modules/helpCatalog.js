@@ -180,7 +180,7 @@ const HOWTO_DECKS = [
   "1. `/game newgame` — pick the game and at least **player1**.",
   "2. `/cards deck new`",
   "   • `name` — e.g. Main",
-  "   • `cardset` — **empty (start from scratch)** for a blank recipe, a catalog set, or **custom-csv** plus `customlist` (comma-separated names)",
+  "   • `cardset` — **empty (start from scratch)** for a blank recipe, a catalog set, or **custom-csv** (pass `customlist` for comma-separated names, or omit `customlist` to upload a `.csv` file)",
   "3. `/cards deck addcard` — required `name`. Optional: image `url`, `type`, `suit`, `value`, `description`, `copies`, `format`.",
   "   • New cards go to **discard**, not draw, and are added to the deck recipe.",
   "4. `/cards deck editcard` — pick a `deck`, then a `card` (autocomplete `name · shortId`). A pop-up opens with the card's current fields (Next, then more fields, then Save).",
@@ -196,11 +196,11 @@ const HOWTO_ADDLIST = [
   "**Add many cards**",
   "",
   "1. Have a game and a deck (`/help topic:decks`).",
-  "2. `/cards deck addlist` with `customlist` like `Forest, Village, Smithy, Smithy` (comma-separated names; repeats add extra copies).",
-  "3. Those cards are name-only and land in **discard**, not draw — shuffle when you want them drawable.",
-  "4. Same comma-separated list works at create time: `/cards deck new` with `cardset` **custom-csv** and `customlist`.",
+  "2. `/cards deck addlist` with `customlist` like `Forest, Village, Smithy, Smithy` (comma-separated names; repeats add extra copies), or omit `customlist` to upload a `.csv` file.",
+  "3. Added cards land in **discard**, not draw — shuffle when you want them drawable.",
+  "4. Same comma-separated list or `.csv` upload works at create time: `/cards deck new` with `cardset` **custom-csv** (omit `customlist` to upload a `.csv` file).",
   "",
-  "Headered CSV import (name, image URL, type, …) is coming soon.",
+  "Uploaded `.csv` files support headered columns (`name`, `description`, `type`, `url`, `format`, `count`/`qty`) or simple plain card-name lists.",
 ].join("\n");
 
 const HOWTO_DRAW = [

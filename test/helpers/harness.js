@@ -306,6 +306,7 @@ function createHarness({
   useGameStore = false,
   componentInteraction = null,
   modalFields = {},
+  modalUploadedFiles = {},
   isAutocomplete = false,
   isModalSubmit = false,
   modalCustomId = "",
@@ -674,6 +675,17 @@ function createHarness({
           throw error;
         }
         return modalFields[name];
+      },
+      getUploadedFiles: (name, required = false) => {
+        if (!Object.prototype.hasOwnProperty.call(modalUploadedFiles, name)) {
+          if (required) {
+            const error = new Error(`Custom id ${name} not found.`);
+            error.code = "ModalSubmitInteractionFieldNotFound";
+            throw error;
+          }
+          return null;
+        }
+        return modalUploadedFiles[name];
       },
     },
     deferReply: async (payload) => {

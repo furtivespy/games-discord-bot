@@ -1,12 +1,45 @@
+const { MessageFlags } = require('discord.js')
 const GameHelper = require('../../modules/GlobalGameHelper')
 const GameDB = require('../../db/anygame.js')
 const DeckRecipeHelper = require('../../modules/DeckRecipeHelper')
+const DeckCsvUploadModal = require('../../modules/DeckCsvUploadModal')
 
 class DeckAddList {
     async execute(interaction, client) {
         if (interaction.isAutocomplete()) {
             let gameData = await GameHelper.getGameData(client, interaction)
             await GameHelper.getDeckAutocomplete(gameData, interaction)
+            return
+        }
+
+        const customlist = interaction.options.getString('customlist')
+        if (!customlist || customlist.trim().length === 0) {
+            const gameData = await GameHelper.getGameData(client, interaction)
+            if (gameData.isdeleted) {
+                await interaction.reply({
+                    content: `There is no game in this channel.`,
+                    flags: MessageFlags.Ephemeral,
+                })
+                return
+            }
+
+            const deckResult = GameHelper.resolveDeckOption(gameData, interaction.options.getString('deck'))
+            if (deckResult?.unspecified) {
+                await interaction.reply({
+                    content: GameHelper.SPECIFY_DECK_MESSAGE,
+                    flags: MessageFlags.Ephemeral,
+                })
+                return
+            }
+            if (!deckResult?.deck) {
+                await interaction.reply({
+                    content: `No Deck Found`,
+                    flags: MessageFlags.Ephemeral,
+                })
+                return
+            }
+
+            await DeckCsvUploadModal.openAddListModal(interaction, { deckName: deckResult.deck.name })
             return
         }
 
@@ -30,7 +63,6 @@ class DeckAddList {
             return
         }
 
-        const customlist = interaction.options.getString('customlist')
         const names = DeckRecipeHelper.parseNameList(customlist)
         if (names.length < 1) {
             await interaction.editReply({ content: `No card names found in the list. Use comma-separated names, same as /cards deck new custom-csv.` })

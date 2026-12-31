@@ -2,6 +2,7 @@ const GameHelper = require('../modules/GlobalGameHelper');
 const GameDB = require('../db/anygame.js');
 const GameStatusHelper = require('../modules/GameStatusHelper');
 const DeckEditCardModal = require('../modules/DeckEditCardModal');
+const DeckCsvUploadModal = require('../modules/DeckCsvUploadModal');
 const PlayerScores = require('../modules/gameLogic/playerScores');
 const { cloneDeep } = require('lodash');
 const { nanoid } = require('nanoid');
@@ -13,6 +14,10 @@ module.exports = {
         const client = interaction.client;
 
         if (await DeckEditCardModal.handleModalSubmit(interaction, client)) {
+            return;
+        }
+
+        if (await DeckCsvUploadModal.handleModalSubmit(interaction, client)) {
             return;
         }
 
