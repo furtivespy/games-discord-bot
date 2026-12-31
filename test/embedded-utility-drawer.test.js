@@ -83,17 +83,21 @@ function makeUtilityDoc({ openDialog = false, narrow = false } = {}) {
     "utility-drawer-title": makeFakeElement("h2"),
     "utility-drawer-close": makeFakeElement("button"),
     "utility-dice-pool-badge": makeFakeElement("span"),
+    "utility-reference-badge": makeFakeElement("span"),
     "utility-tab-dice": makeFakeElement("button"),
     "utility-tab-chat": makeFakeElement("button"),
+    "utility-tab-reference": makeFakeElement("button"),
     "utility-tab-bug": makeFakeElement("button"),
     "utility-tab-settings": makeFakeElement("button"),
     "utility-panel-dice": makeFakeElement("section"),
     "utility-panel-chat": makeFakeElement("section"),
+    "utility-panel-reference": makeFakeElement("section"),
     "utility-panel-bug": makeFakeElement("section"),
     "utility-panel-settings": makeFakeElement("section"),
   };
   elements["utility-dock"].hidden = true;
   elements["utility-dice-pool-badge"].hidden = true;
+  elements["utility-reference-badge"].hidden = true;
   elements["utility-drawer"].setAttribute("aria-hidden", "true");
   elements["utility-drawer"].setAttribute("inert", "");
 
@@ -339,9 +343,11 @@ describe("embedded unified tabbed utility drawer", () => {
     expect(html).toContain('id="utility-drawer"');
     expect(html).toContain('id="utility-tab-dice"');
     expect(html).toContain('id="utility-tab-chat"');
+    expect(html).toContain('id="utility-tab-reference"');
     expect(html).toContain('id="utility-tab-bug"');
     expect(html).toContain('id="utility-tab-settings"');
     expect(html).toContain('id="utility-dice-pool-badge"');
+    expect(html).toContain('id="utility-reference-badge"');
     expect(html).toContain('id="dice-recent-rolls"');
     expect(html).toContain('id="feedback-context-chip"');
     expect(html).toContain('id="setting-pin-dice-bar"');
@@ -356,5 +362,45 @@ describe("embedded unified tabbed utility drawer", () => {
     expect(css).toContain("transform: rotate(180deg);");
     expect(css).toContain("transform: rotate(90deg);");
     expect(css).toContain("@media (max-width: 599px)");
+  });
+
+  test("reference tab is game-only, updates count badge, and toggles with R shortcut", () => {
+    const { doc, elements } = makeUtilityDoc();
+    const drawer = bindUtilityDrawer(doc);
+    drawer.setVisible(true);
+
+    // Hidden when no game is active
+    expect(elements["utility-tab-reference"].hidden).toBe(true);
+    expect(elements["utility-tab-reference"].disabled).toBe(true);
+
+    // Count badge hidden when 0, shown with count when > 0
+    drawer.setReferenceCount(0);
+    expect(elements["utility-reference-badge"].hidden).toBe(true);
+    expect(elements["utility-reference-badge"].textContent).toBe("");
+
+    drawer.setReferenceCount(3);
+    expect(elements["utility-reference-badge"].hidden).toBe(false);
+    expect(elements["utility-reference-badge"].textContent).toBe("3");
+
+    // R shortcut does nothing when game is inactive
+    doc.dispatch("keydown", { key: "r" });
+    expect(drawer.activeTab()).toBeNull();
+
+    // Activate game -> R toggles Reference tab
+    drawer.setGameActive(true);
+    expect(elements["utility-tab-reference"].hidden).toBe(false);
+    expect(elements["utility-tab-reference"].disabled).toBe(false);
+
+    doc.dispatch("keydown", { key: "r" });
+    expect(drawer.activeTab()).toBe("reference");
+    expect(elements["utility-drawer-title"].textContent).toBe(
+      UTILITY_TAB_TITLES.reference
+    );
+    expect(elements["utility-panel-reference"].hidden).toBe(false);
+
+    // Deactivating game closes the game-only Reference tab
+    drawer.setGameActive(false);
+    expect(drawer.isOpen()).toBe(false);
+    expect(drawer.activeTab()).toBeNull();
   });
 });

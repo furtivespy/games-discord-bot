@@ -106,9 +106,7 @@ function attachViewCollector(interaction, client, message, initialSheets, initia
         latestGame && !latestGame.isdeleted
           ? ReferenceSheets.listReferenceSheets(latestGame)
           : [];
-      if (latestSheets.length > 0) {
-        currentSheets = latestSheets;
-      }
+      currentSheets = latestSheets;
 
       const next = buildViewPayload(currentSheets, chosenId);
       if (!next) {
@@ -120,7 +118,11 @@ function attachViewCollector(interaction, client, message, initialSheets, initia
               )
             ),
           ],
+          allowedMentions: { parse: [] },
         });
+        if (typeof collector.stop === "function") {
+          collector.stop("empty");
+        }
         return;
       }
 
@@ -131,10 +133,26 @@ function attachViewCollector(interaction, client, message, initialSheets, initia
       });
     } catch (error) {
       client.logger?.log?.(error, "error");
+      try {
+        const failReply = {
+          content: "Could not switch reference sheet — please try again.",
+          flags: MessageFlags.Ephemeral,
+        };
+        if (component.deferred || component.replied) {
+          if (typeof component.followUp === "function") {
+            await component.followUp(failReply);
+          }
+        } else if (typeof component.reply === "function") {
+          await component.reply(failReply);
+        }
+      } catch {
+        // Ignore if the component interaction already expired.
+      }
     }
   });
 
-  collector.on("end", async () => {
+  collector.on("end", async (_collected, reason) => {
+    if (reason === "empty" || currentSheets.length === 0) return;
     try {
       const disabled = buildViewPayload(currentSheets, currentSelectedId, {
         expired: true,
@@ -209,9 +227,16 @@ class Ref {
     if (requested && requested.trim()) {
       const found = ReferenceSheets.findReferenceSheet(gameData, requested);
       if (!found) {
-        const available = sheets.map((s) => `**${s.title}**`).join(", ");
+        const safeRequested = DiscordV2.truncateText(
+          requested.trim(),
+          ReferenceSheets.MAX_REFERENCE_SHEET_TITLE_LENGTH
+        );
+        const available = DiscordV2.truncateText(
+          sheets.map((s) => `**${s.title}**`).join(", "),
+          1500
+        );
         await interaction.reply({
-          content: `Reference sheet "${requested.trim()}" was not found in this game. Available sheets: ${available}.`,
+          content: `Reference sheet "${safeRequested}" was not found in this game. Available sheets: ${available}.`,
           flags: MessageFlags.Ephemeral,
           allowedMentions: { parse: [] },
         });
@@ -281,7 +306,7 @@ class Ref {
     }
 
     await interaction.editReply({
-      content: `Added reference sheet **${outcome.sheet.title}** ([image](${outcome.sheet.url})). View it privately anytime with \`/game ref view\`.`,
+      content: `Added reference sheet **${outcome.sheet.title}** ([image](<${outcome.sheet.url}>)). View it privately anytime with \`/game ref view\`.`,
       allowedMentions: { parse: [] },
     });
   }

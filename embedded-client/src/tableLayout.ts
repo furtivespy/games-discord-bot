@@ -40,7 +40,6 @@ export type SnapshotReferenceSheet = {
   id?: string;
   title?: string;
   imageUrl?: string;
-  url?: string;
 };
 
 export type CustomDieOption = {

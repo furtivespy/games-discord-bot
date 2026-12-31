@@ -366,6 +366,7 @@ function setConnected(connected: boolean) {
     utilityDrawer?.setGameActive(false);
     utilityDrawer?.setDicePoolBadge(false);
     utilityDrawer?.setReferenceCount(0);
+    lastReferenceSheetsSignature = "";
     renderLobby(document, "hidden");
   }
   updateFeedbackContext();
@@ -500,6 +501,7 @@ function setTableVisible(visible: boolean) {
     clearRecentDiceRolls();
     utilityDrawer?.setDicePoolBadge(false);
     utilityDrawer?.setReferenceCount(0);
+    lastReferenceSheetsSignature = "";
     const refList = document.getElementById("reference-list");
     if (refList) refList.replaceChildren();
     const refEmpty = document.getElementById("reference-empty");
@@ -3048,6 +3050,7 @@ function applySnapshot(
 }
 
 let lastCustomDiceSignature = "";
+let lastReferenceSheetsSignature = "";
 
 function renderReferenceSheets(
   config: EmbeddedConfig,
@@ -3064,9 +3067,7 @@ function renderReferenceSheets(
     const rawImg =
       typeof sheet?.imageUrl === "string" && sheet.imageUrl.trim()
         ? sheet.imageUrl.trim()
-        : typeof sheet?.url === "string" && sheet.url.trim()
-          ? sheet.url.trim()
-          : "";
+        : "";
     if (!title || !rawImg) continue;
     const imageSrc = cardImageSrc(config, rawImg);
     if (!imageSrc) continue;
@@ -3080,6 +3081,16 @@ function renderReferenceSheets(
   utilityDrawer?.setReferenceCount(normalized.length);
 
   if (!listEl) return;
+
+  const signature = JSON.stringify(
+    normalized.map((sheet) => [sheet.id, sheet.title, sheet.imageSrc])
+  );
+  if (signature === lastReferenceSheetsSignature) {
+    if (emptyEl) emptyEl.hidden = normalized.length > 0;
+    return;
+  }
+  lastReferenceSheetsSignature = signature;
+
   listEl.replaceChildren();
 
   if (normalized.length === 0) {

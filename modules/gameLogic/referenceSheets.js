@@ -44,7 +44,8 @@ function normalizeUrl(rawUrl) {
   try {
     const parsed = new URL(trimmed);
     if (parsed.username || parsed.password) return null;
-    return trimmed;
+    if (parsed.href.length > MAX_REFERENCE_SHEET_URL_LENGTH) return null;
+    return parsed.href;
   } catch {
     return null;
   }
@@ -261,7 +262,7 @@ function removeReferenceSheet(
     return {
       ok: false,
       error: "not_found",
-      message: `Reference sheet "${query}" was not found in this game.`,
+      message: `Reference sheet "${DiscordV2.truncateText(query, MAX_REFERENCE_SHEET_TITLE_LENGTH)}" was not found in this game.`,
     };
   }
 

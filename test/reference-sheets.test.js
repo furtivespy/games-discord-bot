@@ -385,6 +385,138 @@ describe("/game ref slash command", () => {
       hRemove.cleanup();
     }
   });
+
+  test("canonicalizes URLs with spaces/parens and wraps confirmation link in angle brackets", async () => {
+    const GameCommand = require("../slashcommands/genericgame/game");
+    const hAdd = createHarness({
+      gameData: createActiveGame(),
+      options: {
+        subcommandGroup: "ref",
+        subcommand: "add",
+        strings: {
+          title: "Rules (v2)",
+          url: "https://example.com/my sheet (v2).png",
+        },
+      },
+    });
+    try {
+      const cmd = new GameCommand(hAdd.client);
+      await cmd.execute(hAdd.interaction);
+      const saved = await hAdd.getSavedGame();
+      expect(saved.referenceSheets).toHaveLength(1);
+      expect(saved.referenceSheets[0].url).toBe(
+        "https://example.com/my%20sheet%20(v2).png"
+      );
+      expect(hAdd.calls.editReply[0].content).toContain(
+        "([image](<https://example.com/my%20sheet%20(v2).png>))"
+      );
+    } finally {
+      hAdd.cleanup();
+    }
+  });
+
+  test("caps not-found replies below Discord's 2,000-char limit", async () => {
+    const GameCommand = require("../slashcommands/genericgame/game");
+    const gameData = createActiveGame();
+    for (let i = 0; i < ReferenceSheets.MAX_REFERENCE_SHEETS_PER_GAME; i++) {
+      ReferenceSheets.addReferenceSheet(gameData, {
+        title: `Sheet ${String(i).padStart(2, "0")} ${"A".repeat(90)}`,
+        url: `https://example.com/s-${i}.png`,
+      });
+    }
+
+    const hView = createHarness({
+      gameData,
+      options: {
+        subcommandGroup: "ref",
+        subcommand: "view",
+        strings: { sheet: "Z".repeat(500) },
+      },
+    });
+    try {
+      const cmd = new GameCommand(hView.client);
+      await cmd.execute(hView.interaction);
+      const content = hView.calls.reply[0].content;
+      expect(content.length).toBeLessThanOrEqual(2000);
+      expect(content).toContain("was not found");
+    } finally {
+      hView.cleanup();
+    }
+  });
+
+  test("collector handles deleted/emptied sheets and acknowledges component errors", async () => {
+    const GameCommand = require("../slashcommands/genericgame/game");
+    const gameData = createActiveGame();
+    ReferenceSheets.addReferenceSheet(gameData, {
+      title: "Sheet A",
+      url: "https://example.com/a.png",
+    });
+    ReferenceSheets.addReferenceSheet(gameData, {
+      title: "Sheet B",
+      url: "https://example.com/b.png",
+    });
+
+    const hView = createHarness({
+      gameData,
+      options: { subcommandGroup: "ref", subcommand: "view" },
+    });
+    try {
+      const handlers = {};
+      const stopReasons = [];
+      hView.interaction.fetchReply = async () => ({
+        createMessageComponentCollector: () => ({
+          on(event, fn) {
+            handlers[event] = fn;
+          },
+          stop(reason) {
+            stopReasons.push(reason);
+          },
+        }),
+      });
+      const cmd = new GameCommand(hView.client);
+      await cmd.execute(hView.interaction);
+
+      // Error during component.update -> acknowledges ephemerally
+      const errorReplies = [];
+      await handlers.collect({
+        user: hView.user,
+        customId: RefSubcommand.REF_SELECT_ID,
+        values: [gameData.referenceSheets[1].id],
+        update: async () => {
+          throw new Error("boom");
+        },
+        reply: async (payload) => errorReplies.push(payload),
+      });
+      expect(errorReplies).toHaveLength(1);
+      expect((errorReplies[0].flags & MessageFlags.Ephemeral) !== 0).toBe(true);
+
+      // All sheets removed -> renders empty state and stops collector
+      const emptyGame = await hView.getSavedGame();
+      emptyGame.referenceSheets = [];
+      await hView.client.setGameDataV2(
+        hView.interaction.guildId,
+        "game",
+        hView.interaction.channelId,
+        emptyGame
+      );
+
+      const updates = [];
+      await handlers.collect({
+        user: hView.user,
+        customId: RefSubcommand.REF_SELECT_ID,
+        values: ["gone"],
+        update: async (payload) => updates.push(payload),
+      });
+      expect(updates).toHaveLength(1);
+      expect(stopReasons).toEqual(["empty"]);
+
+      // Collector end with reason "empty" does not overwrite empty state
+      await handlers.end(null, "empty");
+      expect(hView.calls.editReply).toHaveLength(0);
+    } finally {
+      hView.cleanup();
+    }
+  });
 });
 
 describe("/visual referenceSheets snapshot, proxy, and client helpers", () => {
