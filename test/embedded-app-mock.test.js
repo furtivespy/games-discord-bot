@@ -20,6 +20,7 @@ const {
   TEAM_GAME_CHANNEL_ID,
   TEAM_GAME_CHANNEL_NAME,
   TEAM_GAME_FIXTURE,
+  boardAndPhotosSeed,
   createMockGameSession,
   getMockGames,
   getMockSnapshot,
@@ -180,17 +181,33 @@ describe("mock snapshot fixtures", () => {
     expect(teamGameSeed().players).toHaveLength(6);
   });
 
-  test("host-images fixture puts the host's latest photos on an empty board", () => {
+  test("host-images fixture puts the host's latest photos in hostBoardImages on an empty board", () => {
     const result = getMockSnapshot({ fixture: "host-images" });
     expect(result.status).toBe(200);
     expect(hostImagesSeed().gameBoard).toEqual([]);
-    expect(result.body.gameBoard).toEqual(
+    expect(result.body.gameBoard).toEqual([]);
+    expect(result.body.hostBoardImages).toEqual(
       MOCK_HOST_BOARD_IMAGES.map((card) => ({ ...card }))
     );
-    expect(result.body.gameBoard.map((card) => card.imageUrl)).toEqual([
+    expect(result.body.hostBoardImages.map((card) => card.imageUrl)).toEqual([
       "/mock-host-setup.svg",
       "/mock-host-reference.svg",
     ]);
+    expect(result.body.hand).toHaveLength(5);
+  });
+
+  test("board-and-photos fixture exposes both Game Board cards and hostBoardImages together", () => {
+    const result = getMockSnapshot({ fixture: "board-and-photos" });
+    expect(result.status).toBe(200);
+    expect(boardAndPhotosSeed().gameBoard).toHaveLength(3);
+    expect(result.body.gameBoard.map((card) => card.name)).toEqual([
+      "Province",
+      "Duchy",
+      "Estate",
+    ]);
+    expect(result.body.hostBoardImages).toEqual(
+      MOCK_HOST_BOARD_IMAGES.map((card) => ({ ...card }))
+    );
     expect(result.body.hand).toHaveLength(5);
   });
 
@@ -540,7 +557,25 @@ describe("mock embedded HTTP", () => {
         headers: auth,
       });
       expect(hostImages.status).toBe(200);
-      expect((await hostImages.json()).gameBoard.map((card) => card.name)).toEqual([
+      const hostImagesBody = await hostImages.json();
+      expect(hostImagesBody.gameBoard).toEqual([]);
+      expect(hostImagesBody.hostBoardImages.map((card) => card.name)).toEqual([
+        "Table setup",
+        "Reference",
+      ]);
+
+      const boardAndPhotos = await fetch(
+        `${url}/api/game/snapshot?fixture=board-and-photos`,
+        { headers: auth }
+      );
+      expect(boardAndPhotos.status).toBe(200);
+      const boardAndPhotosBody = await boardAndPhotos.json();
+      expect(boardAndPhotosBody.gameBoard.map((card) => card.name)).toEqual([
+        "Province",
+        "Duchy",
+        "Estate",
+      ]);
+      expect(boardAndPhotosBody.hostBoardImages.map((card) => card.name)).toEqual([
         "Table setup",
         "Reference",
       ]);

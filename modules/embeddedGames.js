@@ -640,12 +640,6 @@ function statusSummary(data, userId, displays) {
   };
 }
 
-function snapshotBoard(data, hostBoardImages) {
-  const board = copyCards(data?.gameBoard);
-  if (board.length > 0) return board;
-  return copyCards(hostBoardImages);
-}
-
 function tricksSummary(data, displays) {
   const playerNames = {};
   if (displays && typeof displays === "object") {
@@ -701,7 +695,8 @@ function snapshotFromGameData(
     guildId: String(guildId || ""),
     hand: copyCards(player?.hands?.main),
     playArea: copyCards(player?.playArea),
-    gameBoard: snapshotBoard(data, hostBoardImages),
+    gameBoard: copyCards(data?.gameBoard),
+    hostBoardImages: copyCards(hostBoardImages),
     otherPlayers: tablePlayersSummary(data, uid, displays),
     decks: deckSummaries(data),
     customDice: resolvedCustomDice,

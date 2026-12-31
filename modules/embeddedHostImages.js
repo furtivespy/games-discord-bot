@@ -38,7 +38,7 @@ function gameBoardHasCards(data) {
 }
 
 function shouldUseHostBoardImages(data) {
-  return !gameBoardHasCards(data);
+  return Boolean(gameHostUserId(data));
 }
 
 /**

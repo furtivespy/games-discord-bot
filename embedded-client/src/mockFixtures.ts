@@ -13,6 +13,7 @@ export const SNAPSHOT_FIXTURES = [
   "populated",
   "team-game",
   "host-images",
+  "board-and-photos",
   "hidden-decks",
   "dice-pool",
   "draft",

@@ -41,6 +41,7 @@ const MOCK_FIXTURE_NAMES = Object.freeze([
   "populated",
   "team-game",
   "host-images",
+  "board-and-photos",
   "hidden-decks",
   "dice-pool",
   "draft",
@@ -376,9 +377,9 @@ function hiddenDecksSeed() {
   return seed;
 }
 
-function hostImagesSeed() {
+function boardAndPhotosSeed() {
   const seed = populatedSeed();
-  seed.gameBoard = [];
+  seed.name = "Board & Photos";
   seed.history = [
     {
       id: "create-1",
@@ -396,8 +397,17 @@ function hostImagesSeed() {
   return seed;
 }
 
+function hostImagesSeed() {
+  const seed = boardAndPhotosSeed();
+  seed.name = "Fixture Game";
+  seed.gameBoard = [];
+  return seed;
+}
+
 function hostBoardImagesForFixture(name) {
-  return name === "host-images" ? MOCK_HOST_BOARD_IMAGES.map((card) => ({ ...card })) : undefined;
+  return name === "host-images" || name === "board-and-photos"
+    ? MOCK_HOST_BOARD_IMAGES.map((card) => ({ ...card }))
+    : undefined;
 }
 
 function teamGameSeed() {
@@ -616,6 +626,7 @@ function createMockGameSession() {
   function loadSeed(name) {
     if (name === "team-game") return teamGameSeed();
     if (name === "host-images") return hostImagesSeed();
+    if (name === "board-and-photos") return boardAndPhotosSeed();
     if (name === "hidden-decks") return hiddenDecksSeed();
     if (name === "dice-pool") return dicePoolSeed();
     if (name === "draft") return draftSeed();
@@ -1053,6 +1064,7 @@ module.exports = {
   getMockSnapshot,
   handleMockTokenExchange,
   hiddenDecksSeed,
+  boardAndPhotosSeed,
   hostImagesSeed,
   isEmbeddedAppMockEnabled,
   isEmbeddedAppMockRequested,

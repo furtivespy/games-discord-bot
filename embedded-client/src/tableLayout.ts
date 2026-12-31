@@ -559,6 +559,25 @@ export function toggleDeckActionsTile(
   return true;
 }
 
+export type BoardZoneDisplayState = {
+  showPhotosSection: boolean;
+  compactPhotos: boolean;
+  showBoardCards: boolean;
+};
+
+export function boardZoneDisplayState(
+  gameBoard: unknown,
+  hostBoardImages: unknown
+): BoardZoneDisplayState {
+  const hasCards = asRecordList(gameBoard).length > 0;
+  const hasPhotos = asRecordList(hostBoardImages).length > 0;
+  return {
+    showPhotosSection: hasPhotos,
+    compactPhotos: hasPhotos && hasCards,
+    showBoardCards: hasCards || !hasPhotos,
+  };
+}
+
 export function autoSelectGameId(search: string, mock: boolean): string {
   if (!mock) return "";
   try {

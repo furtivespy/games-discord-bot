@@ -1788,6 +1788,52 @@ body::before {
   margin: 0;
 }
 
+.board-photos-section[hidden],
+.board-photos-header[hidden],
+#board-cards[hidden] {
+  display: none;
+}
+
+.board-photos-section.is-compact {
+  margin-top: 0.25rem;
+  margin-bottom: 0.4rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.board-photos-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.25rem;
+}
+
+.board-photos-title {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.board-photos-section.is-compact .board-photos {
+  min-height: 0;
+  padding: 0.1rem 0.15rem;
+  gap: 0.35rem;
+}
+
+.board-photos-section.is-compact .board-photos .card-tile {
+  width: 6.5rem;
+  height: 4.5rem;
+  cursor: pointer;
+}
+
+.board-photos .card-tile:focus-visible:not(.dragging):not(.snapping) .card-face {
+  box-shadow: var(--ring-focus), var(--shadow-card-lifted);
+  outline: 2px solid transparent;
+}
+
 .board-trick-actions {
   display: flex;
   gap: 0.35rem;

@@ -28,6 +28,7 @@ export type OptimisticSnapshot = {
   hand?: OptimisticCard[];
   playArea?: OptimisticCard[];
   gameBoard?: OptimisticCard[];
+  hostBoardImages?: OptimisticCard[];
   otherPlayers?: OtherPlayer[];
   decks?: SnapshotDeck[];
   draft?: SnapshotDraft;
@@ -54,10 +55,6 @@ function adjustNumericCount(
 ): number | string | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return value;
   return Math.max(0, value + delta);
-}
-
-function isHostImageCard(card: OptimisticCard | null | undefined): boolean {
-  return typeof card?.id === "string" && card.id.startsWith("host-image:");
 }
 
 function updatePlayersHandCounts(
@@ -151,9 +148,7 @@ export function applyOptimisticHandAction(
   let selfPlayAreaDelta = 0;
 
   if (input.action === "play" && input.destination === "gameboard") {
-    const existing = Array.isArray(base.gameBoard)
-      ? base.gameBoard.filter((card) => !isHostImageCard(card))
-      : [];
+    const existing = Array.isArray(base.gameBoard) ? base.gameBoard : [];
     nextBoard = [...existing, movedCard];
   } else if (input.action === "play" && input.destination === "playarea") {
     const existing = Array.isArray(base.playArea) ? base.playArea : [];

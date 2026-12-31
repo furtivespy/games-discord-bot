@@ -18,7 +18,8 @@ function sampleSnapshot() {
       { id: "c2", name: "Silver" },
     ],
     playArea: [{ id: "p1", name: "Village" }],
-    gameBoard: [{ id: "host-image:m1:a1", name: "Board Photo" }],
+    gameBoard: [],
+    hostBoardImages: [{ id: "host-image:m1:a1", name: "Board Photo" }],
     otherPlayers: [
       { userId: "u1", name: "Will", handCount: 2, isYou: true },
       { userId: "u2", name: "Riley", handCount: 3, isYou: false },
@@ -34,7 +35,7 @@ function sampleSnapshot() {
 }
 
 describe("applyOptimisticHandAction", () => {
-  test("play to gameboard removes from hand, replaces host-image board, and does not mutate base", () => {
+  test("play to gameboard removes from hand, keeps hostBoardImages intact, and does not mutate base", () => {
     const base = sampleSnapshot();
     const next = applyOptimisticHandAction(base, {
       action: "play",
@@ -45,11 +46,13 @@ describe("applyOptimisticHandAction", () => {
     expect(next).not.toBeNull();
     expect(next.hand.map((c) => c.id)).toEqual(["c2"]);
     expect(next.gameBoard.map((c) => c.id)).toEqual(["c1"]);
+    expect(next.hostBoardImages.map((c) => c.id)).toEqual(["host-image:m1:a1"]);
     expect(next.otherPlayers[0].handCount).toBe(1);
     expect(next.status.players[0].handCount).toBe(1);
     // Base snapshot is untouched for clean rollback.
     expect(base.hand.map((c) => c.id)).toEqual(["c1", "c2"]);
-    expect(base.gameBoard.map((c) => c.id)).toEqual(["host-image:m1:a1"]);
+    expect(base.gameBoard).toEqual([]);
+    expect(base.hostBoardImages.map((c) => c.id)).toEqual(["host-image:m1:a1"]);
   });
 
   test("play to playarea moves card to playArea and increments playAreaCount", () => {

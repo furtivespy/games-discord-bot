@@ -178,6 +178,7 @@ import {
   applyPileBackImage,
   asRecordList,
   autoSelectGameId,
+  boardZoneDisplayState,
   clearOpenDeckActions,
   deckActionsFor,
   deckCountLabel,
@@ -302,6 +303,7 @@ type GameSnapshot = {
   hand?: SnapshotCard[];
   playArea?: SnapshotCard[];
   gameBoard?: SnapshotCard[];
+  hostBoardImages?: SnapshotCard[];
   otherPlayers?: OtherPlayer[];
   decks?: SnapshotDeck[];
   customDice?: CustomDieOption[];
@@ -2222,7 +2224,8 @@ function renderCards(
     const handActions = containerId === "hand-cards";
     const draftActions = Boolean(options?.draftActions) || containerId === "draft-cards";
     const draftActive = Boolean(options?.draftActive);
-    const dockAboveHand = containerId === "board-cards";
+    const dockAboveHand =
+      containerId === "board-cards" || containerId === "board-photos";
     if (enableInspectNav) {
       sequence.push({
         card,
@@ -2281,6 +2284,23 @@ function renderCards(
             openInspect();
           }
         });
+      } else if (containerId === "board-photos") {
+        tile.setAttribute("tabindex", "0");
+        tile.addEventListener("keydown", (event) => {
+          if (
+            event.repeat ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          ) {
+            return;
+          }
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openInspect();
+          }
+        });
       }
       enableCardDrag(tile, cardId, positions, hooks);
     }
@@ -2289,6 +2309,35 @@ function renderCards(
   if (containerId === "hand-cards") {
     applyHandFanLayout(container);
   }
+}
+
+function renderBoardPhotos(
+  config: EmbeddedConfig,
+  hostBoardImages: SnapshotCard[] | undefined,
+  gameBoard: SnapshotCard[] | undefined,
+  positions: Map<string, CardOffset>
+) {
+  const display = boardZoneDisplayState(gameBoard, hostBoardImages);
+  const photosSection = document.getElementById("board-photos-section");
+  const photosHeader = document.getElementById("board-photos-header");
+  const boardCardsEl = document.getElementById("board-cards");
+  if (photosSection) {
+    photosSection.hidden = !display.showPhotosSection;
+    photosSection.classList.toggle("is-compact", display.compactPhotos);
+  }
+  if (photosHeader) {
+    photosHeader.hidden = !display.compactPhotos;
+  }
+  if (boardCardsEl) {
+    boardCardsEl.hidden = !display.showBoardCards;
+  }
+  renderCards(
+    config,
+    "board-photos",
+    display.showPhotosSection ? hostBoardImages : [],
+    positions,
+    true
+  );
 }
 
 function appendPlayerChip(
@@ -2926,6 +2975,12 @@ function applySnapshot(
   renderCustomDiceDropdown(payload.customDice);
   renderDicePoolTray(asRecordList<SnapshotDicePool>(payload.dicePools));
   renderDecks(config, payload.decks);
+  renderBoardPhotos(
+    config,
+    payload.hostBoardImages,
+    payload.gameBoard,
+    cardPositions
+  );
   renderCards(
     config,
     "board-cards",
