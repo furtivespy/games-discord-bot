@@ -249,6 +249,7 @@ let diceRollInFlight = false;
 let diceScene: DiceSceneController | null = null;
 let diceResultTimer: number | null = null;
 let diceRollSeq = 0;
+let pendingDiceResult: { token: number; summary: string } | null = null;
 let deckWindowStartIndex = 0;
 let lastDeckRender: { config: EmbeddedConfig; decks: SnapshotDeck[] } | null = null;
 let actionInFlight = false;
@@ -513,6 +514,7 @@ function setTableVisible(visible: boolean) {
     stopSnapshotPolling();
     pendingSnapshot = null;
     resetHistoryHighlightState();
+    pendingDiceResult = null;
     setDiceResult(null);
     setDiceError(null);
     playerScoreBlock?.cancelEditing();
@@ -2948,6 +2950,7 @@ function applySnapshot(
       clearDicePoolRollAnimation();
       clearRecentDiceRolls();
       diceRollSeq += 1;
+      pendingDiceResult = null;
       setDiceResult(null);
       setDiceError(null);
       diceScene?.clear();
@@ -3515,6 +3518,7 @@ async function submitDiceRoll(
   diceRollInFlight = true;
   setDiceButtonsDisabled(true);
   const rollToken = ++diceRollSeq;
+  pendingDiceResult = null;
 
   try {
     const response = await fetch(
@@ -3559,15 +3563,18 @@ async function submitDiceRoll(
     const summary = formatVisualRollSummary(roll);
     recordRecentDiceRoll(summary);
     const diceRequests = visualRollDiceRequests(roll);
-    const use3dDice = preferencesController
-      ? preferencesController.get().dice3d
-      : true;
-    if (use3dDice && diceRequests.length > 0) {
+    const use3dDice = () =>
+      preferencesController ? preferencesController.get().dice3d : true;
+    if (use3dDice() && diceRequests.length > 0) {
       const scene = await ensureDiceScene();
       if (rollToken !== diceRollSeq) return;
-      if (scene) {
+      if (scene && use3dDice()) {
+        pendingDiceResult = { token: rollToken, summary };
         scene.rollMany(diceRequests, {
           onLanded: () => {
+            if (pendingDiceResult?.token === rollToken) {
+              pendingDiceResult = null;
+            }
             if (rollToken === diceRollSeq) {
               setDiceResult(summary);
             }
@@ -3575,6 +3582,7 @@ async function submitDiceRoll(
         });
         return;
       }
+      diceScene?.clear();
     } else {
       diceScene?.clear();
     }
@@ -3833,7 +3841,12 @@ function ensureSidebarAndUtilityBound() {
           applyHandFanLayout(document.getElementById("hand-cards"));
         }
         if (!prefs.dice3d) {
+          const pending = pendingDiceResult;
+          pendingDiceResult = null;
           diceScene?.clear();
+          if (pending && pending.token === diceRollSeq) {
+            setDiceResult(pending.summary);
+          }
         }
         if (!prefs.cardAnimations) {
           if (cardEnterTimer != null) {

@@ -157,10 +157,6 @@
 
 :root[data-card-size="compact"] {
   --card-scale: 0.78;
-  --card-width: calc(7.992rem * var(--card-scale));
-  --card-height: calc(11.174rem * var(--card-scale));
-  --hand-overlap: calc(3.478rem * var(--card-scale));
-  --hand-tuck: calc(3.5rem * var(--card-scale));
 }
 
 :root[data-card-size="standard"] {
@@ -169,6 +165,10 @@
 
 :root[data-card-size="large"] {
   --card-scale: 1.22;
+}
+
+:root[data-card-size="compact"],
+:root[data-card-size="large"] {
   --card-width: calc(7.992rem * var(--card-scale));
   --card-height: calc(11.174rem * var(--card-scale));
   --hand-overlap: calc(3.478rem * var(--card-scale));
@@ -2509,6 +2509,20 @@ body::before {
   backdrop-filter: blur(2px);
   color: var(--accent-brass-soft);
   cursor: pointer;
+}
+
+:root[data-card-size="compact"] .deck-actions {
+  left: 0.32rem;
+  right: 0.32rem;
+  bottom: 1.55rem;
+  gap: 0.08rem;
+}
+
+:root[data-card-size="compact"] .deck-action {
+  font-size: 0.66rem;
+  line-height: 1.1;
+  padding: 0.12rem 0.28rem;
+  border-radius: 0.32rem;
 }
 
 .deck-tile:hover .deck-action,

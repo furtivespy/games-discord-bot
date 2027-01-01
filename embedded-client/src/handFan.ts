@@ -204,7 +204,7 @@ export function applyHandFanLayout(container: HTMLElement | null | undefined): v
   const cardWidthPx = CARD_WIDTH_REM * scale * remPx;
   const cardHeightPx = CARD_HEIGHT_REM * scale * remPx;
   const baseOverlapPx = BASE_HAND_OVERLAP_REM * scale * remPx;
-  const targetWidthPx = FAN_TARGET_WIDTH_REM * remPx;
+  const targetWidthPx = FAN_TARGET_WIDTH_REM * scale * remPx;
   const edgeAngle = handFanEdgeAngle(count);
   const availableWidthPx = measureContainerAvailableWidth(
     container,

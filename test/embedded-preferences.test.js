@@ -14,7 +14,11 @@ const {
   shouldAnimateCardEntrance,
   writeVisualPreferences,
 } = require("../embedded-client/src/preferences.ts");
-const { applyHandFanLayout } = require("../embedded-client/src/handFan.ts");
+const {
+  BASE_HAND_OVERLAP_REM,
+  CARD_WIDTH_REM,
+  applyHandFanLayout,
+} = require("../embedded-client/src/handFan.ts");
 
 function makeMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -362,8 +366,8 @@ describe("embedded visual preferences", () => {
     });
   });
 
-  test("applyHandFanLayout respects --card-scale on documentElement", () => {
-    function runFanAtScale(scale) {
+  test("applyHandFanLayout respects --card-scale on documentElement on narrow and wide viewports", () => {
+    function runFanAtScale(scale, clientWidth) {
       const styleMap = new Map();
       const root = {
         style: {
@@ -378,7 +382,7 @@ describe("embedded visual preferences", () => {
       }));
       const container = {
         children: tiles,
-        clientWidth: 640,
+        clientWidth,
         ownerDocument: {
           documentElement: root,
           defaultView: {
@@ -407,13 +411,29 @@ describe("embedded visual preferences", () => {
       return styleMap.get("--hand-overlap") || null;
     }
 
-    const compactOverlap = runFanAtScale(CARD_SIZE_SCALES.compact);
-    const largeOverlap = runFanAtScale(CARD_SIZE_SCALES.large);
-    // Large cards require tighter overlap than compact cards at the same container width
+    const compactOverlap = runFanAtScale(CARD_SIZE_SCALES.compact, 640);
+    const largeOverlap = runFanAtScale(CARD_SIZE_SCALES.large, 640);
+    // Large cards require tighter overlap than compact cards at the same narrow container width
     expect(largeOverlap).not.toBeNull();
     const compactPx = compactOverlap ? Number.parseFloat(compactOverlap) : 0;
     const largePx = Number.parseFloat(largeOverlap);
     expect(largePx).toBeGreaterThan(compactPx);
+
+    // On a wide viewport with >6 cards, Large cards scale target fan width with --card-scale
+    // so each card's visible sliver is wider than Standard rather than crushed narrower.
+    const standardWideOverlap = runFanAtScale(CARD_SIZE_SCALES.standard, 1600);
+    const largeWideOverlap = runFanAtScale(CARD_SIZE_SCALES.large, 1600);
+    const standardCardWidthPx = CARD_WIDTH_REM * CARD_SIZE_SCALES.standard * 16;
+    const largeCardWidthPx = CARD_WIDTH_REM * CARD_SIZE_SCALES.large * 16;
+    const standardOverlapPx = standardWideOverlap
+      ? Number.parseFloat(standardWideOverlap)
+      : BASE_HAND_OVERLAP_REM * CARD_SIZE_SCALES.standard * 16;
+    const largeOverlapPx = largeWideOverlap
+      ? Number.parseFloat(largeWideOverlap)
+      : BASE_HAND_OVERLAP_REM * CARD_SIZE_SCALES.large * 16;
+    expect(largeCardWidthPx - largeOverlapPx).toBeGreaterThan(
+      standardCardWidthPx - standardOverlapPx
+    );
   });
 
   test("index.html and style.css wire all Settings controls and preference hooks", () => {
@@ -441,6 +461,7 @@ describe("embedded visual preferences", () => {
     expect(css).toContain(':root[data-card-size="standard"]');
     expect(css).toContain(':root[data-card-size="large"]');
     expect(css).toContain(':root[data-card-animations="off"]');
+    expect(css).toContain(':root[data-card-size="compact"] .deck-actions');
     expect(css).toContain(".settings-segmented");
     expect(css).toContain(".settings-segment-label");
   });
