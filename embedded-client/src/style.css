@@ -2514,7 +2514,6 @@ body::before {
 :root[data-card-size="compact"] .deck-actions {
   left: 0.32rem;
   right: 0.32rem;
-  bottom: 1.55rem;
   gap: 0.08rem;
 }
 
