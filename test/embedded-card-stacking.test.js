@@ -2053,4 +2053,97 @@ describe("hand zone stays at the bottom of the table", () => {
     },
     60000
   );
+
+  test(
+    "QA: 4-action deck tiles stay clear of .deck-name and .deck-count across compact, standard, and large card sizes",
+    async () => {
+      const chromeBin = workingChromeBin();
+      if (!chromeBin) return;
+
+      const css = fs.readFileSync(STYLE_PATH, "utf8");
+      const html = `<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <style>${css}</style>
+  </head>
+  <body>
+    <div id="app" class="connected">
+      <div id="table">
+        <div id="table-main">
+          <div class="cards" id="decks">
+            <article class="deck-tile is-actions-open" title="Main">
+              <div class="card-face deck-face">
+                <span class="deck-name pile-label">Main</span>
+                <span class="deck-count pile-label">24/24</span>
+                <div class="deck-actions">
+                  <button type="button" class="deck-action" data-deck-action="deal">Deal</button>
+                  <button type="button" class="deck-action" data-deck-action="draw">Draw</button>
+                  <button type="button" class="deck-action" data-deck-action="draft">Draft</button>
+                  <button type="button" class="deck-action" data-deck-action="review">Review</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (async () => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        const r = (el) => {
+          const rect = el.getBoundingClientRect();
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+        };
+        const results = {};
+        for (const size of ["compact", "standard", "large"]) {
+          document.documentElement.dataset.cardSize = size;
+          await frame();
+          await frame();
+          const face = document.querySelector(".deck-face");
+          const name = document.querySelector(".deck-name");
+          const actions = document.querySelector(".deck-actions");
+          const count = document.querySelector(".deck-count");
+          const buttons = [...document.querySelectorAll(".deck-action")].map(r);
+          results[size] = {
+            face: r(face),
+            name: r(name),
+            actions: r(actions),
+            count: r(count),
+            buttons,
+          };
+        }
+        await fetch("/result", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(results),
+        });
+      })();
+    </script>
+  </body>
+</html>`;
+
+      for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 480, height: 800 },
+      ]) {
+        const res = await measureLayout(html, viewport);
+        for (const size of ["compact", "standard", "large"]) {
+          const m = res[size];
+          expect(m.buttons).toHaveLength(4);
+          // Actions sit strictly below .deck-name and strictly above .deck-count
+          expect(m.actions.top - m.name.bottom).toBeGreaterThanOrEqual(1);
+          expect(m.count.top - m.actions.bottom).toBeGreaterThanOrEqual(1);
+          // Every action button stays inside the card face
+          for (const btn of m.buttons) {
+            expect(btn.left).toBeGreaterThanOrEqual(m.face.left);
+            expect(btn.right).toBeLessThanOrEqual(m.face.right);
+            expect(btn.top).toBeGreaterThanOrEqual(m.face.top);
+            expect(btn.bottom).toBeLessThanOrEqual(m.face.bottom);
+          }
+        }
+      }
+    },
+    60000
+  );
 });
