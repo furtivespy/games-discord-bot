@@ -42,6 +42,10 @@ import {
   type UtilityDrawerController,
 } from "./utilityDrawer";
 import {
+  bindPreferences,
+  type PreferencesController,
+} from "./preferences";
+import {
   bindSidebar,
   type SidebarController,
 } from "./sidebar";
@@ -267,12 +271,12 @@ let snapshotApplyResumeBound = false;
 let feedbackDrawer: FeedbackDrawerController | null = null;
 let chatDrawer: ChatDrawerController | null = null;
 let utilityDrawer: UtilityDrawerController | null = null;
+let preferencesController: PreferencesController | null = null;
 let sidebarController: SidebarController | null = null;
 let recentActivityOpen = false;
 let feedbackContextResizeBound = false;
 let recentDiceRolls: string[] = [];
 const MAX_RECENT_DICE_ROLLS = 8;
-const PIN_DICE_BAR_STORAGE_KEY = "gamebot.visual.pinDiceBar";
 let lastDicePools: SnapshotDicePool[] = [];
 let selectedDicePoolId: string | null = null;
 let rollingDicePoolId: string | null = null;
@@ -2922,8 +2926,11 @@ function applySnapshot(
     !optimistic && sameChannel
       ? newHistoryKeys(appliedHistoryKeys, history)
       : new Set<string>();
+  const animateCardEntrance = preferencesController
+    ? preferencesController.shouldAnimateCardEntrance()
+    : true;
   const enteringCards =
-    !optimistic && sameChannel
+    !optimistic && sameChannel && animateCardEntrance
       ? newZoneCardKeys(appliedCardKeys, payload, optimisticCardKeys)
       : {
           board: new Set<string>(),
@@ -3395,33 +3402,11 @@ function clearRecentDiceRolls() {
   renderRecentDiceRolls();
 }
 
-function readPinDiceBarPreference(): boolean {
-  try {
-    return window.localStorage.getItem(PIN_DICE_BAR_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function writePinDiceBarPreference(pinned: boolean) {
-  try {
-    window.localStorage.setItem(
-      PIN_DICE_BAR_STORAGE_KEY,
-      pinned ? "true" : "false"
-    );
-  } catch {
-    // Ignore storage errors in restricted iframes.
-  }
-}
-
 function applyDiceBarPinned(pinned: boolean) {
   const toolbar = document.getElementById("dice-toolbar");
   const tableTopRow = document.querySelector(".table-top-row");
   const drawerSlot = document.getElementById("utility-dice-slot");
   const pinnedNote = document.getElementById("dice-pinned-note");
-  const toggle = document.getElementById(
-    "setting-pin-dice-bar"
-  ) as HTMLInputElement | null;
 
   if (toolbar) {
     if (pinned && tableTopRow) {
@@ -3432,9 +3417,6 @@ function applyDiceBarPinned(pinned: boolean) {
   }
   if (pinnedNote) {
     pinnedNote.hidden = !pinned;
-  }
-  if (toggle) {
-    toggle.checked = pinned;
   }
 }
 
@@ -3577,7 +3559,10 @@ async function submitDiceRoll(
     const summary = formatVisualRollSummary(roll);
     recordRecentDiceRoll(summary);
     const diceRequests = visualRollDiceRequests(roll);
-    if (diceRequests.length > 0) {
+    const use3dDice = preferencesController
+      ? preferencesController.get().dice3d
+      : true;
+    if (use3dDice && diceRequests.length > 0) {
       const scene = await ensureDiceScene();
       if (rollToken !== diceRollSeq) return;
       if (scene) {
@@ -3837,15 +3822,28 @@ function ensureSidebarAndUtilityBound() {
         }
       },
     });
-    const pinToggle = document.getElementById(
-      "setting-pin-dice-bar"
-    ) as HTMLInputElement | null;
-    pinToggle?.addEventListener("change", () => {
-      const nextPinned = Boolean(pinToggle.checked);
-      writePinDiceBarPreference(nextPinned);
-      applyDiceBarPinned(nextPinned);
+  }
+  if (!preferencesController) {
+    preferencesController = bindPreferences(document, {
+      onChange: (prefs, prev) => {
+        if (!prev || prefs.pinDiceBar !== prev.pinDiceBar) {
+          applyDiceBarPinned(prefs.pinDiceBar);
+        }
+        if (prev && prefs.cardSize !== prev.cardSize) {
+          applyHandFanLayout(document.getElementById("hand-cards"));
+        }
+        if (!prefs.dice3d) {
+          diceScene?.clear();
+        }
+        if (!prefs.cardAnimations) {
+          if (cardEnterTimer != null) {
+            clearTimeout(cardEnterTimer);
+            cardEnterTimer = null;
+          }
+          clearCardEntrance(document.getElementById("table"));
+        }
+      },
     });
-    applyDiceBarPinned(readPinDiceBarPreference());
   }
   if (!feedbackContextResizeBound && typeof window !== "undefined") {
     feedbackContextResizeBound = true;

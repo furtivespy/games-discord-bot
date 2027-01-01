@@ -882,8 +882,51 @@
           >
             <div class="settings-panel">
               <p class="settings-description">
-                Tabletop preferences for visual mode.
+                Tabletop preferences for visual mode. Saved automatically in this browser.
               </p>
+              <fieldset class="settings-group">
+                <legend class="settings-toggle-label">Card Size / Density</legend>
+                <p id="setting-card-size-hint" class="settings-toggle-hint">
+                  Scale cards for compact windows or large monitors.
+                </p>
+                <div
+                  id="setting-card-size-group"
+                  class="settings-segmented"
+                  aria-describedby="setting-card-size-hint"
+                >
+                  <label class="settings-segment" for="setting-card-size-compact">
+                    <input
+                      type="radio"
+                      id="setting-card-size-compact"
+                      class="settings-segment-input"
+                      name="card-size"
+                      value="compact"
+                    />
+                    <span class="settings-segment-label">Compact</span>
+                  </label>
+                  <label class="settings-segment" for="setting-card-size-standard">
+                    <input
+                      type="radio"
+                      id="setting-card-size-standard"
+                      class="settings-segment-input"
+                      name="card-size"
+                      value="standard"
+                      checked
+                    />
+                    <span class="settings-segment-label">Standard</span>
+                  </label>
+                  <label class="settings-segment" for="setting-card-size-large">
+                    <input
+                      type="radio"
+                      id="setting-card-size-large"
+                      class="settings-segment-input"
+                      name="card-size"
+                      value="large"
+                    />
+                    <span class="settings-segment-label">Large</span>
+                  </label>
+                </div>
+              </fieldset>
               <label class="settings-toggle-row" for="setting-pin-dice-bar">
                 <span class="settings-toggle-copy">
                   <span class="settings-toggle-label">Pin Dice Bar on Table</span>
@@ -895,9 +938,30 @@
                   class="settings-toggle-input"
                 />
               </label>
-              <p class="settings-coming-soon">
-                More client preferences coming soon.
-              </p>
+              <label class="settings-toggle-row" for="setting-dice-3d">
+                <span class="settings-toggle-copy">
+                  <span class="settings-toggle-label">3D Dice Physics</span>
+                  <span class="settings-toggle-hint">Roll 3D dice across the table. Turn off for instant, low-GPU rolls.</span>
+                </span>
+                <input
+                  type="checkbox"
+                  id="setting-dice-3d"
+                  class="settings-toggle-input"
+                  checked
+                />
+              </label>
+              <label class="settings-toggle-row" for="setting-card-animations">
+                <span class="settings-toggle-copy">
+                  <span class="settings-toggle-label">Card Entrance Animations</span>
+                  <span class="settings-toggle-hint">Animate newly dealt or played cards (honors Reduced Motion).</span>
+                </span>
+                <input
+                  type="checkbox"
+                  id="setting-card-animations"
+                  class="settings-toggle-input"
+                  checked
+                />
+              </label>
             </div>
           </section>
         </div>

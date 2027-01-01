@@ -129,6 +129,26 @@ function rootFontSizePx(el: HTMLElement): number {
   }
 }
 
+function cardScaleFactor(el: HTMLElement): number {
+  const doc = el.ownerDocument;
+  const view = doc?.defaultView;
+  const root = doc?.documentElement;
+  if (!root) return 1;
+  let raw = "";
+  if (view?.getComputedStyle) {
+    try {
+      raw = view.getComputedStyle(root).getPropertyValue("--card-scale");
+    } catch {
+      raw = "";
+    }
+  }
+  if (!raw && root.style?.getPropertyValue) {
+    raw = root.style.getPropertyValue("--card-scale");
+  }
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
+
 function measureContainerAvailableWidth(
   container: HTMLElement,
   edgeAngleDeg: number,
@@ -180,9 +200,10 @@ export function applyHandFanLayout(container: HTMLElement | null | undefined): v
   }
 
   const remPx = rootFontSizePx(container);
-  const cardWidthPx = CARD_WIDTH_REM * remPx;
-  const cardHeightPx = CARD_HEIGHT_REM * remPx;
-  const baseOverlapPx = BASE_HAND_OVERLAP_REM * remPx;
+  const scale = cardScaleFactor(container);
+  const cardWidthPx = CARD_WIDTH_REM * scale * remPx;
+  const cardHeightPx = CARD_HEIGHT_REM * scale * remPx;
+  const baseOverlapPx = BASE_HAND_OVERLAP_REM * scale * remPx;
   const targetWidthPx = FAN_TARGET_WIDTH_REM * remPx;
   const edgeAngle = handFanEdgeAngle(count);
   const availableWidthPx = measureContainerAvailableWidth(
