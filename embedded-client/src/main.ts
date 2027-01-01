@@ -187,9 +187,9 @@ import {
   deckNavNeeded,
   deckWindowStart,
   draftBadgeText,
+  draftPassConfirmCopy,
   groupPlayersByTeam,
   handCountLabel,
-  hasUnevenDraftPacks,
   initialsFromName,
   isPileEmpty,
   rotateDeckWindow,
@@ -1365,31 +1365,35 @@ async function submitDraftPass(direction: DraftDirection) {
   }
 }
 
+function closeDraftPassConfirmDialog(dialog: HTMLDialogElement | null) {
+  if (!dialog) return;
+  if (typeof dialog.close === "function") {
+    if (dialog.open) dialog.close();
+  } else {
+    dialog.removeAttribute("open");
+  }
+}
+
 function openDraftPassConfirmDialog(direction: DraftDirection) {
   const dialog = document.getElementById(
     "draft-pass-confirm-dialog"
   ) as HTMLDialogElement | null;
+  const title = document.getElementById("draft-pass-confirm-title");
   const msg = document.getElementById("draft-pass-confirm-message");
+  const submit = document.getElementById("draft-pass-confirm-submit");
   if (!dialog || !msg) {
     void submitDraftPass(direction);
     return;
   }
   pendingDraftPassDirection = direction;
-  const dirLabel = direction === "asc" ? "Clockwise" : "Counter-Clockwise";
-  const nameById = new Map<string, string>();
-  for (const p of lastSeatedPlayers) {
-    if (p.userId) nameById.set(String(p.userId), p.name || String(p.userId));
-  }
-  const summary = (lastDraftSnapshot?.players || [])
-    .map((p) => {
-      const uid = String(p.userId || "");
-      const label = nameById.get(uid) || uid || "Player";
-      return `${label}: ${p.draftCount ?? 0}`;
-    })
-    .join(" · ");
-  msg.textContent = summary
-    ? `Players currently have uneven draft packs (${summary}). Pass ${dirLabel} anyway?`
-    : `Players currently have uneven draft packs. Pass ${dirLabel} anyway?`;
+  const copy = draftPassConfirmCopy(
+    direction,
+    lastDraftSnapshot,
+    lastSeatedPlayers
+  );
+  if (title) title.textContent = copy.title;
+  msg.textContent = copy.message;
+  if (submit) submit.textContent = copy.confirmLabel;
   if (typeof dialog.showModal === "function") {
     if (!dialog.open) dialog.showModal();
   } else {
@@ -1406,11 +1410,7 @@ function bindDraftPassControls() {
     const btn = event.currentTarget as HTMLElement | null;
     const dir = btn?.dataset?.draftPass;
     if (dir !== "asc" && dir !== "desc") return;
-    if (hasUnevenDraftPacks(lastDraftSnapshot)) {
-      openDraftPassConfirmDialog(dir);
-      return;
-    }
-    void submitDraftPass(dir);
+    openDraftPassConfirmDialog(dir);
   };
   document.getElementById("draft-pass-cw")?.addEventListener("click", onPassClick);
   document.getElementById("draft-pass-ccw")?.addEventListener("click", onPassClick);
@@ -1422,16 +1422,21 @@ function bindDraftPassControls() {
   const confirmCancel = document.getElementById("draft-pass-confirm-cancel");
   confirmCancel?.addEventListener("click", () => {
     pendingDraftPassDirection = null;
-    confirmDialog?.close?.();
+    closeDraftPassConfirmDialog(confirmDialog);
+  });
+  confirmDialog?.addEventListener("cancel", () => {
+    pendingDraftPassDirection = null;
   });
   confirmDialog?.addEventListener("close", () => {
+    pendingDraftPassDirection = null;
     flushDeferredSnapshot();
   });
   confirmForm?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (actionInFlight) return;
     const dir = pendingDraftPassDirection;
     pendingDraftPassDirection = null;
-    confirmDialog?.close?.();
+    closeDraftPassConfirmDialog(confirmDialog);
     if (dir) void submitDraftPass(dir);
   });
 }
