@@ -224,6 +224,60 @@ export function draftBadgeText(player: SnapshotDraftPlayer | null | undefined): 
   return player?.status === "picked" ? `✓ ${count}` : `… ${count}`;
 }
 
+export type DraftPassConfirmCopy = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+};
+
+export function draftPassConfirmCopy(
+  direction: "asc" | "desc",
+  draft: SnapshotDraft | null | undefined,
+  seatedPlayers: Array<{ userId?: string; name?: string }> = []
+): DraftPassConfirmCopy {
+  const dirLabel = direction === "asc" ? "Clockwise" : "Counter-Clockwise";
+  const nameById = new Map<string, string>();
+  for (const p of seatedPlayers) {
+    if (p?.userId) nameById.set(String(p.userId), p.name || String(p.userId));
+  }
+  const summary = (draft?.players || [])
+    .map((p) => {
+      const uid = String(p?.userId || "");
+      const label = nameById.get(uid) || uid || "Player";
+      const count = Number.isFinite(Number(p?.draftCount))
+        ? Math.max(0, Math.trunc(Number(p?.draftCount)))
+        : 0;
+      return `${label}: ${count}`;
+    })
+    .join(" · ");
+
+  if (hasUnevenDraftPacks(draft)) {
+    return {
+      title: "Uneven draft packs",
+      message: summary
+        ? `Players currently have uneven draft packs (${summary}). Pass draft hands ${dirLabel} for all players anyway?`
+        : `Players currently have uneven draft packs. Pass draft hands ${dirLabel} for all players anyway?`,
+      confirmLabel: "Pass anyway",
+    };
+  }
+
+  if (draft?.active && !draft.readyToPass) {
+    return {
+      title: "No cards drafted yet",
+      message: summary
+        ? `No one has drafted a card yet this round (${summary}). Pass draft hands ${dirLabel} for all players anyway?`
+        : `No one has drafted a card yet this round. Pass draft hands ${dirLabel} for all players anyway?`,
+      confirmLabel: "Pass anyway",
+    };
+  }
+
+  return {
+    title: "Pass draft hands?",
+    message: `This will pass draft hands ${dirLabel} for all players. Continue?`,
+    confirmLabel: "Pass hands",
+  };
+}
+
 export type TrickPreviewCard = {
   cardId?: string;
   cardName?: string;

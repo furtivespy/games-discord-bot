@@ -34,6 +34,7 @@ const {
 const {
   hasUnevenDraftPacks,
   draftBadgeText,
+  draftPassConfirmCopy,
 } = require("../embedded-client/src/tableLayout.ts");
 
 const openHarnesses = [];
@@ -475,5 +476,100 @@ describe("optimistic draft projections and UI helpers", () => {
     ).toBe(false);
     expect(draftBadgeText({ userId: "u1", draftCount: 2, status: "picked" })).toBe("✓ 2");
     expect(draftBadgeText({ userId: "u2", draftCount: 3, status: "waiting" })).toBe("… 3");
+  });
+
+  test("draftPassConfirmCopy always warns that passing rotates draft hands for all players", () => {
+    const seated = [
+      { userId: "u1", name: "Alice" },
+      { userId: "u2", name: "Bob" },
+    ];
+
+    // Even packs, everyone has picked (readyToPass: true)
+    expect(
+      draftPassConfirmCopy(
+        "asc",
+        {
+          active: true,
+          readyToPass: true,
+          players: [
+            { userId: "u1", draftCount: 3, status: "picked" },
+            { userId: "u2", draftCount: 3, status: "picked" },
+          ],
+        },
+        seated
+      )
+    ).toEqual({
+      title: "Pass draft hands?",
+      message: "This will pass draft hands Clockwise for all players. Continue?",
+      confirmLabel: "Pass hands",
+    });
+
+    expect(
+      draftPassConfirmCopy(
+        "desc",
+        {
+          active: true,
+          readyToPass: true,
+          players: [
+            { userId: "u1", draftCount: 3, status: "picked" },
+            { userId: "u2", draftCount: 3, status: "picked" },
+          ],
+        },
+        seated
+      )
+    ).toEqual({
+      title: "Pass draft hands?",
+      message: "This will pass draft hands Counter-Clockwise for all players. Continue?",
+      confirmLabel: "Pass hands",
+    });
+
+    // Uneven packs
+    expect(
+      draftPassConfirmCopy(
+        "asc",
+        {
+          active: true,
+          readyToPass: false,
+          players: [
+            { userId: "u1", draftCount: 3, status: "picked" },
+            { userId: "u2", draftCount: 4, status: "waiting" },
+          ],
+        },
+        seated
+      )
+    ).toEqual({
+      title: "Uneven draft packs",
+      message:
+        "Players currently have uneven draft packs (Alice: 3 · Bob: 4). Pass draft hands Clockwise for all players anyway?",
+      confirmLabel: "Pass anyway",
+    });
+
+    // Even packs, nobody has picked yet (readyToPass: false)
+    expect(
+      draftPassConfirmCopy(
+        "desc",
+        {
+          active: true,
+          readyToPass: false,
+          players: [
+            { userId: "u1", draftCount: 4, status: "waiting" },
+            { userId: "u2", draftCount: 4, status: "waiting" },
+          ],
+        },
+        seated
+      )
+    ).toEqual({
+      title: "No cards drafted yet",
+      message:
+        "No one has drafted a card yet this round (Alice: 4 · Bob: 4). Pass draft hands Counter-Clockwise for all players anyway?",
+      confirmLabel: "Pass anyway",
+    });
+
+    // Fallback when draft snapshot is missing or inactive
+    expect(draftPassConfirmCopy("asc", null, seated)).toEqual({
+      title: "Pass draft hands?",
+      message: "This will pass draft hands Clockwise for all players. Continue?",
+      confirmLabel: "Pass hands",
+    });
   });
 });
